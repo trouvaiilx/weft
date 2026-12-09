@@ -24,7 +24,7 @@ related:
 
 # Non-Functional Requirements
 
-> **Status:** `Proposed` (Separates `Approved` baseline project/architectural mandates from `Proposed` measurement protocols and structural invariants awaiting Stage 3 ADRs and Stage 5–7 empirical characterization. In strict compliance with Master Prompt §2.3, **zero arbitrary numeric pass/fail thresholds** are invented prior to baseline measurement.)
+> **Status:** `Proposed` (Separates `Approved` baseline project/architectural mandates—with zero `OQ-*` or `[Agent call]` dependencies—from `Proposed` requirements relying on `[Agent call]` mechanisms, `OQ-01`..`OQ-08`, or empirical baseline protocols awaiting Stage 3 ADRs and Stage 5–7 characterization. In strict compliance with Master Prompt §2.3, **zero arbitrary numeric pass/fail thresholds** are invented prior to baseline measurement.)
 
 This specification defines 12 verifiable non-functional requirements (`NFR-001`..`NFR-012`). Observable verification criteria (`AC-033`..`AC-044`) reside in [[Acceptance-Criteria]].
 
@@ -55,7 +55,7 @@ This specification defines 12 verifiable non-functional requirements (`NFR-001`.
 ### NFR-003: Offline Availability
 
 - **Category:** Availability & Local-First Autonomy
-- **Statement:** The system shall support complete local document lifecycle operations, tree authoring (`add`, `edit`, `rename`, `delete`, `move`), local persistence, semantic diff inspection over already-synced history, and `last_seen_heads` advancement with zero network interfaces active and zero outbound network calls.
+- **Statement:** The system shall support complete local document lifecycle operations, tree authoring (`add`, `edit`, `rename`, `delete`, `move`), local persistence, semantic diff inspection over already-synced history, and per-user last-seen review state advancement with zero network interfaces active and zero outbound network calls.
 - **Rationale / Source:** Directly fulfills the local-first primary-copy requirement (`OBJ-3`, `OBJ-4`, `[SRC-01]`, Master Prompt Principle 5).
 - **MoSCoW Priority:** `Must` — Defining architectural requirement of Weft's offline-first design (Release Tier: `MVP`).
 - **Verification Method:** Automated integration tests executing full local create/edit/restart/review workflows in an environment with network transport disabled or unreachable, verifying zero network dependencies and zero blocking errors.
@@ -105,12 +105,12 @@ This specification defines 12 verifiable non-functional requirements (`NFR-001`.
 - **Verification Method:** Automated adversarial unit/integration tests in `weft-core` and UI inspection verifying fallback strings on missing `actors` profiles, duplicate `display_name` collisions, and changes committed without rationale notes, plus Stage 7 trust-boundary documentation review.
 - **Acceptance Criteria:** `AC-039`
 - **Related Actors & Use Cases:** Actors: `ACT-1`, `ACT-2` | Related UCs: `UC-016`, `UC-024`, `UC-028`, `UC-029`
-- **Status:** `Approved`
+- **Status:** `Proposed`
 
 ### NFR-008: Core/UI Architectural Separation
 
 - **Category:** Maintainability & Layered Modularity
-- **Statement:** The system shall encapsulate all document data models, Automerge wrapping, tree projection, semantic diffing, attribution extraction, `last_seen_heads` logic, and persistence/transport abstractions inside `weft-core` with zero compile-time or runtime dependencies on `tauri`, webview APIs, or frontend packages.
+- **Statement:** The system shall encapsulate all document data models, Automerge wrapping, tree projection, semantic diffing, attribution extraction, last-seen review-state logic, and persistence/transport abstractions inside `weft-core` with zero compile-time or runtime dependencies on `tauri`, webview APIs, or frontend packages.
 - **Rationale / Source:** Directly enforces `OBJ-2` layered architecture and enables headless evaluation in `weft-eval` (`[[2026-12-09-weft-design]]` §5.8, `[SRC-19]`).
 - **MoSCoW Priority:** `Must` — Core architectural boundary checked throughout implementation (Release Tier: `MVP`).
 - **Verification Method:** Automated `cargo tree -p weft-core` and manifest inspection verifying zero `tauri` or UI crate dependencies in `crates/weft-core/Cargo.toml` and successful headless compilation/execution of `weft-eval` without desktop targets.
@@ -149,7 +149,7 @@ This specification defines 12 verifiable non-functional requirements (`NFR-001`.
 - **Verification Method:** Running `weft-eval` twice with identical seed and lockfile configurations and verifying identical counterexample reproduction and structured metadata output (versions, OS, parameters).
 - **Acceptance Criteria:** `AC-043`
 - **Related Actors & Use Cases:** Actors: `ACT-5` | Related UCs: `UC-036`
-- **Status:** `Approved`
+- **Status:** `Proposed`
 
 ### NFR-012: Comparative Usability and Learnability
 

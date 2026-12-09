@@ -35,7 +35,7 @@ related:
 - **Verifies:** `FR-001` (`UC-001`)
 - **Given:** The local user (`ACT-1`) opens the Weft workspace with an initialized local directory (`ACT-3`).
 - **When:** The user creates a new document named `"Architecture Notes"`.
-- **Then:** The system assigns a distinct `DocumentId`, initializes an Automerge document with an empty virtual root node list, records initial `last_seen_heads` equal to the initial empty document heads, and displays the empty document ready for node creation.
+- **Then:** The system assigns a unique local document identifier, initializes an Automerge document with an empty virtual root node list, and displays the empty document ready for node creation.
 - **Verification Mode:** Automated `weft-core` unit/integration test + desktop UI smoke test.
 
 ### AC-002: Open Existing Local Document
