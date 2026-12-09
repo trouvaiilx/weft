@@ -24,6 +24,25 @@ related:
   - "[[Use-Case-Diagram]]"
   - "[[Requirements-Traceability-Matrix]]"
   - "[[2026-12-09-weft-design]]"
+  - "[[2026-12-09-stage-3-to-5-architecture-planning-evaluation]]"
+  - "[[Architecture-Overview]]"
+  - "[[System-Context]]"
+  - "[[Component-Design]]"
+  - "[[Data-Model]]"
+  - "[[Synchronization-Design]]"
+  - "[[Review-and-Semantic-Diff-Design]]"
+  - "[[Identity-and-Attribution]]"
+  - "[[Persistence-and-Transport]]"
+  - "[[Work-Breakdown-Structure]]"
+  - "[[Milestones-and-Roadmap]]"
+  - "[[Risk-Register]]"
+  - "[[Definition-of-Done]]"
+  - "[[Test-Strategy]]"
+  - "[[Correctness-Evaluation]]"
+  - "[[Performance-Evaluation]]"
+  - "[[Diff-Accuracy-Evaluation]]"
+  - "[[Usability-Study-Plan]]"
+  - "[[Evaluation-Results]]"
 ---
 
 # Change Log
@@ -41,4 +60,10 @@ related:
 | **2026-12-09** | Stage 2a Requirements | Specified [[Requirements-Overview]], [[Functional-Requirements]] (`FR-001`..`FR-032`), [[Non-Functional-Requirements]] (`NFR-001`..`NFR-012`), and [[Acceptance-Criteria]] (`AC-001`..`AC-044`), followed by epistemic-status, FR dependency DAG, and `FR-024`/`FR-028` refinements. | `d48bb61`, `8ed36b4` / [[Requirements-Overview]] |
 | **2026-12-09** | Stage 2b Use Cases | Authored 36 distinct actor-goal use cases (`UC-001`..`UC-036`) across 5 domains with all 12 mandatory fields in [[Use-Case-Catalogue]] and Obsidian-compatible boundary & `includes`/`extends` Mermaid diagrams in [[Use-Case-Diagram]]. | `28bfa99` / [[Use-Case-Catalogue]] |
 | **2026-12-09** | Stage 2c Traceability & Audit | Completed [[Requirements-Traceability-Matrix]] linking `OBJ-1..7 -> ACT-1..5 -> UC-001..036 -> FR-001..032 / NFR-001..012 -> AC-001..044 -> Planned Tests -> Evaluation Evidence` with 0 orphans, 0 uncovered objectives, and 0 out-of-scope leaks; harmonized `UC-001..` in [[Documentation-Conventions]] and synced [[00-Home]], [[Open-Questions-and-Assumptions]], and [[Change-Log]] for Stage 3 handoff. | `3609fdf` / [[Requirements-Traceability-Matrix]] |
-| **2026-12-09** | Stage 0–2 Final Review Polish | Reconciled `OBJ-2`/`OBJ-3`/`OBJ-4`/`OBJ-7` summary coverage in [[Requirements-Traceability-Matrix]]; scoped `order_key` strictly to `Proposed` `FR-010`/`UC-009` and decoupled `UC-021`/`UC-034` cross-references; qualified `Weft (Target System)` (`Proposed`) in [[Related-Systems-Review]] and moved transport/discovery crate choices into implications in [[Literature-Review]]; replaced external specification citations and inline `.md` forward links with vault-native Obsidian wikilinks; polished [[Documentation-Conventions]], [[Project-Outline-Reference]], [[Source-Register]], [[Stakeholders-and-Actors]], [[Requirements-Overview]], [[Acceptance-Criteria]], and [[Use-Case-Diagram]]. | Final Fix Wave / [[Requirements-Traceability-Matrix]] |
+| **2026-12-09** | Stage 0–2 Final Review Polish | Reconciled `OBJ-2`/`OBJ-3`/`OBJ-4`/`OBJ-7` summary coverage in [[Requirements-Traceability-Matrix]]; scoped `order_key` strictly to `Proposed` `FR-010`/`UC-009` and decoupled `UC-021`/`UC-034` cross-references; qualified `Weft (Target System)` (`Proposed`) in [[Related-Systems-Review]] and moved transport/discovery crate choices into implications in [[Literature-Review]]; replaced external specification citations and inline `.md` forward links with vault-native Obsidian wikilinks; polished [[Documentation-Conventions]], [[Project-Outline-Reference]], [[Source-Register]], [[Stakeholders-and-Actors]], [[Requirements-Overview]], [[Acceptance-Criteria]], and [[Use-Case-Diagram]]. | `a243f5e` / [[Requirements-Traceability-Matrix]] |
+| **2026-12-09** | Stage 3a Architecture Core | Authored layered architecture, system context, trust boundaries (`TB-1`..`TB-5`), core Rust trait boundaries (`LocalStore`, `SyncTransport`, `SyncRoundHandler`), `ServiceSyncSession<S>`, `WeftService<S>`, `WeftDocument`, `WeftError`, and thin Tauri v2 IPC boundary in [[Architecture-Overview]], [[System-Context]], and [[Component-Design]]. | `aba063a`, `1d829f4` / [[Architecture-Overview]] |
+| **2026-12-09** | Stage 3b ADRs (`ADR-0001`..`ADR-0008`) | Authored [[ADR-0001-Template]] and [[ADR-0002-Flat-Node-Map-and-Fractional-Indexing]] through [[ADR-0008-LAN-Transport-and-Frontend-Stack]] resolving `OQ-01`..`OQ-04`, `OQ-07`, `OQ-08`, and baseline crate pins (`OQ-06`), plus fixed running `upper` bound fractional indexing rule in `ADR-0002`. | `d1862f7`, `5275464` / [[ADR-0002-Flat-Node-Map-and-Fractional-Indexing]] |
+| **2026-12-09** | Stage 3c Technical Spike | Built isolated throwaway prototype `spikes/move-tree-spike/` proving `ADR-0003` cycle-breaking + child rescue, `ADR-0004` `checkpoints` span schema, and `automerge 0.12.0` APIs (`cargo test` passed `5/5` including 256-case 3-replica `proptest`; zero clippy warnings); updated [[ADR-0003-Move-Tree-Cycle-Resolution-and-Child-Rescue]] and [[ADR-0004-Rationale-Batch-Metadata-Schema]] with empirical validation notes. | `046f98b` / [[ADR-0003-Move-Tree-Cycle-Resolution-and-Child-Rescue]] |
+| **2026-12-09** | Stage 3d Subsystem Specs | Authored [[Data-Model]], [[Synchronization-Design]], [[Review-and-Semantic-Diff-Design]], [[Identity-and-Attribution]], and [[Persistence-and-Transport]], and aligned `AutoCommit` `&mut self` signatures and `SyncTurnIdle` mutual-quiescence WebSocket framing across Stage 3 specs. | `ac314e9`, `36cdd20` / [[Data-Model]] |
+| **2026-12-09** | Stage 4 Planning & Risk | Authored [[Work-Breakdown-Structure]] (`WBS-0`..`WBS-7`), provisional [[Milestones-and-Roadmap]] (`M0`..`M7c`, zero fabricated deadlines), [[Risk-Register]] (`RISK-01`..`RISK-12`), and [[Definition-of-Done]] quality gates. | `9ac156e` / [[Work-Breakdown-Structure]] |
+| **2026-12-09** | Stage 5 Evaluation Design & Vault Sync | Authored `docs/05-quality-and-evaluation/` ([[Test-Strategy]] with `TEST-001`..`TEST-048`, [[Correctness-Evaluation]], [[Performance-Evaluation]] 3x3 graduated matrix, [[Diff-Accuracy-Evaluation]], [[Usability-Study-Plan]] gated on `OQ-05`, and [[Evaluation-Results]] marked `Pending Stage 7 Execution` with zero fabricated data); synchronized [[00-Home]], [[Documentation-Conventions]], [[Open-Questions-and-Assumptions]], [[Requirements-Traceability-Matrix]], and [[Change-Log]] for Stage 6 handoff. | Stage 5 / [[Test-Strategy]] |
