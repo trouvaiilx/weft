@@ -12,9 +12,8 @@ dist/
 apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/gen/
 
-# Obsidian ephemeral UI state
-.obsidian/workspace.json
-.obsidian/workspace-mobile.json
+# Obsidian local vault configuration and ephemeral UI state
+.obsidian/*.json
 .obsidian/cache
 
 # Subagent-driven development scratch artifacts
