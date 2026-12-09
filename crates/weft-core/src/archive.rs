@@ -122,6 +122,11 @@ pub(crate) fn decode_weft_archive(
     let optional_last_seen = match envelope.optional_local_last_seen_heads {
         None => None,
         Some(head_hexes) => {
+            if head_hexes.is_empty() {
+                return Err(WeftError::InvalidHeads {
+                    detail: "optional_local_last_seen_heads cannot be empty".into(),
+                });
+            }
             let mut parsed = Vec::with_capacity(head_hexes.len());
             for hex in &head_hexes {
                 let hash = ChangeHash::from_str(hex).map_err(|e| WeftError::InvalidHeads {

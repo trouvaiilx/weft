@@ -1,15 +1,41 @@
+use std::fs;
 use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
-use automerge::ChangeHash;
+use automerge::sync::SyncDoc;
+use automerge::{AutoCommit, ChangeHash};
+use uuid::Uuid;
 use weft_core::{
-    BoxFuture, DocumentId, InMemoryStore, LocalProfile, LocalStore, LocalUserId, PeerAddress,
-    RationaleStatus, ReviewState, SharedDocSummary, SyncRoundHandler, SyncSessionOutcome,
-    SyncTransport, WeftDocument, WeftError, WeftService,
+    BoxFuture, DocumentId, FsLocalStore, InMemoryStore, LocalProfile, LocalStore, LocalUserId,
+    PeerAddress, RationaleStatus, ReviewState, SharedDocSummary, SyncRoundHandler,
+    SyncSessionOutcome, SyncTransport, WeftDocument, WeftError, WeftService,
 };
+
+struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    fn new(prefix: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("{prefix}-{}", Uuid::new_v4()));
+        fs::create_dir_all(&path).expect("create temp dir");
+        Self { path }
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
 
 #[derive(Clone)]
 struct SharedInMemoryStore(Arc<InMemoryStore>);
@@ -106,6 +132,7 @@ struct MockSyncTransport<SLocal: LocalStore, SRemote: LocalStore> {
     lock_free_verified: AtomicBool,
     lock_check_points: AtomicUsize,
     concurrent_local_doc: Option<DocumentId>,
+    expect_doc_not_found_during_io: bool,
 }
 
 impl<SLocal: LocalStore + 'static, SRemote: LocalStore + 'static>
@@ -123,15 +150,22 @@ impl<SLocal: LocalStore + 'static, SRemote: LocalStore + 'static>
             lock_free_verified: AtomicBool::new(false),
             lock_check_points: AtomicUsize::new(0),
             concurrent_local_doc: None,
+            expect_doc_not_found_during_io: false,
         }
     }
 
-    fn assert_local_lock_free(&self, perform_local_edit: bool) {
+    fn assert_local_lock_free(&self, doc_id: DocumentId, perform_local_edit: bool) {
         let mut guard = self
             .local_service
             .try_lock()
             .expect("local WeftService mutex MUST NOT be held across transport .await");
         self.lock_check_points.fetch_add(1, Ordering::SeqCst);
+        if self.expect_doc_not_found_during_io {
+            assert_eq!(
+                guard.project_tree(doc_id, None),
+                Err(WeftError::DocumentNotFound(doc_id))
+            );
+        }
         if perform_local_edit {
             if let Some(doc_id) = self.concurrent_local_doc {
                 let _ = guard.add_node(
@@ -170,9 +204,9 @@ impl<SLocal: LocalStore + 'static, SRemote: LocalStore + 'static> SyncTransport
         Box::pin(async move {
             let endpoint = format!("{}:{}", peer.host, peer.port);
             // Verify lock is NOT held when entering transport future.
-            self.assert_local_lock_free(true);
+            self.assert_local_lock_free(*doc_id, true);
             YieldOnce(false).await;
-            self.assert_local_lock_free(false);
+            self.assert_local_lock_free(*doc_id, false);
 
             if self.fail_with_unreachable {
                 return Err(WeftError::PeerUnreachable {
@@ -194,16 +228,16 @@ impl<SLocal: LocalStore + 'static, SRemote: LocalStore + 'static> SyncTransport
             let mut peer_quiescent = false;
 
             for _ in 0..128 {
-                self.assert_local_lock_free(false);
+                self.assert_local_lock_free(*doc_id, false);
                 if let Some(out_bytes) = handler.generate_next_message()? {
-                    self.assert_local_lock_free(false);
+                    self.assert_local_lock_free(*doc_id, false);
                     peer_quiescent = false;
                     bytes_sent += out_bytes.len();
                     inbound.receive_message(&out_bytes)?;
                 } else if peer_quiescent && handler.is_converged() {
                     let _ = inbound.finalize(true)?;
                     let new_heads = handler.finalize(true)?;
-                    self.assert_local_lock_free(false);
+                    self.assert_local_lock_free(*doc_id, false);
                     return Ok(SyncSessionOutcome {
                         doc_id: *doc_id,
                         rounds_completed,
@@ -217,13 +251,13 @@ impl<SLocal: LocalStore + 'static, SRemote: LocalStore + 'static> SyncTransport
                 }
 
                 YieldOnce(false).await;
-                self.assert_local_lock_free(false);
+                self.assert_local_lock_free(*doc_id, false);
 
                 if let Some(in_bytes) = inbound.generate_next_message()? {
                     peer_quiescent = false;
                     bytes_received += in_bytes.len();
                     handler.receive_message(&in_bytes)?;
-                    self.assert_local_lock_free(false);
+                    self.assert_local_lock_free(*doc_id, false);
                     inbound_frames_delivered += 1;
                     rounds_completed += 1;
 
@@ -241,7 +275,7 @@ impl<SLocal: LocalStore + 'static, SRemote: LocalStore + 'static> SyncTransport
                 } else if peer_quiescent && inbound.is_converged() {
                     let _ = inbound.finalize(true)?;
                     let new_heads = handler.finalize(true)?;
-                    self.assert_local_lock_free(false);
+                    self.assert_local_lock_free(*doc_id, false);
                     return Ok(SyncSessionOutcome {
                         doc_id: *doc_id,
                         rounds_completed,
@@ -720,6 +754,7 @@ fn lock_free_over_io_interrupted_recovery_inbound_guard_and_empty_for_sync_clean
     let mut failing_transport = MockSyncTransport::new(Arc::clone(&svc_b), Arc::clone(&svc_a));
     failing_transport.fail_with_unreachable = true;
     failing_transport.concurrent_local_doc = Some(local_b_doc);
+    failing_transport.expect_doc_not_found_during_io = true;
 
     let uncached_doc = DocumentId::new();
     let err = block_on(WeftService::sync_with_peer(
@@ -919,4 +954,231 @@ fn lock_free_over_io_interrupted_recovery_inbound_guard_and_empty_for_sync_clean
             unreviewed_change_count: 1
         }
     );
+}
+
+#[test]
+fn empty_for_sync_zero_change_handshake_frame_does_not_persist_or_poison_workspace() {
+    let dir = TempDir::new("weft-zero-change-handshake");
+    let store = FsLocalStore::new(dir.path()).expect("fs store");
+    let svc_arc = Arc::new(Mutex::new(WeftService::new(store).expect("service")));
+
+    let existing_doc = {
+        let mut svc = svc_arc.lock().unwrap();
+        svc.set_local_profile("Bob".into()).expect("profile");
+        let doc_id = svc.create_document("Existing Local Doc").expect("create");
+        svc.add_node(doc_id, None, "Local Node".into(), "body".into(), None)
+            .expect("add node");
+        svc.flush_document(doc_id).expect("flush");
+        doc_id
+    };
+
+    // Build authentic Automerge 0.12 zero-change handshake frames:
+    // 1) Initial sync message from a populated WeftDocument before learning peer heads (0 changes, carries heads).
+    let doc_1 = DocumentId::new();
+    let mut remote_doc_1 =
+        WeftDocument::create_document(doc_1, automerge::ActorId::from([0xAA; 16]), "Remote Doc 1")
+            .expect("remote doc 1");
+    remote_doc_1
+        .add_node(None, "Remote Item".into(), "hello".into(), None)
+        .expect("remote node");
+    remote_doc_1.flush_commit().expect("flush remote");
+    let mut remote_state_1 = automerge::sync::State::new();
+    let zero_change_msg_1 = remote_doc_1
+        .generate_sync_message(&mut remote_state_1)
+        .expect("initial handshake message from remote_doc_1");
+    let decoded_1 = automerge::sync::Message::decode(&zero_change_msg_1).expect("decode msg 1");
+    assert!(
+        decoded_1.changes.is_empty(),
+        "expected initial handshake frame to carry zero changes"
+    );
+
+    // 2) Initial sync message from an empty AutoCommit replica (also 0 changes).
+    let mut empty_peer = AutoCommit::new();
+    let mut empty_peer_state = automerge::sync::State::new();
+    let zero_change_msg_2 = empty_peer
+        .sync()
+        .generate_sync_message(&mut empty_peer_state)
+        .expect("initial handshake message from empty AutoCommit")
+        .encode();
+    let decoded_2 = automerge::sync::Message::decode(&zero_change_msg_2).expect("decode msg 2");
+    assert!(decoded_2.changes.is_empty());
+
+    // Case A: `finalize(false)` after receiving 0-change handshake on `empty_for_sync` initial pull.
+    {
+        let mut session_1 =
+            WeftService::open_outbound_sync_session(Arc::clone(&svc_arc), "peer-1".into(), doc_1)
+                .expect("open outbound doc_1");
+        assert_eq!(
+            svc_arc.lock().unwrap().project_tree(doc_1, None),
+            Err(WeftError::DocumentNotFound(doc_1))
+        );
+
+        session_1
+            .receive_message(&zero_change_msg_1)
+            .expect("receive 0-change handshake frame 1");
+        assert_eq!(
+            svc_arc.lock().unwrap().project_tree(doc_1, None),
+            Err(WeftError::DocumentNotFound(doc_1))
+        );
+        assert!(!dir.path().join("docs").join(doc_1.to_string()).exists());
+
+        let finalized_heads = session_1.finalize(false).expect("finalize(false)");
+        assert!(finalized_heads.is_empty());
+    }
+
+    {
+        let mut svc = svc_arc.lock().unwrap();
+        assert_eq!(
+            svc.project_tree(doc_1, None),
+            Err(WeftError::DocumentNotFound(doc_1))
+        );
+        assert_eq!(
+            svc.open_document(doc_1),
+            Err(WeftError::DocumentNotFound(doc_1))
+        );
+        assert!(!dir.path().join("docs").join(doc_1.to_string()).exists());
+        let summaries = svc
+            .list_documents()
+            .expect("list_documents after finalize(false)");
+        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries[0].doc_id, existing_doc);
+    }
+
+    // Case B: `finalize(true)` after receiving 0-change handshake on `empty_for_sync` initial pull.
+    let doc_2 = DocumentId::new();
+    {
+        let mut session_2 =
+            WeftService::open_outbound_sync_session(Arc::clone(&svc_arc), "peer-2".into(), doc_2)
+                .expect("open outbound doc_2");
+        session_2
+            .receive_message(&zero_change_msg_2)
+            .expect("receive 0-change handshake frame 2");
+        let finalized_heads = session_2.finalize(true).expect("finalize(true)");
+        assert!(finalized_heads.is_empty());
+    }
+
+    {
+        let mut svc = svc_arc.lock().unwrap();
+        assert_eq!(
+            svc.project_tree(doc_2, None),
+            Err(WeftError::DocumentNotFound(doc_2))
+        );
+        assert_eq!(
+            svc.open_document(doc_2),
+            Err(WeftError::DocumentNotFound(doc_2))
+        );
+        assert!(!dir.path().join("docs").join(doc_2.to_string()).exists());
+        let summaries = svc
+            .list_documents()
+            .expect("list_documents after finalize(true)");
+        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries[0].doc_id, existing_doc);
+    }
+
+    // Also verify `finalize(true)` with the populated-peer 0-change frame on a fresh doc_3.
+    let doc_3 = DocumentId::new();
+    let mut remote_doc_3 =
+        WeftDocument::create_document(doc_3, automerge::ActorId::from([0xAB; 16]), "Remote Doc 3")
+            .expect("remote doc 3");
+    let mut remote_state_3 = automerge::sync::State::new();
+    let zero_change_msg_3 = remote_doc_3
+        .generate_sync_message(&mut remote_state_3)
+        .expect("initial handshake message from remote_doc_3");
+    assert!(automerge::sync::Message::decode(&zero_change_msg_3)
+        .expect("decode msg 3")
+        .changes
+        .is_empty());
+    {
+        let mut session_3 =
+            WeftService::open_outbound_sync_session(Arc::clone(&svc_arc), "peer-3".into(), doc_3)
+                .expect("open outbound doc_3");
+        session_3
+            .receive_message(&zero_change_msg_3)
+            .expect("receive 0-change handshake frame 3");
+        let finalized_heads = session_3.finalize(true).expect("finalize(true) doc_3");
+        assert!(finalized_heads.is_empty());
+    }
+
+    {
+        let mut svc = svc_arc.lock().unwrap();
+        assert_eq!(
+            svc.project_tree(doc_3, None),
+            Err(WeftError::DocumentNotFound(doc_3))
+        );
+        assert!(!dir.path().join("docs").join(doc_3.to_string()).exists());
+        let summaries = svc
+            .list_documents()
+            .expect("list_documents after finalize(true) doc_3");
+        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries[0].doc_id, existing_doc);
+    }
+
+    // Case C: `Drop` without explicit `finalize` after receiving 0-change handshake frame.
+    let doc_4 = DocumentId::new();
+    {
+        let mut session_4 =
+            WeftService::open_outbound_sync_session(Arc::clone(&svc_arc), "peer-4".into(), doc_4)
+                .expect("open outbound doc_4");
+        session_4
+            .receive_message(&zero_change_msg_3)
+            .expect("receive 0-change handshake frame 4");
+    }
+    {
+        let mut svc = svc_arc.lock().unwrap();
+        assert_eq!(
+            svc.project_tree(doc_4, None),
+            Err(WeftError::DocumentNotFound(doc_4))
+        );
+        assert!(!dir.path().join("docs").join(doc_4.to_string()).exists());
+        let summaries = svc
+            .list_documents()
+            .expect("list_documents after drop doc_4");
+        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries[0].doc_id, existing_doc);
+    }
+
+    // Subsequent retry of `doc_1` with full sync converges cleanly and persists valid document.
+    {
+        let mut session_1_retry =
+            WeftService::open_outbound_sync_session(Arc::clone(&svc_arc), "peer-1".into(), doc_1)
+                .expect("reopen outbound doc_1");
+        let mut peer_state = automerge::sync::State::new();
+        let mut peer_quiescent = false;
+        for _ in 0..32 {
+            if let Some(out_msg) = session_1_retry.generate_next_message().expect("gen out") {
+                peer_quiescent = false;
+                remote_doc_1
+                    .receive_sync_message(&mut peer_state, &out_msg)
+                    .expect("remote recv");
+            } else if peer_quiescent && session_1_retry.is_converged() {
+                break;
+            } else {
+                peer_quiescent = true;
+            }
+            if let Some(in_msg) = remote_doc_1.generate_sync_message(&mut peer_state) {
+                peer_quiescent = false;
+                session_1_retry
+                    .receive_message(&in_msg)
+                    .expect("local recv");
+            } else if peer_quiescent && session_1_retry.is_converged() {
+                break;
+            } else {
+                peer_quiescent = true;
+            }
+        }
+        let heads = session_1_retry.finalize(true).expect("finalize retry");
+        assert!(!heads.is_empty());
+    }
+
+    let mut svc = svc_arc.lock().unwrap();
+    let summaries = svc
+        .list_documents()
+        .expect("list_documents after full sync");
+    assert_eq!(summaries.len(), 2);
+    let synced_summary = summaries
+        .iter()
+        .find(|s| s.doc_id == doc_1)
+        .expect("doc_1 present after real payload");
+    assert_eq!(synced_summary.title, "Remote Doc 1");
+    assert_eq!(synced_summary.review_state, ReviewState::Synced);
 }
