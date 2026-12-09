@@ -1,0 +1,87 @@
+---
+title: Milestones and Roadmap
+status: Proposed
+created: 2026-12-09
+updated: 2026-12-09
+tags:
+  - weft
+  - stage-4
+  - planning
+  - milestones
+  - roadmap
+related:
+  - "[[00-Home]]"
+  - "[[Project-Charter]]"
+  - "[[Scope-and-Boundaries]]"
+  - "[[Open-Questions-and-Assumptions]]"
+  - "[[Requirements-Overview]]"
+  - "[[Requirements-Traceability-Matrix]]"
+  - "[[2026-12-09-stage-0-to-2-foundations-research-requirements]]"
+  - "[[2026-12-09-stage-3-to-5-architecture-planning-evaluation]]"
+  - "[[Work-Breakdown-Structure]]"
+  - "[[Risk-Register]]"
+  - "[[Definition-of-Done]]"
+---
+
+# Milestones and Roadmap
+
+> **Status:** `Proposed` (**Provisional — pending course deadline confirmation.** Milestone ordering and exit gates are binding engineering dependencies; zero calendar dates, sprint durations, or external submission deadlines are fabricated prior to formal confirmation against the BIT304 academic calendar and `OQ-05`.)
+
+This roadmap aligns Weft's five-plan delivery sequence (`Plan 1`–`Plan 5`) with provisional milestones `M0`..`M7`, explicit dependency gates, and release-tier boundaries (`MVP` vs. `Evaluation / Extended` vs. `Excluded`).
+
+---
+
+## 1. Provisional Milestone Dependency Graph
+
+```mermaid
+flowchart LR
+  M0["M0: Stage 0 Baseline (Plan 1, Done)"] --> M1["M1: Stage 1 Research and APIs (Plan 1, Done)"]
+  M1 --> M2["M2: Stage 2 Requirements and RTM (Plan 1, Done)"]
+  M2 --> M3["M3: Stage 3 Architecture and Spike (Plan 2, Done)"]
+  M3 --> M4["M4: Stage 4 Planning and Stage 5 Protocols (Plan 2)"]
+  M4 --> M5["M5: weft-core and weft-eval Verified (Plan 3)"]
+  M5 --> M6["M6: weft-sync LAN and Recovery Verified (Plan 4)"]
+  M6 --> M7A["M7a: Desktop UI via impeccable (Plan 5)"]
+  OQ5["Gate OQ-05: University Ethics and Report Template"] --> M7B["M7b: Technical and Usability Evaluation (Plan 5)"]
+  M7A --> M7B
+  M7B --> M7C["M7c: Final Synthesis and BIT304 Report (Plan 5)"]
+```
+
+*Figure 1: Dependency-driven provisional milestone chain (`M0`..`M7c`). No product implementation begins before `M4` (Stages 0–4 complete); human-subject execution in `M7b` is hard-gated on institutional ethics clearance (`OQ-05`).*
+
+---
+
+## 2. Milestone Schedule & 5-Plan Mapping (`Provisional`)
+
+| Milestone | Plan & Stages | Linked WBS | Status / Schedule Standing | Concrete Exit Gate |
+|---|---|---|---|---|
+| **M0** | Plan 1 (Stage 0) | `WBS-0` | `Completed` (2026-12-09) | `.gitignore`, `README.md`, [[00-Home]], and `docs/00-project/*` committed with verified `OBJ-1`..`OBJ-7` and epistemic separation. |
+| **M1** | Plan 1 (Stage 1) | `WBS-1` | `Completed` (2026-12-09) | Source-verified [[Source-Register]] (`SRC-01`–`SRC-28`), [[Literature-Review]], and [[Related-Systems-Review]] Problem-Gap Statement committed. |
+| **M2** | Plan 1 (Stage 2) | `WBS-2` | `Completed` (2026-12-09) | 32 FRs, 12 NFRs, 36 UCs (`>= 30`), 44 ACs, and [[Requirements-Traceability-Matrix]] verified with zero orphans or scope leaks. |
+| **M3** | Plan 2 (Stage 3) | `WBS-3` | `Completed` (2026-12-09) | Stage 3a/3b/3d architecture and ADRs (`ADR-0001`–`ADR-0008`) committed; `spikes/move-tree-spike/` passes deterministic + `>= 256`-case `proptest` convergence checks. |
+| **M4** | Plan 2 (Stages 4 & 5a) | `WBS-4`, `WBS-5.0` | `In Progress` (`Provisional — pending course deadline confirmation`) | Stage 4 planning docs (`WBS-0`..`WBS-7`, `RISK-01`..`RISK-12`, DoR/DoD) and Stage 5 verification protocols (`docs/05-quality-and-evaluation/*`) committed and vault-audited. |
+| **M5** | Plan 3 (Stage 6a Core) | `WBS-5.1`, `WBS-5.2`, `WBS-5.4` (core diff/`last_seen`) | `Provisional — pending course deadline confirmation` | Cargo workspace initialized (`OQ-06` locked); `weft-core` + `weft-eval` compile cleanly (`cargo fmt`, `clippy -D warnings`, `cargo test`), `cargo tree -p weft-core` shows zero Tauri/transport crates, and headless `proptest` convergence + core semantic diff suites pass. |
+| **M6** | Plan 4 (Stage 6b LAN Sync) | `WBS-5.3`, `WBS-5.4` (sync integration) | `Provisional — pending course deadline confirmation` | `weft-sync` implements `SyncTransport` with manual `IP:port`, session-shared catalog filtering, framed `sync::State` exchange, interrupted-transfer resume, `.weft` archive portability, and optional mDNS discovery passing integration fault tests. |
+| **M7a** | Plan 5 (Stage 6c Desktop UI) | `WBS-5.5` | `Provisional — pending course deadline confirmation` | `apps/desktop` Tauri v2 + React/TS/Vite shell designed via `impeccable` with explicit user approvals on UI/UX decisions; supports local editing, rationale checkpointing, LAN sync, review digest + jump-to-node/tombstone, and `Review` / `SilentMerge` toggle. |
+| **M7b** | Plan 5 (Stage 7a Evaluation) | `WBS-6.1`–`WBS-6.5` | `Provisional — pending course deadline confirmation` *(Study gated on `OQ-05`)* | Full `proptest` invariants, graduated `criterion` sweeps (`50/500/2,000` × `100/1,000/10,000`), diff-accuracy F1 oracle, cross-OS (Windows/macOS/Linux) matrix, and ethics-approved 8–12 volunteer usability trials executed and logged. |
+| **M7c** | Plan 5 (Stage 7b Report) | `WBS-7.1`, `WBS-7.2` | `Provisional — pending course deadline confirmation` *(Format gated on `OQ-05`)* | `Evaluation-Results.md` populated strictly from observed runs; [[Requirements-Traceability-Matrix]] closed; limitations, trust boundaries (`ASM-02`), and BIT304 final report delivered (`OBJ-7`). |
+
+---
+
+## 3. Parallel Governance Track (`OQ-05` & `OQ-06`)
+
+To avoid critical-path blocking once implementation finishes:
+1. **Institutional Ethics & Report Template (`OQ-05`):** Submit ethics application, participant information sheet, and consent template to the academic supervisor in parallel with `M4`–`M6` so ethics clearance is ready before `M7b` (`WBS-6.5`) recruitment begins. Software implementation of `FR-031` (`SilentMerge` toggle) proceeds offline without waiting for participant recruitment.
+2. **Toolchain Lockfile Freeze (`OQ-06`):** Lock `Cargo.lock` and `pnpm-lock.yaml` at the start of `M5` (`WBS-5.1`) and `M7a` (`WBS-5.5`) using verified Stage 1 crate versions (`automerge 0.12.0`, `tauri 2.13.0`, `tokio-tungstenite 0.30.0`, `mdns-sd 0.22.1`, `proptest 1.12.0`, `criterion 0.8.2`) for reproducible builds (`NFR-011`).
+
+---
+
+## 4. Release Tier Matrix (`MVP` vs. `Evaluation / Extended` vs. `Excluded`)
+
+Aligned directly with [[Requirements-Overview]] §4–§5 and [[Scope-and-Boundaries]], every feature is partitioned into one of three release tiers:
+
+| Tier | Target Milestones | Included Requirements (`FR-*` / `NFR-*`) | Core Capabilities Delivered |
+|---|---|---|---|
+| **Tier 1: `MVP` (Core Vertical Slice)** | `M5`–`M7a` (core slice) | `FR-001`..`FR-003`, `FR-005`..`FR-009`, `FR-011`..`FR-016`, `FR-019`, `FR-021`..`FR-025`, `FR-027`..`FR-030`; `NFR-001`..`NFR-003`, `NFR-006`..`NFR-008`, `NFR-011` | Local document create/open/tree navigation; `add`/`edit`/`rename`/`delete` tombstone/`move` reparent; debounced auto-commit & crash-safe restart reload; local `display_name` + `ActorId`; manual `IP:port` LAN sync via `sync::State`; deterministic cycle-breaking & child-rescue projection; external `last_seen_heads` + first-join init + solo-edit exclusion; hybrid semantic diff + honest actor/conflict digest + jump-to-node/tombstone + snapshot-locked `"Mark reviewed"`. |
+| **Tier 2: `Evaluation / Extended` (Complete Study & Empirical Release)** | `M5`–`M7c` (full release) | `FR-004`, `FR-010`, `FR-017`, `FR-018`, `FR-020`, `FR-026`, `FR-031`, `FR-032`; `NFR-004`, `NFR-005`, `NFR-009`, `NFR-010`, `NFR-012` | Multi-document workspace isolation by `DocumentId`; fractional sibling `order_key` reordering; optional `mdns-sd` peer discovery; session-shared catalog filtering & pull; interrupted LAN transfer resume; optional rationale checkpointing (`checkpoints`); `.weft` backup export/import; `Review` vs. `SilentMerge` study toggle; headless `weft-eval` runner API; graduated scale benchmarks (`50/500/2000` × `100/1000/10000`), Windows/macOS/Linux matrix, privacy-safe log redaction, and ethics-gated usability study. |
+| **Tier 3: `Excluded` (`Won't` / `Out of scope`)** | Never scheduled | `Out of scope` per [[Scope-and-Boundaries]] & [[Requirements-Overview]] §5 | Cloud servers or hosted sync relays; user accounts, passwords, or RBAC; real-time cursors, threaded comments, notifications, rich-text ASTs, or binary attachments; pre-merge PR staging branches; automated selective per-change CRDT revert; automated synthesis/inference of unrecorded author intent. |
