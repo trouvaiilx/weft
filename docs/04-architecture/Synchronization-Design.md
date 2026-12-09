@@ -40,9 +40,9 @@ To guarantee responsive offline-first authoring (`FR-013`, `AC-013`) and elimina
 
 - **Short Synchronous Lock Boundary (`WeftService`):** `AppState::service` wraps `WeftService<FsLocalStore>` in `Arc<std::sync::Mutex<WeftService<FsLocalStore>>>`. All CRDT and `LocalStore` steps execute synchronously inside short lock acquisitions and **always drop `MutexGuard` before returning to async Tokio tasks**.
 - **Session Handle (`ServiceSyncSession<S>`):** Both outbound (`WeftService::open_outbound_sync_session`) and inbound (`WeftService::open_inbound_sync_session`) sessions return a `ServiceSyncSession<S>` implementing `SyncRoundHandler`:
-  - `generate_next_message(&mut self)`: briefly locks `service`, calls `WeftService::step_sync_generate(doc_id, &mut self.sync_state)`, drops the lock, and returns `Option<Vec<u8>>` (setting `local_quiescent = true` when `None`).
-  - `receive_message(&mut self, msg_bytes: &[u8])`: briefly locks `service`, calls `WeftService::step_sync_receive(doc_id, &self.peer_key, &mut self.sync_state, msg_bytes)` (atomically flushing `doc.automerge` then `sync_state` to `LocalStore`), clears `local_quiescent = false`, and drops the lock.
-  - `is_converged(&self)`: returns true once local generation produces `None` and the peer side has reported no pending frames / `SyncEnd { converged: true }`.
+  - `generate_next_message(&mut self)`: briefly locks `service`, calls `WeftService::step_sync_generate(doc_id, &mut self.sync_state)`, sets `self.local_quiescent = msg.is_none()`, drops the lock, and returns `Option<Vec<u8>>`.
+  - `receive_message(&mut self, msg_bytes: &[u8])`: briefly locks `service`, calls `WeftService::step_sync_receive(doc_id, &self.peer_key, &mut self.sync_state, msg_bytes)` (atomically flushing `doc.automerge` then `sync_state` to `LocalStore`), sets `self.local_quiescent = false`, and drops the lock.
+  - `is_converged(&self)`: returns `self.local_quiescent` — **local quiescence** (`true` when the latest `generate_next_message()` returned `None` with no subsequent `receive_message()`). `ServiceSyncSession` tracks local state only; transport drivers (`LanSyncClient` / `LanSyncServer`) combine `handler.is_converged()` with transport-tracked `peer_quiescent: bool` (updated by `Message::Binary` vs. `SyncTurnIdle` wire frames) to detect **mutual quiescence** and issue `SyncEnd { converged: true }`.
   - `finalize(&mut self, converged: bool)`: briefly locks `service` and calls `WeftService::finish_sync_session(doc_id, &self.peer_key, &self.sync_state, self.is_initial_pull, converged)`.
 - **Inbound Authorization Guard (`FR-018`):** `LanSyncServer` serves `CatalogRequest` frames purely via `WeftService::shared_doc_summaries()`, and validates every `SyncStart { doc_id }` via `WeftService::open_inbound_sync_session`, which checks `WeftService::is_doc_shared(doc_id)`. Unshared workspace documents are never advertised or synchronized (`AC-018`).
 
@@ -85,28 +85,40 @@ sequenceDiagram
   PSVC-->>SRV: ServiceSyncSession or Unshared Rejection
   SRV-->>CLI: SyncAck (accepted: true)
 
-  loop Bidirectional sync::State Rounds (Max 128 Rounds)
+  loop Bidirectional sync::State Rounds (Max 128 Rounds, peer_quiescent starts false)
     CLI->>SVC: session.generate_next_message() -> short lock -> step_sync_generate
-    opt Outbound sync::Message bytes present
+    alt Outbound sync::Message bytes present (is_converged false)
       CLI->>SRV: Message::Binary (encoded sync::Message)
-      SRV->>PSVC: session.receive_message() -> step_sync_receive
+      SRV->>PSVC: session.receive_message() -> step_sync_receive (peer_quiescent false)
       PSVC->>DISK: Flush doc.automerge then sync_state
+    else Local quiescent and not peer_quiescent
+      CLI->>SRV: SyncTurnIdle (Text JSON)
+    else Mutual quiescence (peer_quiescent and handler.is_converged)
+      CLI->>SRV: SyncEnd (converged true)
     end
-    SRV->>PSVC: session.generate_next_message()
-    opt Peer sync::Message bytes present
-      SRV-->>CLI: Message::Binary (encoded sync::Message)
-      CLI->>SVC: session.receive_message() -> step_sync_receive
-      SVC->>DISK: Flush doc.automerge then sync_state
+
+    opt Session not terminated by SyncEnd
+      SRV->>PSVC: session.generate_next_message()
+      alt Peer sync::Message bytes present
+        SRV-->>CLI: Message::Binary (encoded sync::Message)
+        CLI->>SVC: session.receive_message() -> step_sync_receive (peer_quiescent false)
+        SVC->>DISK: Flush doc.automerge then sync_state
+      else Server quiescent and client sent Binary
+        SRV-->>CLI: SyncTurnIdle (Text JSON)
+      else Mutual quiescence (client SyncTurnIdle and server is_converged)
+        SRV-->>CLI: SyncEnd (converged true)
+      end
     end
   end
 
-  CLI->>SRV: SyncEnd (converged: true)
+  Note over CLI,SRV: Upon SyncEnd (converged true), both sides finalize
   CLI->>SVC: session.finalize(true) -> finish_sync_session
+  SRV->>PSVC: session.finalize(true) -> finish_sync_session
   SVC->>DISK: Save final sync_state (+ init last_seen_heads if initial pull)
   CLI-->>UI: SyncSessionOutcome -> refresh WorkspaceSnapshot
 ```
 
-*Figure 1: Complete lock-free-over-I/O synchronization sequence showing optional mDNS discovery, shared-only catalog filtering (`FR-018`), bidirectional `automerge::sync::State` rounds, atomic persistence per round, and initial-pull `last_seen_heads` initialization (`FR-024`).*
+*Figure 1: Complete lock-free-over-I/O synchronization sequence showing optional mDNS discovery, shared-only catalog filtering (`FR-018`), explicit `SyncTurnIdle` / `Message::Binary` alternating turns, mutual-quiescence `SyncEnd` termination, atomic per-round persistence, and initial-pull `last_seen_heads` initialization (`FR-024`).*
 
 ### 2.1 Session State Machine
 
@@ -119,18 +131,38 @@ stateDiagram-v2
   CatalogExchanging --> Idle : CatalogResponse delivered
   DiscoveringOrConnecting --> NegotiatingSyncSession : SyncStart (doc_id)
   NegotiatingSyncSession --> PeerUnreachableOrRejected : SyncAck (accepted false) or ProtocolError
-  NegotiatingSyncSession --> ExchangingRounds : SyncAck (accepted true)
+  NegotiatingSyncSession --> ExchangingRounds : SyncAck (accepted true, peer_quiescent = false)
   ExchangingRounds --> PersistingProgress : Receive Message::Binary
-  PersistingProgress --> ExchangingRounds : Flush doc.automerge -> sync_state OK
+  PersistingProgress --> ExchangingRounds : Flush doc.automerge then sync_state OK (peer_quiescent = false)
+  ExchangingRounds --> ExchangingRounds : Receive or send SyncTurnIdle (peer_quiescent = true)
   PersistingProgress --> InterruptedPartialSaved : LocalStore PersistenceError
   ExchangingRounds --> InterruptedPartialSaved : Socket drop / timeout / max rounds exceeded (FR-020)
-  ExchangingRounds --> Converged : Both sides quiescent + SyncEnd (converged true)
+  ExchangingRounds --> Converged : Mutual quiescence (peer_quiescent and handler.is_converged) emits SyncEnd (converged true)
   Converged --> Idle : finalize(true) persists sync_state (+ init last_seen on first pull)
   InterruptedPartialSaved --> Idle : finalize(false) keeps partial doc + sync_state, returns TransportInterrupted
   PeerUnreachableOrRejected --> Idle : Non-blocking error banner, local edits untouched
 ```
 
-*Figure 2: Sync session lifecycle state machine highlighting non-blocking unreachable-peer termination (`FR-013`) and incremental partial-progress preservation across mid-stream disconnects (`FR-020`).*
+*Figure 2: Sync session lifecycle state machine highlighting non-blocking unreachable-peer termination (`FR-013`), explicit `SyncTurnIdle` turn handoffs, and incremental partial-progress preservation across mid-stream disconnects (`FR-020`).*
+
+### 2.2 Alternating-Turn Wire Protocol & Mutual Quiescence Invariant
+
+To guarantee that neither peer stalls awaiting a suppressed frame when one side finishes before the other, `LanSyncClient` and `LanSyncServer` enforce a **strict one-frame-per-turn half-duplex protocol** (`[[Persistence-and-Transport]]` §4.1):
+
+1. **Transport State (`peer_quiescent: bool`):** Both client and server start the round loop with `peer_quiescent = false`.
+2. **Sender Turn Decision:**
+   - Call `handler.generate_next_message()?`.
+   - If `Some(bytes)`: reset `peer_quiescent = false` and send `Message::Binary(bytes)`.
+   - If `None` (so `handler.is_converged() == true`):
+     - If `!peer_quiescent`: send `SyncTurnIdle` (`Text` JSON) so the peer immediately receives its turn rather than blocking on socket read.
+     - If `peer_quiescent`: **both peers produced `None` back-to-back with zero intervening `Binary` frames** — send `SyncEnd { converged: true }`, call `handler.finalize(true)?`, and exit cleanly.
+3. **Receiver Frame Dispatch:**
+   - `Message::Binary(bytes)`: invoke `handler.receive_message(&bytes)?` (clearing `local_quiescent = false`), set `peer_quiescent = false`, and execute own turn.
+   - `SyncTurnIdle`: set `peer_quiescent = true` and execute own turn.
+   - `SyncEnd { converged }`: invoke `handler.finalize(converged)?` and exit cleanly.
+   - `SyncError` / socket drop / read timeout: invoke `handler.finalize(false)?` and surface `WeftError::TransportInterrupted` (or `ProtocolError`).
+
+This guarantees deadlock-free convergence in all cases: (a) already-synced peers (`Client SyncTurnIdle` -> `Server SyncEnd { converged: true }`), (b) server-only edits (`Client SyncTurnIdle` -> `Server Binary` -> ... -> `SyncEnd`), (c) client-only edits where the server finishes immediately (`Client Binary` -> `Server SyncTurnIdle` -> `Client SyncEnd { converged: true }`), and (d) multi-round bidirectional divergence.
 
 ---
 

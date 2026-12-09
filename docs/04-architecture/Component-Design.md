@@ -388,7 +388,9 @@ pub trait SyncRoundHandler: Send {
     /// `sync::Message` and persist incremental `doc_bytes` + `sync::State` atomically (`FR-020`).
     fn receive_message(&mut self, msg_bytes: &[u8]) -> Result<(), WeftError>;
 
-    /// Returns true once local `sync::State` reports convergence and no outbound frames remain.
+    /// Returns true when the local session is locally quiescent (`generate_next_message`
+    /// returned `None` with no intervening `receive_message`). Transport drivers combine this
+    /// with peer `SyncTurnIdle` / `SyncEnd` framing to confirm mutual convergence.
     fn is_converged(&self) -> bool;
 
     /// Persists final `sync::State` (and initializes `last_seen_heads` on converged initial pulls).
@@ -469,7 +471,8 @@ impl WeftDocument {
     ) -> Result<(), WeftError>;
 
     /// Materializes a cycle-free, child-rescued `ProjectedTree` at `at_heads` (or latest if `None`) (`FR-003`, `FR-022`, `FR-023`).
-    pub fn project_tree(&self, at_heads: Option<&[ChangeHash]>) -> Result<ProjectedTree, WeftError>;
+    /// Takes `&mut self` because resolving current heads (`get_heads`) closes any open `AutoCommit` transaction without mutating CRDT entries.
+    pub fn project_tree(&mut self, at_heads: Option<&[ChangeHash]>) -> Result<ProjectedTree, WeftError>;
 
     /// Flushes uncommitted Automerge operations via `AutoCommit::commit()` (`FR-011`).
     pub fn flush_commit(&mut self) -> Result<Vec<ChangeHash>, WeftError>;
@@ -484,15 +487,17 @@ impl WeftDocument {
     ) -> Result<CheckpointId, WeftError>;
 
     /// Computes a snapshot-locked hybrid semantic `DiffDigest` between `last_seen_heads` and `target_heads` (`FR-025`, `FR-027`, `FR-028`).
+    /// Takes `&mut self` because `AutoCommit::get_changes` and `fork_at` require `&mut AutoCommit`.
     pub fn compute_digest(
-        &self,
+        &mut self,
         last_seen_heads: &[ChangeHash],
         target_heads: &[ChangeHash],
         local_actor_ids: &[ActorId],
     ) -> Result<DiffDigest, WeftError>;
 
     /// Serializes the document and metadata into a portable `.weft` archive payload (`FR-031`).
-    pub fn export_weft(&self, last_seen_heads: Option<&[ChangeHash]>) -> Result<Vec<u8>, WeftError>;
+    /// Takes `&mut self` because `AutoCommit::save` requires `&mut AutoCommit`.
+    pub fn export_weft(&mut self, last_seen_heads: Option<&[ChangeHash]>) -> Result<Vec<u8>, WeftError>;
 
     /// Imports a `.weft` archive payload into a validated `WeftDocument` plus optional local checkpoint (`FR-031`).
     pub fn import_weft(
@@ -500,8 +505,8 @@ impl WeftDocument {
         local_actor: ActorId,
     ) -> Result<(Self, Option<Vec<ChangeHash>>), WeftError>;
 
-    /// Returns current Automerge frontier heads (`get_heads`) for snapshot pinning and diffing.
-    pub fn heads(&self) -> Vec<ChangeHash>;
+    /// Returns current Automerge frontier heads (`AutoCommit::get_heads(&mut self)`) for snapshot pinning and diffing.
+    pub fn heads(&mut self) -> Vec<ChangeHash>;
 
     /// Generates the next Automerge `sync::Message` bytes for a peer `sync::State` (`FR-019`).
     pub fn generate_sync_message(&mut self, sync_state: &mut automerge::sync::State) -> Option<Vec<u8>>;
@@ -554,7 +559,7 @@ impl<S: LocalStore> WeftService<S> {
     pub fn get_local_profile(&self) -> Result<Option<LocalProfile>, WeftError>;
 
     /// Lists all isolated documents in local storage along with `ReviewState` (`FR-002`, `FR-004`).
-    pub fn list_documents(&self) -> Result<Vec<DocumentSummary>, WeftError>;
+    pub fn list_documents(&mut self) -> Result<Vec<DocumentSummary>, WeftError>;
 
     /// Marks or unmarks `doc_id` as visible in the current LAN session's shared catalog (`FR-018`).
     pub fn set_doc_shared(&mut self, doc_id: DocumentId, shared: bool) -> Result<(), WeftError>;
@@ -563,7 +568,7 @@ impl<S: LocalStore> WeftService<S> {
     pub fn is_doc_shared(&self, doc_id: DocumentId) -> bool;
 
     /// Returns summaries of documents currently marked shared for LAN catalog requests (`FR-018`).
-    pub fn shared_doc_summaries(&self) -> Result<Vec<SharedDocSummary>, WeftError>;
+    pub fn shared_doc_summaries(&mut self) -> Result<Vec<SharedDocSummary>, WeftError>;
 
     /// Creates a new document, registers the local actor in `actors`, initializes
     /// `last_seen_heads`, and persists atomically (`FR-001`, `FR-012`).
@@ -610,7 +615,7 @@ impl<S: LocalStore> WeftService<S> {
     ) -> Result<(), WeftError>;
 
     /// Projects the canonical tree for `doc_id` at `at_heads` (or current heads) (`FR-003`).
-    pub fn project_tree(&self, doc_id: DocumentId, at_heads: Option<&[ChangeHash]>) -> Result<ProjectedTree, WeftError>;
+    pub fn project_tree(&mut self, doc_id: DocumentId, at_heads: Option<&[ChangeHash]>) -> Result<ProjectedTree, WeftError>;
 
     /// Commits pending edits and attaches an optional rationale checkpoint to recent local commits (`FR-011`, `FR-026`).
     pub fn add_rationale_checkpoint(
@@ -624,7 +629,7 @@ impl<S: LocalStore> WeftService<S> {
     /// Computes a snapshot-locked `DiffDigest` from stored `last_seen_heads` up to `target_heads`
     /// (or current document heads when `None`) (`FR-027`..`FR-030`).
     pub fn compute_digest(
-        &self,
+        &mut self,
         doc_id: DocumentId,
         target_heads: Option<&[ChangeHash]>,
     ) -> Result<DiffDigest, WeftError>;
@@ -633,7 +638,7 @@ impl<S: LocalStore> WeftService<S> {
     pub fn mark_reviewed(&mut self, doc_id: DocumentId, target_heads: &[ChangeHash]) -> Result<(), WeftError>;
 
     /// Exports `doc_id` to `.weft` archive bytes; strips local `last_seen_heads` unless backup flag is set (`FR-031`).
-    pub fn export_weft(&self, doc_id: DocumentId, include_local_last_seen: bool) -> Result<Vec<u8>, WeftError>;
+    pub fn export_weft(&mut self, doc_id: DocumentId, include_local_last_seen: bool) -> Result<Vec<u8>, WeftError>;
 
     /// Imports `.weft` archive bytes, persists the document, and initializes `last_seen_heads` (`FR-024`, `FR-031`).
     pub fn import_weft(&mut self, archive_bytes: &[u8]) -> Result<DocumentId, WeftError>;

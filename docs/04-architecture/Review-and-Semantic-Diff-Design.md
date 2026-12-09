@@ -94,7 +94,7 @@ sequenceDiagram
 
 ## 2. Hybrid Semantic Diff Algorithm (`WeftDocument::compute_digest`)
 
-`WeftDocument::compute_digest(&self, last_seen_heads, target_heads, local_actor_ids)` (`[[Component-Design]]` §2.5, [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]]) combines **snapshot tree projection** with **causal DAG change inspection**:
+`WeftDocument::compute_digest(&mut self, last_seen_heads, target_heads, local_actor_ids)` (`[[Component-Design]]` §2.5, [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]]) combines **snapshot tree projection** with **causal DAG change inspection** (taking `&mut self` because `AutoCommit::get_changes(&mut self)`, `fork_at(&mut self)`, and `project_tree(&mut self, ...)` require `&mut AutoCommit` per [[Data-Model]] §2):
 
 ### 2.1 Semantic Facets & Conflict Flag Mapping
 
@@ -115,7 +115,7 @@ sequenceDiagram
 
 ```text
 function compute_digest(
-  doc: &AutoCommit,
+  doc: &mut AutoCommit,
   last_seen_heads: &[ChangeHash],
   target_heads: &[ChangeHash],
   local_actor_ids: &[ActorId]
@@ -126,21 +126,23 @@ function compute_digest(
   if same_head_set(last_seen_heads, target_heads):
     return Ok(DiffDigest::empty(doc_id, last_seen_heads, target_heads))
 
-  // 1. Project canonical trees at both endpoints (`ADR-0003`)
+  // 1. Project canonical trees at both endpoints (`ADR-0003`; `&mut AutoCommit` for uniform projection contract)
   T_before = project_tree(doc, Some(last_seen_heads))?
   T_after  = project_tree(doc, Some(target_heads))?
 
   // 2. Compute exact causal delta Delta = Ancestors(target_heads) \ Ancestors(last_seen_heads)
-  //    using `doc.get_changes(last_seen_heads)` intersected with `doc.fork_at(target_heads)`
+  //    using `doc.get_changes(last_seen_heads)` intersected with `doc.fork_at(target_heads)` (`&mut AutoCommit`)
   delta_changes = changes_between(doc, last_seen_heads, target_heads)?
 
   // 3. Inspect per-change Automerge patches over `delta_changes` (ordered causally)
   //    Build per-node operation trace: touched_fields, touching_actors, intra-window initial vs later edits
   per_node_trace: BTreeMap<NodeId, NodeDeltaTrace> = inspect_delta_patches(doc, delta_changes)?
 
-  // 4. Read checkpoints valid at target_heads and intersect each `(start_heads..end_heads]` with `delta_changes`
+  // 4. Materialize owned CheckpointRecord vector at target_heads (`&AutoCommit` ReadDoc borrow ends before loop),
+  //    then intersect each `(start_heads..end_heads]` with `delta_changes` (`&mut AutoCommit`)
   eligible_checkpoints = []
-  for cp in get_checkpoints(doc, Some(target_heads))?:
+  checkpoints_at_target: Vec<CheckpointRecord> = get_checkpoints(doc, Some(target_heads))?
+  for cp in checkpoints_at_target:
     if validate_heads(doc, cp.start_heads).is_ok() && validate_heads(doc, cp.end_heads).is_ok():
       cp_span = changes_between(doc, cp.start_heads, cp.end_heads)?   // `(start_heads..end_heads]`
       intersection = cp_span intersect delta_changes                   // `(start_heads..end_heads] ∩ Δ`
