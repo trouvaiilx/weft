@@ -1,0 +1,748 @@
+//! Automerge-backed `WeftDocument` wrapper for collaborative hierarchical documents.
+
+use std::collections::VecDeque;
+
+use automerge::sync::SyncDoc;
+use automerge::transaction::Transactable;
+use automerge::{
+    ActorId, AutoCommit, ChangeHash, ObjId, ObjType, ReadDoc, ScalarValue, Value, ROOT,
+};
+
+use crate::error::WeftError;
+use crate::order_key::{fractional_between, fractional_keys_between};
+use crate::projection::{crdt_err, project_snapshot, root_map_id, NODES_KEY};
+use crate::traits::{DefaultRngJitter, JitterSource};
+use crate::types::{DocumentId, NodeId, ProjectedTree};
+
+const TITLE_KEY: &str = "title";
+const ACTORS_KEY: &str = "actors";
+const CHECKPOINTS_KEY: &str = "checkpoints";
+
+/// In-memory Automerge-backed hierarchical document wrapper (`crates/weft-core`).
+#[derive(Debug, Clone)]
+pub struct WeftDocument {
+    doc_id: DocumentId,
+    doc: AutoCommit,
+    /// Cached committed frontier updated on `create_document`, `open_document`, `empty_for_sync`,
+    /// `flush_commit`, `heads`, `save`, `generate_sync_message`, and `receive_sync_message`,
+    /// allowing `project_tree(&self, None)` to avoid calling `AutoCommit::get_heads(&mut self)`.
+    last_committed_heads: Vec<ChangeHash>,
+}
+
+impl WeftDocument {
+    /// Creates an empty `WeftDocument` initialized with root `title`, `nodes`, `actors`, and `checkpoints`.
+    pub fn create_document(
+        doc_id: DocumentId,
+        actor_id: ActorId,
+        title: &str,
+    ) -> Result<Self, WeftError> {
+        let trimmed = title.trim();
+        if trimmed.is_empty() {
+            return Err(WeftError::InvalidOperation(
+                "document title cannot be blank".into(),
+            ));
+        }
+
+        let mut doc = AutoCommit::new().with_actor(actor_id);
+        doc.put(ROOT, TITLE_KEY, trimmed).map_err(crdt_err)?;
+        doc.put_object(ROOT, NODES_KEY, ObjType::Map)
+            .map_err(crdt_err)?;
+        doc.put_object(ROOT, ACTORS_KEY, ObjType::Map)
+            .map_err(crdt_err)?;
+        doc.put_object(ROOT, CHECKPOINTS_KEY, ObjType::Map)
+            .map_err(crdt_err)?;
+        doc.commit();
+
+        let last_committed_heads = doc.get_heads();
+        Ok(Self {
+            doc_id,
+            doc,
+            last_committed_heads,
+        })
+    }
+
+    /// Creates an uninitialized empty replica ready to bootstrap root containers via `sync::State`.
+    pub fn empty_for_sync(doc_id: DocumentId, local_actor: ActorId) -> Self {
+        let mut doc = AutoCommit::new().with_actor(local_actor);
+        let last_committed_heads = doc.get_heads();
+        Self {
+            doc_id,
+            doc,
+            last_committed_heads,
+        }
+    }
+
+    /// Loads a `WeftDocument` from persisted Automerge binary bytes.
+    pub fn open_document(
+        doc_id: DocumentId,
+        bytes: &[u8],
+        local_actor: ActorId,
+    ) -> Result<Self, WeftError> {
+        let mut doc = AutoCommit::load(bytes)
+            .map_err(crdt_err)?
+            .with_actor(local_actor);
+        let last_committed_heads = doc.get_heads();
+        Ok(Self {
+            doc_id,
+            doc,
+            last_committed_heads,
+        })
+    }
+
+    /// Returns this document's identifier.
+    pub fn doc_id(&self) -> DocumentId {
+        self.doc_id
+    }
+
+    /// Returns the lowercase hex encoding of this replica's `ActorId`.
+    pub fn actor_id_hex(&self) -> String {
+        self.doc.get_actor().to_hex_string()
+    }
+
+    /// Reads the document-level scalar `title` via `&self` `ReadDoc::get`.
+    pub fn title(&self) -> Result<String, WeftError> {
+        match self.doc.get(ROOT, TITLE_KEY).map_err(crdt_err)? {
+            Some((val, _)) => val
+                .as_str()
+                .map(ToOwned::to_owned)
+                .ok_or_else(|| WeftError::CrdtError("root.title is not a string".into())),
+            None => Err(WeftError::CrdtError("missing root.title".into())),
+        }
+    }
+
+    /// Inserts or updates `actors[local_actor_hex]` with a trimmed `display_name` while preserving `first_seen_ms`.
+    pub fn upsert_actor(&mut self, display_name: &str, now_ms: i64) -> Result<(), WeftError> {
+        let trimmed = display_name.trim();
+        if trimmed.is_empty() {
+            return Err(WeftError::InvalidOperation(
+                "display_name cannot be blank".into(),
+            ));
+        }
+
+        let actor_hex = self.actor_id_hex();
+        let actors_obj = self.ensure_root_map(ACTORS_KEY)?;
+        match self.doc.get(&actors_obj, &actor_hex).map_err(crdt_err)? {
+            Some((Value::Object(ObjType::Map), actor_obj)) => {
+                if self
+                    .doc
+                    .get(&actor_obj, "first_seen_ms")
+                    .map_err(crdt_err)?
+                    .and_then(|(v, _)| v.as_i64())
+                    .is_none()
+                {
+                    self.doc
+                        .put(&actor_obj, "first_seen_ms", now_ms)
+                        .map_err(crdt_err)?;
+                }
+                self.doc
+                    .put(&actor_obj, "display_name", trimmed)
+                    .map_err(crdt_err)?;
+                self.doc
+                    .put(&actor_obj, "updated_at_ms", now_ms)
+                    .map_err(crdt_err)?;
+            }
+            _ => {
+                let actor_obj = self
+                    .doc
+                    .put_object(&actors_obj, &actor_hex, ObjType::Map)
+                    .map_err(crdt_err)?;
+                self.doc
+                    .put(&actor_obj, "display_name", trimmed)
+                    .map_err(crdt_err)?;
+                self.doc
+                    .put(&actor_obj, "first_seen_ms", now_ms)
+                    .map_err(crdt_err)?;
+                self.doc
+                    .put(&actor_obj, "updated_at_ms", now_ms)
+                    .map_err(crdt_err)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Adds a new live node at document root (`parent_id = None`) or beneath a live parent.
+    pub fn add_node(
+        &mut self,
+        parent_id: Option<NodeId>,
+        title: String,
+        initial_body: String,
+        after_sibling: Option<NodeId>,
+    ) -> Result<NodeId, WeftError> {
+        self.add_node_with_jitter(
+            parent_id,
+            title,
+            initial_body,
+            after_sibling,
+            &mut DefaultRngJitter,
+        )
+    }
+
+    /// Adds a new live node using an explicit `JitterSource` for deterministic testing and evaluation.
+    pub fn add_node_with_jitter(
+        &mut self,
+        parent_id: Option<NodeId>,
+        title: String,
+        initial_body: String,
+        after_sibling: Option<NodeId>,
+        jitter: &mut (impl JitterSource + ?Sized),
+    ) -> Result<NodeId, WeftError> {
+        let tree = self.project_tree(None)?;
+        if let Some(pid) = parent_id {
+            ensure_live_node(&tree, pid)?;
+        }
+
+        let siblings = siblings_for_parent(&tree, parent_id);
+        let placement = plan_sibling_insertion(&tree, siblings, after_sibling, jitter)?;
+
+        let new_id = NodeId::new();
+        let next_seq = self.max_move_seq()? + 1;
+        let actor_hex = self.actor_id_hex();
+        let normalized_body = normalize_line_endings(&initial_body);
+
+        let nodes_obj = self.ensure_root_map(NODES_KEY)?;
+        self.apply_sibling_order_updates(&placement.sibling_updates)?;
+
+        let node_obj = self
+            .doc
+            .put_object(&nodes_obj, new_id.to_string(), ObjType::Map)
+            .map_err(crdt_err)?;
+
+        put_parent_id(&mut self.doc, &node_obj, parent_id)?;
+        self.doc
+            .put(&node_obj, "order_key", placement.new_key)
+            .map_err(crdt_err)?;
+        self.doc.put(&node_obj, "title", title).map_err(crdt_err)?;
+        let body_obj = self
+            .doc
+            .put_object(&node_obj, "body", ObjType::Text)
+            .map_err(crdt_err)?;
+        if !normalized_body.is_empty() {
+            self.doc
+                .splice_text(&body_obj, 0, 0, &normalized_body)
+                .map_err(crdt_err)?;
+        }
+        self.doc
+            .put(&node_obj, "deleted", false)
+            .map_err(crdt_err)?;
+        self.doc
+            .put(&node_obj, "move_seq", next_seq)
+            .map_err(crdt_err)?;
+        self.doc
+            .put(&node_obj, "move_actor", actor_hex)
+            .map_err(crdt_err)?;
+
+        Ok(new_id)
+    }
+
+    /// Replaces or splices plain-text characters in a live node's Automerge `Text` body.
+    pub fn edit_node_body(&mut self, node_id: NodeId, new_body: &str) -> Result<(), WeftError> {
+        let tree = self.project_tree(None)?;
+        ensure_live_node(&tree, node_id)?;
+
+        let normalized = normalize_line_endings(new_body);
+        if tree.nodes[&node_id].body == normalized {
+            return Ok(());
+        }
+
+        let node_obj = self.node_obj_id(node_id)?;
+        let body_obj = match self.doc.get(&node_obj, "body").map_err(crdt_err)? {
+            Some((Value::Object(ObjType::Text), id)) => id,
+            _ => {
+                return Err(WeftError::CrdtError(format!(
+                    "node {node_id} missing Text body"
+                )));
+            }
+        };
+        self.doc
+            .update_text(&body_obj, &normalized)
+            .map_err(crdt_err)?;
+        Ok(())
+    }
+
+    /// Updates a live node's `title` while preserving its immutable `NodeId`, `body`, and subtree.
+    pub fn rename_node(&mut self, node_id: NodeId, new_title: String) -> Result<(), WeftError> {
+        let tree = self.project_tree(None)?;
+        ensure_live_node(&tree, node_id)?;
+
+        let trimmed = new_title.trim();
+        if trimmed.is_empty() {
+            return Err(WeftError::InvalidOperation(
+                "node title cannot be blank".into(),
+            ));
+        }
+        if tree.nodes[&node_id].title == trimmed {
+            return Ok(());
+        }
+
+        let node_obj = self.node_obj_id(node_id)?;
+        self.doc
+            .put(&node_obj, "title", trimmed)
+            .map_err(crdt_err)?;
+        Ok(())
+    }
+
+    /// Marks `deleted = true` on `node_id`, hiding its subtree while preserving metadata.
+    pub fn delete_node_subtree(&mut self, node_id: NodeId) -> Result<(), WeftError> {
+        let tree = self.project_tree(None)?;
+        ensure_live_node(&tree, node_id)?;
+
+        let mut to_delete = Vec::new();
+        let mut queue = VecDeque::from([node_id]);
+        while let Some(cur) = queue.pop_front() {
+            to_delete.push(cur);
+            if let Some(node) = tree.nodes.get(&cur) {
+                queue.extend(node.children.iter().copied());
+            }
+        }
+
+        for id in to_delete {
+            let node_obj = self.node_obj_id(id)?;
+            self.doc.put(&node_obj, "deleted", true).map_err(crdt_err)?;
+        }
+        Ok(())
+    }
+
+    /// Reparents a live node under `new_parent` (or root), rejecting local self-descendant cycles.
+    pub fn move_node(
+        &mut self,
+        node_id: NodeId,
+        new_parent: Option<NodeId>,
+        after_sibling: Option<NodeId>,
+    ) -> Result<(), WeftError> {
+        self.move_node_with_jitter(node_id, new_parent, after_sibling, &mut DefaultRngJitter)
+    }
+
+    /// Reparents a live node using an explicit `JitterSource` for deterministic testing and evaluation.
+    pub fn move_node_with_jitter(
+        &mut self,
+        node_id: NodeId,
+        new_parent: Option<NodeId>,
+        after_sibling: Option<NodeId>,
+        jitter: &mut (impl JitterSource + ?Sized),
+    ) -> Result<(), WeftError> {
+        let tree = self.project_tree(None)?;
+        ensure_live_node(&tree, node_id)?;
+
+        if after_sibling == Some(node_id) {
+            return Err(WeftError::InvalidOperation(
+                "after_sibling cannot equal moved node_id".into(),
+            ));
+        }
+
+        if let Some(target) = new_parent {
+            ensure_live_node(&tree, target)?;
+            let mut cur = Some(target);
+            while let Some(anc) = cur {
+                if anc == node_id {
+                    return Err(WeftError::InvalidMoveCycle {
+                        node_id,
+                        target_parent: target,
+                    });
+                }
+                cur = tree.nodes.get(&anc).and_then(|n| n.parent_id);
+            }
+        }
+
+        let target_siblings: Vec<NodeId> = siblings_for_parent(&tree, new_parent)
+            .iter()
+            .copied()
+            .filter(|&id| id != node_id)
+            .collect();
+        let placement = plan_sibling_insertion(&tree, &target_siblings, after_sibling, jitter)?;
+
+        let next_seq = self.max_move_seq()? + 1;
+        let actor_hex = self.actor_id_hex();
+        let node_obj = self.node_obj_id(node_id)?;
+
+        self.apply_sibling_order_updates(&placement.sibling_updates)?;
+        put_parent_id(&mut self.doc, &node_obj, new_parent)?;
+        self.doc
+            .put(&node_obj, "order_key", placement.new_key)
+            .map_err(crdt_err)?;
+        self.doc
+            .put(&node_obj, "move_seq", next_seq)
+            .map_err(crdt_err)?;
+        self.doc
+            .put(&node_obj, "move_actor", actor_hex)
+            .map_err(crdt_err)?;
+        Ok(())
+    }
+
+    /// Reorders a live sibling under its current parent using fractional `order_key` indexing.
+    pub fn reorder_node(
+        &mut self,
+        node_id: NodeId,
+        prev_sibling: Option<NodeId>,
+        next_sibling: Option<NodeId>,
+    ) -> Result<(), WeftError> {
+        self.reorder_node_with_jitter(node_id, prev_sibling, next_sibling, &mut DefaultRngJitter)
+    }
+
+    /// Reorders a live sibling using an explicit `JitterSource` for deterministic testing and evaluation.
+    pub fn reorder_node_with_jitter(
+        &mut self,
+        node_id: NodeId,
+        prev_sibling: Option<NodeId>,
+        next_sibling: Option<NodeId>,
+        jitter: &mut (impl JitterSource + ?Sized),
+    ) -> Result<(), WeftError> {
+        let tree = self.project_tree(None)?;
+        ensure_live_node(&tree, node_id)?;
+
+        if prev_sibling == Some(node_id) || next_sibling == Some(node_id) {
+            return Err(WeftError::InvalidOperation(
+                "reorder_node sibling bound cannot equal node_id".into(),
+            ));
+        }
+
+        let parent_id = tree.nodes[&node_id].parent_id;
+        let siblings = siblings_for_parent(&tree, parent_id);
+
+        let prev_pos = validate_sibling_bound(&tree, siblings, prev_sibling)?;
+        let next_pos = validate_sibling_bound(&tree, siblings, next_sibling)?;
+        if let (Some(pp), Some(np)) = (prev_pos, next_pos) {
+            if pp >= np {
+                return Err(WeftError::InvalidOperation(
+                    "reorder_node requires prev_sibling to precede next_sibling".into(),
+                ));
+            }
+        }
+
+        let siblings_without: Vec<NodeId> = siblings
+            .iter()
+            .copied()
+            .filter(|&id| id != node_id)
+            .collect();
+        if siblings_without.is_empty() {
+            return Ok(());
+        }
+        if prev_sibling.is_none() && next_sibling.is_none() {
+            return Err(WeftError::InvalidOperation(
+                "reorder_node requires at least one sibling bound when other siblings exist".into(),
+            ));
+        }
+
+        let cur_pos = siblings
+            .iter()
+            .position(|&id| id == node_id)
+            .expect("live node present in parent siblings");
+        if is_already_strictly_between(&tree, siblings, cur_pos, prev_sibling, next_sibling) {
+            return Ok(());
+        }
+
+        let placement = match (prev_sibling, next_sibling) {
+            (Some(prev_id), Some(next_id))
+                if tree.nodes[&prev_id].order_key == tree.nodes[&next_id].order_key =>
+            {
+                let prev_idx = siblings_without
+                    .iter()
+                    .position(|&id| id == prev_id)
+                    .expect("validated prev_sibling");
+                plan_tied_run_insertion(&tree, &siblings_without, prev_idx, jitter)?
+            }
+            _ => {
+                let prev_key = prev_sibling.map(|id| tree.nodes[&id].order_key.as_str());
+                let next_key = next_sibling.map(|id| tree.nodes[&id].order_key.as_str());
+                let new_key = fractional_between(prev_key, next_key, jitter)?;
+                OrderPlacement {
+                    new_key,
+                    sibling_updates: Vec::new(),
+                }
+            }
+        };
+
+        self.apply_sibling_order_updates(&placement.sibling_updates)?;
+        let node_obj = self.node_obj_id(node_id)?;
+        self.doc
+            .put(&node_obj, "order_key", placement.new_key)
+            .map_err(crdt_err)?;
+        Ok(())
+    }
+
+    /// Materializes a cycle-free, child-rescued `ProjectedTree` at `at_heads` (or latest live view if `None`).
+    ///
+    /// Strictly `&self`: reads via `ReadDoc` and `Transactable::pending_ops(&self)` plus cached
+    /// `last_committed_heads` without calling `AutoCommit::get_heads(&mut self)`.
+    pub fn project_tree(
+        &self,
+        at_heads: Option<&[ChangeHash]>,
+    ) -> Result<ProjectedTree, WeftError> {
+        project_snapshot(&self.doc, &self.last_committed_heads, at_heads)
+    }
+
+    /// Flushes uncommitted Automerge operations via `AutoCommit::commit()` and updates `last_committed_heads`.
+    pub fn flush_commit(&mut self) -> Result<Vec<ChangeHash>, WeftError> {
+        self.doc.commit();
+        let heads = self.doc.get_heads();
+        self.last_committed_heads = heads.clone();
+        Ok(heads)
+    }
+
+    /// Returns cached committed frontier heads without closing open transactions.
+    pub fn last_committed_heads(&self) -> &[ChangeHash] {
+        &self.last_committed_heads
+    }
+
+    /// Closes any open transaction via `AutoCommit::get_heads(&mut self)` and refreshes `last_committed_heads`.
+    pub fn heads(&mut self) -> Vec<ChangeHash> {
+        let heads = self.doc.get_heads();
+        self.last_committed_heads = heads.clone();
+        heads
+    }
+
+    /// Serializes the Automerge document to binary bytes.
+    pub fn save(&mut self) -> Vec<u8> {
+        let bytes = self.doc.save();
+        self.last_committed_heads = self.doc.get_heads();
+        bytes
+    }
+
+    /// Generates the next Automerge `sync::Message` bytes for a peer `sync::State`.
+    pub fn generate_sync_message(
+        &mut self,
+        sync_state: &mut automerge::sync::State,
+    ) -> Option<Vec<u8>> {
+        let msg = self.doc.sync().generate_sync_message(sync_state);
+        self.last_committed_heads = self.doc.get_heads();
+        msg.map(|m| m.encode())
+    }
+
+    /// Decodes and applies an incoming Automerge `sync::Message` into this document and updates `last_committed_heads`.
+    pub fn receive_sync_message(
+        &mut self,
+        sync_state: &mut automerge::sync::State,
+        msg_bytes: &[u8],
+    ) -> Result<(), WeftError> {
+        let msg = automerge::sync::Message::decode(msg_bytes)
+            .map_err(|e| WeftError::ProtocolError(format!("invalid sync message: {e}")))?;
+        self.doc
+            .sync()
+            .receive_sync_message(sync_state, msg)
+            .map_err(crdt_err)?;
+        self.last_committed_heads = self.doc.get_heads();
+        Ok(())
+    }
+
+    fn ensure_root_map(&mut self, key: &str) -> Result<ObjId, WeftError> {
+        if let Some((Value::Object(ObjType::Map), id)) =
+            self.doc.get(ROOT, key).map_err(crdt_err)?
+        {
+            return Ok(id);
+        }
+        self.doc
+            .put_object(ROOT, key, ObjType::Map)
+            .map_err(crdt_err)
+    }
+
+    fn node_obj_id(&self, node_id: NodeId) -> Result<ObjId, WeftError> {
+        let Some(nodes_obj) = root_map_id(&self.doc, NODES_KEY, None)? else {
+            return Err(WeftError::NodeNotFound(node_id));
+        };
+        match self
+            .doc
+            .get(&nodes_obj, node_id.to_string())
+            .map_err(crdt_err)?
+        {
+            Some((Value::Object(ObjType::Map), id)) => Ok(id),
+            _ => Err(WeftError::NodeNotFound(node_id)),
+        }
+    }
+
+    fn max_move_seq(&self) -> Result<u64, WeftError> {
+        let Some(nodes_obj) = root_map_id(&self.doc, NODES_KEY, None)? else {
+            return Ok(0);
+        };
+        let mut max_seq = 0u64;
+        for key in self.doc.keys(&nodes_obj) {
+            if let Some((Value::Object(ObjType::Map), node_obj)) =
+                self.doc.get(&nodes_obj, &key).map_err(crdt_err)?
+            {
+                if let Some((val, _)) = self.doc.get(&node_obj, "move_seq").map_err(crdt_err)? {
+                    if let Some(seq) = val.as_u64() {
+                        max_seq = max_seq.max(seq);
+                    }
+                }
+            }
+        }
+        Ok(max_seq)
+    }
+
+    fn apply_sibling_order_updates(
+        &mut self,
+        updates: &[(NodeId, String)],
+    ) -> Result<(), WeftError> {
+        for (sib_id, key) in updates {
+            let sib_obj = self.node_obj_id(*sib_id)?;
+            self.doc
+                .put(&sib_obj, "order_key", key.as_str())
+                .map_err(crdt_err)?;
+        }
+        Ok(())
+    }
+}
+
+struct OrderPlacement {
+    new_key: String,
+    sibling_updates: Vec<(NodeId, String)>,
+}
+
+fn ensure_live_node(tree: &ProjectedTree, id: NodeId) -> Result<(), WeftError> {
+    if tree.nodes.contains_key(&id) {
+        Ok(())
+    } else if tree.tombstones.contains_key(&id) {
+        Err(WeftError::NodeTombstoned(id))
+    } else {
+        Err(WeftError::NodeNotFound(id))
+    }
+}
+
+fn siblings_for_parent(tree: &ProjectedTree, parent_id: Option<NodeId>) -> &[NodeId] {
+    match parent_id {
+        None => &tree.roots,
+        Some(pid) => &tree.nodes[&pid].children,
+    }
+}
+
+fn validate_sibling_bound(
+    tree: &ProjectedTree,
+    siblings: &[NodeId],
+    bound: Option<NodeId>,
+) -> Result<Option<usize>, WeftError> {
+    match bound {
+        None => Ok(None),
+        Some(id) => {
+            ensure_live_node(tree, id)?;
+            let pos = siblings
+                .iter()
+                .position(|&sib_id| sib_id == id)
+                .ok_or(WeftError::InvalidParent(id))?;
+            Ok(Some(pos))
+        }
+    }
+}
+
+fn is_already_strictly_between(
+    tree: &ProjectedTree,
+    siblings: &[NodeId],
+    cur_pos: usize,
+    prev_sibling: Option<NodeId>,
+    next_sibling: Option<NodeId>,
+) -> bool {
+    let cur_key = tree.nodes[&siblings[cur_pos]].order_key.as_str();
+    let prev_ok = match prev_sibling {
+        None => cur_pos == 0,
+        Some(p) => {
+            cur_pos > 0 && siblings[cur_pos - 1] == p && tree.nodes[&p].order_key.as_str() < cur_key
+        }
+    };
+    let next_ok = match next_sibling {
+        None => cur_pos + 1 == siblings.len(),
+        Some(n) => {
+            cur_pos + 1 < siblings.len()
+                && siblings[cur_pos + 1] == n
+                && cur_key < tree.nodes[&n].order_key.as_str()
+        }
+    };
+    prev_ok && next_ok
+}
+
+fn plan_sibling_insertion(
+    tree: &ProjectedTree,
+    siblings: &[NodeId],
+    after_sibling: Option<NodeId>,
+    jitter: &mut (impl JitterSource + ?Sized),
+) -> Result<OrderPlacement, WeftError> {
+    let Some(sib) = after_sibling else {
+        let prev = siblings.last().map(|id| tree.nodes[id].order_key.as_str());
+        let new_key = fractional_between(prev, None, jitter)?;
+        return Ok(OrderPlacement {
+            new_key,
+            sibling_updates: Vec::new(),
+        });
+    };
+
+    ensure_live_node(tree, sib)?;
+    let pos = siblings
+        .iter()
+        .position(|&id| id == sib)
+        .ok_or(WeftError::InvalidParent(sib))?;
+    let prev_key = tree.nodes[&sib].order_key.as_str();
+
+    if pos + 1 < siblings.len() && tree.nodes[&siblings[pos + 1]].order_key == prev_key {
+        plan_tied_run_insertion(tree, siblings, pos, jitter)
+    } else {
+        let next_key = siblings
+            .get(pos + 1)
+            .map(|id| tree.nodes[id].order_key.as_str());
+        let new_key = fractional_between(Some(prev_key), next_key, jitter)?;
+        Ok(OrderPlacement {
+            new_key,
+            sibling_updates: Vec::new(),
+        })
+    }
+}
+
+fn plan_tied_run_insertion(
+    tree: &ProjectedTree,
+    siblings: &[NodeId],
+    anchor_pos: usize,
+    jitter: &mut (impl JitterSource + ?Sized),
+) -> Result<OrderPlacement, WeftError> {
+    let tied_key = tree.nodes[&siblings[anchor_pos]].order_key.as_str();
+    let mut run_start = anchor_pos;
+    while run_start > 0 && tree.nodes[&siblings[run_start - 1]].order_key == tied_key {
+        run_start -= 1;
+    }
+    let mut run_end = anchor_pos;
+    while run_end + 1 < siblings.len() && tree.nodes[&siblings[run_end + 1]].order_key == tied_key {
+        run_end += 1;
+    }
+
+    let left_bound = if run_start > 0 {
+        Some(tree.nodes[&siblings[run_start - 1]].order_key.as_str())
+    } else {
+        None
+    };
+    let right_bound = if run_end + 1 < siblings.len() {
+        Some(tree.nodes[&siblings[run_end + 1]].order_key.as_str())
+    } else {
+        None
+    };
+
+    let run_len = run_end - run_start + 1;
+    let keys = fractional_keys_between(left_bound, right_bound, run_len + 1, jitter)?;
+
+    let mut key_iter = keys.into_iter();
+    let mut sibling_updates = Vec::with_capacity(run_len);
+    for sib_id in &siblings[run_start..=anchor_pos] {
+        sibling_updates.push((*sib_id, key_iter.next().expect("prefix key")));
+    }
+    let new_key = key_iter.next().expect("inserted node key");
+    for sib_id in &siblings[anchor_pos + 1..=run_end] {
+        sibling_updates.push((*sib_id, key_iter.next().expect("suffix key")));
+    }
+
+    Ok(OrderPlacement {
+        new_key,
+        sibling_updates,
+    })
+}
+
+fn put_parent_id(
+    doc: &mut AutoCommit,
+    node_obj: &ObjId,
+    parent_id: Option<NodeId>,
+) -> Result<(), WeftError> {
+    match parent_id {
+        None => doc
+            .put(node_obj, "parent_id", ScalarValue::Null)
+            .map_err(crdt_err),
+        Some(pid) => doc
+            .put(node_obj, "parent_id", pid.to_string())
+            .map_err(crdt_err),
+    }
+}
+
+fn normalize_line_endings(input: &str) -> String {
+    input.replace("\r\n", "\n")
+}
