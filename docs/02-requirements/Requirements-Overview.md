@@ -25,7 +25,7 @@ related:
 
 # Requirements Overview
 
-> **Status:** `Proposed` (Separates `Approved` requirements grounded in confirmed [[Project-Charter]] / [[Project-Outline-Reference]] mandates and approved `[User decision]` items from `Proposed` architectural mechanisms awaiting Stage 3 ADR validation and Stage 5–7 empirical evaluation.)
+> **Status:** `Proposed` (Separates `Approved` requirements grounded in confirmed [[Project-Charter]] / [[Project-Outline-Reference]] mandates and `[User decision]` rules—with no `OQ-*`, `[Agent call]`, or `Proposed` dependencies—from `Proposed` requirements relying on `[Agent call]` mechanisms, Stage 3 open questions `OQ-01`..`OQ-08`, or `Proposed` upstream requirements.)
 
 This note establishes the taxonomy, MoSCoW prioritization rules, release tiers, epistemic governance, and explicit exclusions governing Weft's Stage 2 requirements suite (`FR-001`..`FR-032`, `NFR-001`..`NFR-012`, and `AC-001`..`AC-044`). Full actor-goal specifications (`UC-001`..`UC-036`) and forward traceability live in the companion Stage 2b/2c deliverables (`Use-Case-Catalogue.md`, `Use-Case-Diagram.md`, and `Requirements-Traceability-Matrix.md`).
 
@@ -117,12 +117,13 @@ Consistent with [[Scope-and-Boundaries]], [[Stakeholders-and-Actors]], and [[202
 ## 6. Epistemic Labeling & Open-Question Dependencies
 
 To prevent premature promotion of provisional design choices into confirmed facts ([[Documentation-Conventions]] §4):
-- **`Approved`** marks requirements directly mandated by [[Project-Outline-Reference]] (`OBJ-1`..`OBJ-7`) or explicitly chosen `[User decision]` rules in [[2026-12-09-weft-design]].
-- **`Proposed`** marks requirements relying on `[Agent call]` mechanisms or unresolved Stage 3 architecture questions tracked in [[Open-Questions-and-Assumptions]]:
+- **`Approved`** marks requirements directly mandated by [[Project-Outline-Reference]] (`OBJ-1`..`OBJ-7`) or explicit `[User decision]` rules in [[2026-12-09-weft-design]] whose realizations do not rely on `[Agent call]` mechanisms, unresolved Stage 3 `OQ-*` items, or `Proposed` requirement dependencies.
+- **`Proposed`** marks requirements whose mechanisms or hard dependencies rely on `[Agent call]` design choices, `Proposed` upstream requirements, or unresolved Stage 3–7 questions tracked in [[Open-Questions-and-Assumptions]]:
   - `OQ-01` (move-tree cycle tie-breaking & delete-vs-child rescue projection) -> `FR-022`, `FR-023`, `NFR-002`
   - `OQ-02` (Automerge `v0.12.0` rationale-batch metadata schema) -> `FR-011`, `FR-026`
-  - `OQ-03` (atomic file vs. SQLite persistence & flush order) -> `FR-012`, `FR-014`, `FR-020`, `NFR-004`
+  - `OQ-03` (atomic file vs. SQLite persistence & flush order) -> `FR-002`, `FR-012`, `FR-014`, `FR-020`, `NFR-004`
   - `OQ-04` (bounded fractional `order_key` & tie-breaking) -> `FR-010`, `NFR-002`
   - `OQ-05` (university ethics approval & BIT304 report template) -> `NFR-012`
-  - `OQ-07` (`automerge v0.12.0` `ActorId` vs. `Author` binding) -> `FR-015`, `FR-028`, `NFR-007`
+  - `OQ-06` (pinned Rust crate & frontend lockfile versions) -> `NFR-011`
+  - `OQ-07` (`automerge v0.12.0` `ActorId` vs. `Author` binding) -> `FR-015`, `FR-025`, `FR-028`, `NFR-007`
   - `OQ-08` (compound semantic diff facet aggregation & F1 scoring) -> `FR-027`, `FR-028`, `NFR-006`
