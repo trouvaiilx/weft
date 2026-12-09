@@ -1,9 +1,12 @@
 ---
 title: BIT304 Project Outline Reference
-status: confirmed
+status: Confirmed
 created: 2026-12-09
 updated: 2026-12-09
 tags: [fyp, reference, outline]
+related:
+  - "[[Project-Charter]]"
+  - "[[00-Home]]"
 ---
 
 > Exact reference copy of `E2400077_E2400067_E2400072_BIT304 - Project Outline.md`.

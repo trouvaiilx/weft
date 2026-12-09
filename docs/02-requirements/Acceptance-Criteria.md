@@ -51,7 +51,7 @@ related:
 - **Verifies:** `FR-003` (`UC-003`)
 - **Given:** An open document containing multi-level live nodes alongside at least one tombstoned node.
 - **When:** The user (`ACT-1`) expands/collapses parent nodes and selects a nested node.
-- **Then:** The tree renders only live nodes ordered deterministically by sibling `order_key`, omits tombstoned subtrees, and displays the selected node's `title`, plain-text `body`, and ancestor path.
+- **Then:** The tree renders only live nodes in deterministic sibling order, omits tombstoned subtrees, and displays the selected node's `title`, plain-text `body`, and ancestor path.
 - **Verification Mode:** Automated tree-projection test in `weft-core` + desktop UI interaction check.
 
 ### AC-004: Multi-Document Workspace Isolation by `DocumentId`
@@ -67,7 +67,7 @@ related:
 - **Verifies:** `FR-005` (`UC-004`)
 - **Given:** An open document with at least one existing live node `ParentA`.
 - **When:** The user (`ACT-1`) adds a root node `R1` and a child node `C1` under `ParentA`.
-- **Then:** Both `R1` (`parent_id = None`) and `C1` (`parent_id = Some(ParentA.id)`) receive distinct immutable UUID `NodeId` values, initialized Automerge `Text` `body` containers, `deleted = false`, and valid sibling `order_key` values, appearing immediately in the live tree.
+- **Then:** Both `R1` (`parent_id = None`) and `C1` (`parent_id = Some(ParentA.id)`) receive distinct immutable UUID `NodeId` values, initialized Automerge `Text` `body` containers, `deleted = false`, and valid sibling positions, appearing immediately in the live tree.
 - **Verification Mode:** Automated `weft-core` mutation test.
 
 ### AC-006: Edit Node Plain-Text Body via Automerge `Text`
@@ -97,7 +97,7 @@ related:
 ### AC-009: Move Node to Different Parent
 
 - **Verifies:** `FR-009` (`UC-008`)
-- **Given:** Live nodes `A` (with child `A1`), `B`, and `X` in the same document.
+- **Given:** Live nodes `A` (with child `A1`) and `B` in the same document.
 - **When:** The user (`ACT-1`) moves `A` under `B`, and separately attempts to move `A` under its own child `A1`.
 - **Then:** The valid move reparents `A` (and attached child `A1`) under `B` while preserving `A.id`, `A.title`, and `A.body`, whereas the self-descendant move (`A` under `A1`) is rejected with zero state mutation.
 - **Verification Mode:** Automated `weft-core` structural move and cycle-prevention test.
@@ -123,7 +123,7 @@ related:
 - **Verifies:** `FR-012` (`UC-010`, `UC-011`)
 - **Given:** A workstation with all network interfaces offline or disabled.
 - **When:** The user (`ACT-1`) commits edits, updates actor profile, and advances `last_seen_heads`.
-- **Then:** `ACT-3` writes Automerge document bytes, peer `sync::State`, local actor metadata, and `last_seen_heads` to local storage with zero network sockets opened, and exporting/inspecting the raw Automerge document confirms `last_seen_heads` is absent from shared CRDT state.
+- **Then:** `ACT-3` writes Automerge document bytes, any existing peer `sync::State`, local actor metadata, and `last_seen_heads` to local storage with zero network sockets opened, and exporting/inspecting the raw Automerge document confirms `last_seen_heads` is absent from shared CRDT state.
 - **Verification Mode:** Automated offline persistence and raw Automerge schema inspection test.
 
 ### AC-013: Non-Blocking Offline Peer Detection

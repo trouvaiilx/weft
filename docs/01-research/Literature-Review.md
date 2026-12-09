@@ -75,7 +75,7 @@ Official documentation (`[SRC-17]`, `[SRC-18]`) verifies that the current **`aut
    - `get_changes(&have_deps)` to enumerate `Change` records missing from a given head frontier;
    - `diff(&before_heads, &after_heads)` returning low-level `Vec<Patch>` structural operations (`[SRC-17]`).
 5. **Identity Metadata (`ActorId` vs. `Author`) (`[SRC-17]`):** Every `Change` records `actor_id(&self) -> &ActorId` (representing a sequential replica/editing stream via `ActorId::random()` / `set_actor`) and—newly exposed in `0.12`—`author(&self) -> Option<Author<'_>>` (an opaque user/author byte identifier configured via `with_author`), alongside `timestamp(&self) -> i64`, `message(&self) -> Option<&str>`, and `hash(&self) -> ChangeHash` (`[SRC-17]`).
-6. **Transport-Agnostic Sync Protocol (`[SRC-17]`, `[SRC-18]`):** Under `automerge::sync`, each peer maintains a per-remote `sync::State` (`State::new()`, `encode(&self) -> Vec<u8>`, `decode(&[u8]) -> Result<Self, DecodeError>`) and drives `SyncDoc::generate_sync_message` / `SyncDoc::receive_sync_message` over any reliable, in-order byte stream (e.g., WebSockets via `tokio-tungstenite` `[SRC-22]`, supplemented by optional local discovery via `mdns-sd` `[SRC-23]`). Higher-level crates `automerge_repo` (`v0.3.0`) and `samod-core` (`v0.16.0`) automate network plumbing (`[SRC-18]`).
+6. **Transport-Agnostic Sync Protocol (`[SRC-17]`, `[SRC-18]`):** Under `automerge::sync`, each peer maintains a per-remote `sync::State` (`State::new()`, `encode(&self) -> Vec<u8>`, `decode(&[u8]) -> Result<Self, DecodeError>`) and drives `SyncDoc::generate_sync_message` / `SyncDoc::receive_sync_message` over any reliable, in-order byte stream. Higher-level crates `automerge_repo` (`v0.3.0`) and `samod-core` (`v0.16.0`) automate network plumbing (`[SRC-18]`).
 
 ```mermaid
 flowchart LR
@@ -95,7 +95,7 @@ flowchart LR
 - **Verified API foundation (`ASM-06` refined):** `automerge` `v0.12.0` confirms all core primitives assumed by `[[2026-12-09-weft-design]]` (`get_heads`, `get_at`, `get_changes`, `sync::State::encode`/`decode`, `ActorId`, `CommitOptions::with_message`).
 - **Critical discovery on rationale notes (`OQ-02`):** Because Automerge `Change` records are content-hashed (`ChangeHash`), `CommitOptions::with_message` attaches a message *only at commit creation time* (`[SRC-17]`). Continuous debounced auto-commits therefore finalize immutable `Change` hashes *before* a collaborator clicks "Checkpoint / Add rationale note." Stage 3 must resolve `OQ-02` by either storing a checkpoint-rationale record in the CRDT referencing `[start_heads..end_heads]` or batching uncommitted changes until explicit checkpoint/debounce boundaries.
 - **Actor vs. Author choice (`OQ-07`):** With `automerge` `0.12.0` introducing `Author` alongside `ActorId`, Stage 3 must decide whether Weft binds `display_name` to an in-document `actors` map keyed by `ActorId`, populates `Author`, or uses both.
-- **Direct `sync::State` over `automerge_repo` (`Proposed`):** Weft drives `sync::State` directly in `weft-core`/`weft-sync` rather than delegating to `automerge_repo` (`[SRC-18]`), preserving explicit on-demand catch-up sessions, `sync::State::encode()` crash-recovery persistence, and strict `last_seen_heads` decoupling.
+- **Direct `sync::State` over `automerge_repo` (`Proposed`):** Weft drives `sync::State` directly in `weft-core`/`weft-sync` over a reliable byte stream (e.g., WebSockets via `tokio-tungstenite` `[SRC-22]`, supplemented by optional local discovery via `mdns-sd` `[SRC-23]`) rather than delegating to `automerge_repo` (`[SRC-18]`), preserving explicit on-demand catch-up sessions, `sync::State::encode()` crash-recovery persistence, and strict `last_seen_heads` decoupling.
 
 ---
 
@@ -147,7 +147,7 @@ Claessen and Hughes (`[SRC-14]`) introduced **QuickCheck**, showing that randomi
 For performance measurement, **`criterion` (`v0.8.2`, `Apache-2.0 OR MIT`)** (`[SRC-21]`) performs statistics-driven micro-benchmarking across parameterized inputs (`[SRC-21]`). Automerge 2.0+ benchmarks (`[SRC-18]`) demonstrate that CRDT storage and RSS memory depend nonlinearly on accumulated operation history length and payload compaction (`[SRC-18]`).
 
 ### Implication for Weft
-- **Dual correctness oracle (`Confirmed`, `OBJ-5`):** Per Master Prompt Principle 4 (*convergence is not reviewability*), `weft-eval` must execute separate `proptest` (`[SRC-20]`) convergence/tree-invariant properties and ground-truth semantic diff accuracy scoring (precision/recall/F1 against known operation scripts).
+- **Dual correctness oracle (`Confirmed`, `OBJ-5`):** Because CRDT convergence alone does not ensure semantic change reviewability ([[Project-Charter]] §2, [[Related-Systems-Review]] §4, [[2026-12-09-weft-design]] §1.2), `weft-eval` must execute separate `proptest` (`[SRC-20]`) convergence/tree-invariant properties and ground-truth semantic diff accuracy scoring (precision/recall/F1 against known operation scripts).
 - **Empirical scale sweeps (`Proposed`, `NFR` baseline):** Rather than asserting unverified latency numbers upfront, `criterion` (`[SRC-21]`) benchmarks will sweep graduated workloads (e.g., `50` / `500` / `2,000` nodes and `100` / `1,000` / `10,000` changes) to characterize sync latency, memory RSS, and on-disk storage growth empirically (`ASM-01` in [[Open-Questions-and-Assumptions]]).
 
 ---

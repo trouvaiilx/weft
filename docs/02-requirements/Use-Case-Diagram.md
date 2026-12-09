@@ -19,13 +19,14 @@ related:
   - "[[Non-Functional-Requirements]]"
   - "[[Acceptance-Criteria]]"
   - "[[Use-Case-Catalogue]]"
+  - "[[Requirements-Traceability-Matrix]]"
 ---
 
 # Use-Case Diagram
 
 > **Status:** `Proposed` (Visualizes all 36 use cases `UC-001`..`UC-036` defined in [[Use-Case-Catalogue]] and all five canonical system actors `ACT-1`..`ACT-5` defined in [[Stakeholders-and-Actors]]; epistemic standing mirrors the underlying requirements in [[Requirements-Overview]].)
 
-This note presents Weft's system-boundary use-case overview across five functional domains, key cross-use-case `includes`/`extends` relationships, explanatory domain summaries, and the complete actor-participation matrix. Full 12-field behavioral flows reside in [[Use-Case-Catalogue]], and forward traceability resides in `Requirements-Traceability-Matrix.md`.
+This note presents Weft's system-boundary use-case overview across five functional domains, key cross-use-case `includes`/`extends` relationships, explanatory domain summaries, and the complete actor-participation matrix. Full 12-field behavioral flows reside in [[Use-Case-Catalogue]], and forward traceability resides in [[Requirements-Traceability-Matrix]].
 
 ---
 
@@ -37,7 +38,7 @@ Mermaid does not support native UML Use Case diagram syntax—specifically, it p
 - **System boundary:** Uses `subgraph WEFT["Weft System Boundary"]` enclosing five domain subgraphs (`1`..`5`).
 - **Actors:** Placed outside the `WEFT` boundary—primary/analytical actors (`ACT-1`, `ACT-5`) on the left, and collaborating peer, local persistence, and LAN transport actors (`ACT-2`, `ACT-3`, `ACT-4`) on the right.
 - **Use cases:** Rendered as stadium/pill nodes `(["..."])` with double-quoted labels and zero HTML tags so Obsidian renders all parentheses, colons, and identifiers safely.
-- **Relationships:** Figure 1 displays undirected actor associations (`---`) matching [[Use-Case-Catalogue]], while Figure 2 renders UML `«include»` and `«extend»` relationships using dashed arrows (`-.->`) with plain quoted labels (`"includes"`, `"extends"`).
+- **Relationships:** Figure 1 displays undirected actor associations (`---`) matching [[Use-Case-Catalogue]], while Figure 2 renders UML `«include»` and `«extend»` relationships (plus study-mode UI suppression) using dashed arrows (`-.->`) with plain quoted labels (`"includes"`, `"extends"`, `"toggles / suppresses"`).
 
 ---
 
@@ -205,7 +206,7 @@ flowchart LR
   end
 
   subgraph S2["Peer Connection, Sync and Convergence"]
-    U17(["UC-017: Optional mDNS discovery"]) -.->|"extends"| U18(["UC-018: Manual IP:port connect"])
+    U17(["UC-017: Optional mDNS discovery"]) -.->|"extends"| U18(["UC-018: Establish LAN session (Manual IP:port baseline)"])
     U12(["UC-012: Detect unreachable peer"]) -.->|"extends"| U18
     U20(["UC-020: Trigger on-demand sync"]) -.->|"includes"| U18
     U13(["UC-013: Resume sync"]) -.->|"includes"| U20
@@ -222,7 +223,7 @@ flowchart LR
     U29(["UC-029: Inspect compound conflicts"]) -.->|"extends"| U26
     U30(["UC-030: Navigate to node or tombstone"]) -.->|"extends"| U25
     U32(["UC-032: Preserve mid-review arrivals"]) -.->|"extends"| U31(["UC-031: Mark reviewed snapshot"])
-    U35(["UC-035: Silent-Merge Study Mode"]) -.->|"extends"| U25
+    U35(["UC-035: Silent-Merge Study Mode"]) -.->|"toggles / suppresses"| U25
   end
 ```
 

@@ -21,13 +21,14 @@ related:
   - "[[Non-Functional-Requirements]]"
   - "[[Acceptance-Criteria]]"
   - "[[Use-Case-Diagram]]"
+  - "[[Requirements-Traceability-Matrix]]"
 ---
 
 # Use-Case Catalogue
 
 > **Status:** `Proposed` (Five purely core authoring/CRDT-convergence use cases—`UC-004`..`UC-007` and `UC-021`—reflect `Approved` [[Project-Charter]] mandates and `[User decision]` rules with zero `Proposed` dependencies; all remaining use cases carry `Proposed` status because they rely on `Proposed` requirements, `Proposed` system actors `ACT-3`/`ACT-4`, or unresolved Stage 3–7 open questions `OQ-01`..`OQ-08` per [[Requirements-Overview]] §6.)
 
-This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-001`..`UC-036`)** aligned with [[Stakeholders-and-Actors]] (`ACT-1`..`ACT-5`), [[Functional-Requirements]] (`FR-001`..`FR-032`), [[Non-Functional-Requirements]] (`NFR-001`..`NFR-012`), and [[Acceptance-Criteria]] (`AC-001`..`AC-044`). Visual system-boundary grouping appears in [[Use-Case-Diagram]], and forward traceability is compiled in `Requirements-Traceability-Matrix.md`.
+This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-001`..`UC-036`)** aligned with [[Stakeholders-and-Actors]] (`ACT-1`..`ACT-5`), [[Functional-Requirements]] (`FR-001`..`FR-032`), [[Non-Functional-Requirements]] (`NFR-001`..`NFR-012`), and [[Acceptance-Criteria]] (`AC-001`..`AC-044`). Visual system-boundary grouping appears in [[Use-Case-Diagram]], and forward traceability is compiled in [[Requirements-Traceability-Matrix]].
 
 ---
 
@@ -120,13 +121,13 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
 - **6. Main Success Flow:**
   1. `ACT-1` requests creation of a new node at root or beneath a selected parent node and supplies an initial `title` (or accepts a default title).
   2. `weft-core` generates a new immutable UUID `NodeId`.
-  3. `weft-core` writes the node record into the Automerge `nodes` map with `parent_id`, initial sibling `order_key`, `title`, an empty Automerge `Text` object for `body`, and `deleted = false`.
+  3. `weft-core` writes the node record into the Automerge `nodes` map with `parent_id`, initial sibling position, `title`, an empty Automerge `Text` object for `body`, and `deleted = false`.
   4. The live projected tree refreshes immediately to display and focus the new node for editing.
 - **7. Alternate and Exception Flows:**
   - `7a.` *Target parent concurrently tombstoned in memory:* If the parent is marked `deleted = true`, the UI rejects child creation beneath the deleted node and prompts `ACT-1` to choose a live parent or root.
 - **8. Postconditions:** A new live node with unique `NodeId` and initialized Automerge `Text` `body` exists in the document tree.
 - **9. Related FR and NFR:** `FR-005`; `NFR-003`
-- **10. Priority and Release:** `Must` (`MVP`) | Status: `Approved` (Grounded directly in `FR-005`, `NFR-003`, and `ACT-1`; debounced persistence of edits is covered under `UC-010`, and Stage 3 `OQ-04` refines bounded fractional key spacing)
+- **10. Priority and Release:** `Must` (`MVP`) | Status: `Approved` (Grounded directly in `FR-005`, `NFR-003`, and `ACT-1`; debounced persistence of edits is covered under `UC-010`)
 - **11. Acceptance Criteria:** `AC-005`, `AC-035`
 - **12. Notes and Assumptions:** Single-type titled plain-text nodes (`ASM-03`) avoid folder-vs-page splits per `[[2026-12-09-weft-design]]` §5.1.
 
@@ -140,7 +141,7 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
 - **6. Main Success Flow:**
   1. `ACT-1` modifies plain text at one or more character offsets within the selected node's body.
   2. `weft-core` translates character splice operations (`splice_text` / equivalent `Text` updates) onto that node's Automerge `Text` CRDT object.
-  3. The node retains its immutable `NodeId`, `title`, `parent_id`, and `order_key`.
+  3. The node retains its immutable `NodeId`, `title`, `parent_id`, and sibling position.
   4. The editor displays updated plain text immediately without network dependencies.
 - **7. Alternate and Exception Flows:**
   - `7a.` *Rich-text formatting pasted from clipboard:* Formatting attributes are stripped or normalized to plain text consistent with the plain-text node model (`[[Scope-and-Boundaries]]`).
@@ -161,7 +162,7 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
 - **6. Main Success Flow:**
   1. `ACT-1` enters a new non-empty `title` for the selected live node.
   2. `weft-core` updates only the `title` field in the node's Automerge map entry.
-  3. The tree outline and node editor reflect the updated title while keeping `NodeId`, `body`, `parent_id`, `order_key`, and all child attachments intact.
+  3. The tree outline and node editor reflect the updated title while keeping `NodeId`, `body`, `parent_id`, sibling position, and all child attachments intact.
 - **7. Alternate and Exception Flows:**
   - `7a.` *Empty title submitted:* The UI prevents committing an empty title and reverts the input field to the prior valid `title`.
   - `7b.` *Title equals existing value:* No redundant mutation is recorded in Automerge state.
@@ -489,15 +490,14 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
   1. Peers exchange Automerge change histories in arbitrary order (`A -> B` or `B -> A`, including duplicate rounds).
   2. Automerge merges character-level CRDT operations in `N1.body` (`Text`) and resolves concurrent scalar writes on `N1.title` deterministically.
   3. All synchronized replicas reach byte-identical `current_heads`, identical `N1.body` plain text, and identical canonical `N1.title`.
-  4. Review digest attribution preserves both peers' concurrent contributions (`UC-029`).
 - **7. Alternate and Exception Flows:**
   - `7a.` *Overlapping character insertions/deletions at identical offset:* Automerge `Text` resolves deterministic sequence ordering identically on every replica without diverging text.
   - `7b.` *Concurrent scalar `rename` conflict on `title`:* Automerge deterministic tie-break selects one canonical `title` across all peers while retaining conflicting peer values in change history (`get_at` / `conflicts` inspection).
 - **8. Postconditions:** All replicas share identical `current_heads`, `N1.body`, and `N1.title` independent of sync arrival order (`NFR-001`).
 - **9. Related FR and NFR:** `FR-021`; `NFR-001`
-- **10. Priority and Release:** `Must` (`MVP`) | Status: `Approved` (Core Automerge CRDT convergence mandate per `FR-021` and `NFR-001`; operational LAN delivery `UC-020`/`FR-019` and headless evaluation harness `UC-036`/`FR-032` carry `Proposed` status)
+- **10. Priority and Release:** `Must` (`MVP`) | Status: `Approved` (Core Automerge CRDT convergence mandate per `FR-021` and `NFR-001`; operational LAN delivery `UC-020`/`FR-019`, optional conflict review `UC-029`, and headless evaluation harness `UC-036`/`FR-032` carry `Proposed` status and are not required for core convergence)
 - **11. Acceptance Criteria:** `AC-021`, `AC-033`
-- **12. Notes and Assumptions:** Verified systematically across randomized `proptest` schedules in `weft-eval` (`UC-036`).
+- **12. Notes and Assumptions:** Verified systematically across randomized `proptest` schedules in `weft-eval` (`UC-036`). As an optional `Proposed` tie-in when review digests inspect conflicts, `UC-029` preserves and surfaces both peers' concurrent contributions.
 
 ### UC-022: Resolve concurrent move cycles deterministically during projection
 
@@ -766,7 +766,7 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
 - **6. Main Success Flow:**
   1. `ACT-1` selects the `.weft` file to import.
   2. `weft-core` parses and validates the archive integrity and Automerge binary state.
-  3. `ACT-3` persists the imported document isolated by `DocumentId` in the workspace (`FR-004`) and initializes local `last_seen_heads` appropriately (for first-time import, matching `current_heads` per `FR-024`, while preserving full document history).
+  3. `ACT-3` persists the imported document isolated by `DocumentId` in the workspace (matching `UC-002`) and initializes local `last_seen_heads` appropriately (for first-time import, matching `current_heads` as in `UC-019`, while preserving full document history).
   4. The UI opens the restored document with identical Automerge heads and projected tree state.
 - **7. Alternate and Exception Flows:**
   - `7a.` *Malformed or incompatible `.weft` archive:* `weft-core` rejects the file prior to mutating workspace state and displays a clear format validation error (`UC-015`).

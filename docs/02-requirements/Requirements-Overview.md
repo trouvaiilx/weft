@@ -21,13 +21,17 @@ related:
   - "[[Functional-Requirements]]"
   - "[[Non-Functional-Requirements]]"
   - "[[Acceptance-Criteria]]"
+  - "[[Use-Case-Catalogue]]"
+  - "[[Use-Case-Diagram]]"
+  - "[[Requirements-Traceability-Matrix]]"
+  - "[[2026-12-09-stage-0-to-2-foundations-research-requirements]]"
 ---
 
 # Requirements Overview
 
 > **Status:** `Proposed` (Separates `Approved` requirements grounded in confirmed [[Project-Charter]] / [[Project-Outline-Reference]] mandates and `[User decision]` rules—with no `OQ-*`, `[Agent call]`, or `Proposed` dependencies—from `Proposed` requirements relying on `[Agent call]` mechanisms, Stage 3 open questions `OQ-01`..`OQ-08`, or `Proposed` upstream requirements.)
 
-This note establishes the taxonomy, MoSCoW prioritization rules, release tiers, epistemic governance, and explicit exclusions governing Weft's Stage 2 requirements suite (`FR-001`..`FR-032`, `NFR-001`..`NFR-012`, and `AC-001`..`AC-044`). Full actor-goal specifications (`UC-001`..`UC-036`) and forward traceability live in the companion Stage 2b/2c deliverables (`Use-Case-Catalogue.md`, `Use-Case-Diagram.md`, and `Requirements-Traceability-Matrix.md`).
+This note establishes the taxonomy, MoSCoW prioritization rules, release tiers, epistemic governance, and explicit exclusions governing Weft's Stage 2 requirements suite (`FR-001`..`FR-032`, `NFR-001`..`NFR-012`, and `AC-001`..`AC-044`). Full actor-goal specifications (`UC-001`..`UC-036`) and forward traceability live in the companion Stage 2b/2c deliverables ([[Use-Case-Catalogue]], [[Use-Case-Diagram]], and [[Requirements-Traceability-Matrix]]).
 
 ---
 
@@ -84,7 +88,7 @@ Every requirement in [[Functional-Requirements]] and [[Non-Functional-Requiremen
 
 ## 4. Release Tiers
 
-Requirements map into three delivery tiers aligned with the 5-plan implementation roadmap (`2026-12-09-stage-0-to-2-foundations-research-requirements.md`):
+Requirements map into three delivery tiers aligned with the 5-plan implementation roadmap (Plan 1: [[2026-12-09-stage-0-to-2-foundations-research-requirements]]):
 
 1. **`MVP` (Core Vertical Slice):**
    - Local document creation, opening, tree navigation, core mutations (`add`, `edit`, `rename`, `delete`, `move` reparent), debounced auto-commit, external local persistence, non-blocking offline status, and safe restart recovery (`FR-001`..`FR-003`, `FR-005`..`FR-009`, `FR-011`..`FR-014`).

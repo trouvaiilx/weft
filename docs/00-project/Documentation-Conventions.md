@@ -25,7 +25,7 @@ This note defines the formatting, linking, identifier, and epistemic labeling st
 ## 1. Vault Root & Link Policy
 
 - **Vault Root:** `.obsidian/` resides at the repository root (`c:\Users\Yuuji\weft`), so Obsidian resolves wikilinks relative to the entire repository while project documentation lives under `docs/`.
-- **Internal Vault Links:** Use Obsidian wikilinks (for example, `[[Project-Charter]]` or `[[Project-Charter#3. Project Objectives]]`) when linking between notes inside `docs/`.
+- **Internal Vault Links:** Use Obsidian wikilinks (for example, `[[Project-Charter]]` or `[[Project-Charter#4. Project Objectives]]`) when linking between notes inside `docs/`.
 - **Existence Rule:** Only create wikilinks to notes that already exist inside `docs/`. Do not leave dangling links to planned future-stage notes; add links when those notes are created.
 - **File & Repo Path Links:** When referencing source files, directories, or repository-root artifacts outside `docs/` (such as `README.md`, `.gitignore`, or future crate paths), use standard relative Markdown links or inline code paths rather than Obsidian wikilinks.
 - **No Placeholders:** Do not leave placeholder markers (such as unfinished-marker abbreviations) in committed notes. Unknowns must be recorded explicitly as `Open question` or `Assumption` entries in [[Open-Questions-and-Assumptions]].
@@ -34,7 +34,7 @@ This note defines the formatting, linking, identifier, and epistemic labeling st
 
 ## 2. YAML Frontmatter Schema
 
-Every documentation note under `docs/` must begin with YAML frontmatter containing these six fields:
+Every documentation note under `docs/` must begin with YAML frontmatter containing these six fields *(note: `docs/superpowers/` spec and plan artifacts follow their own skill formats)*:
 
 | Field | Format / Allowed Values | Purpose |
 |---|---|---|
