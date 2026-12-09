@@ -1,6 +1,6 @@
 ---
 title: "ADR-0003: Move-Tree Cycle Resolution and Child Rescue"
-status: "Proposed — Pending Spike"
+status: "Proposed (Empirically Validated by Move-Tree Spike)"
 created: 2026-12-09
 updated: 2026-12-09
 tags:
@@ -27,7 +27,7 @@ related:
 
 ## Status
 
-`Proposed — Pending Spike` — Resolves `OQ-01` (`[[Open-Questions-and-Assumptions]]`); queued for empirical validation via isolated Rust + `proptest` spike in `spikes/move-tree-spike/` (Stage 3c) before final confirmation in Stage 3d (`Data-Model.md`).
+`Proposed (Empirically Validated by Move-Tree Spike)` — Resolves `OQ-01` (`[[Open-Questions-and-Assumptions]]`); empirically validated via isolated Rust + `proptest` spike in `spikes/move-tree-spike/` (Stage 3c) ahead of Stage 3d (`Data-Model.md`) and Stage 6 (`crates/weft-core`).
 
 ---
 
@@ -134,8 +134,17 @@ Given an Automerge snapshot at `at_heads` (or latest `current_heads` when `None`
 
 ## Verification Plan
 
-- **Stage 3c Technical Spike (`spikes/move-tree-spike/`, Task 3):**
-  1. Deterministic test `concurrent_two_node_cycle_converges_acyclic` (Peer A moves `X` under `Y`, Peer B moves `Y` under `X` -> identical cycle-free `ProjectedTree` and `CycleBroken` flag across replicas).
-  2. Deterministic test `concurrent_delete_parent_rescues_added_and_moved_children` (Peer A deletes `P` with pre-existing subtree while Peer B adds `C1` and moves `M` under `P` -> `P` and pre-existing subtree hidden, `C1`/`M` rescued and flagged `ChildRescued`).
-  3. Randomized `proptest` (`ProptestConfig::with_cases(256)`) across 3 replicas executing random `add`, `delete`, `rename`, `edit`, `move`, and arbitrary sync orders asserting canonical tree equality, zero cycles, and zero visible nodes under tombstoned parents (`NFR-001`, `NFR-002`, `AC-033`, `AC-034`).
+- **Stage 3c Technical Spike (`spikes/move-tree-spike/`, Task 3 — Completed `2026-12-09`):**
+  1. Deterministic test `concurrent_two_node_cycle_converges_acyclic` (Peer A moves `X` under `Y`, Peer B moves `Y` under `X` -> identical cycle-free `ProjectedView` and `CycleBroken` flag across replicas; also verifies local `InvalidMoveCycle` self-move guard).
+  2. Deterministic test `concurrent_delete_parent_rescues_added_and_moved_children` (Peer A deletes `P` with pre-existing subtree `C_old` / `G_old` and `root_parent` while Peer B adds `C_new`, moves+edits `external_m` under `P`, and adds `c_root_new` under `root_parent` -> `P`/`C_old`/`G_old`/`root_parent` hidden as tombstones, `C_new`/`external_m` rescued to `Grandparent`, `c_root_new` rescued to root `None`, all flagged `ChildRescued`).
+  3. Deterministic test `concurrent_delete_subtree_vs_move_preexisting_child_out` (verifies the documented boundary case where Peer A deletes `P` cascading to pre-existing `C_old` while Peer B concurrently moves `C_old` under surviving `Q` -> `C_old` stays tombstoned with `last_parent_id = Some(Q)`).
+  4. Randomized `proptest` `three_replica_random_ops_converge_to_canonical_acyclic_tree` (`ProptestConfig::with_cases(256)` across 3 independent replicas executing random `add`, `delete`, `rename`, `edit`, `move`, `commit`, and `sync` -> asserts identical `heads()` and canonical `ProjectedView` across all 3 replicas, zero cycles, zero visible nodes under tombstoned parents, sorted `(order_key, NodeId)` sibling order, and `save`/`load` roundtrip equivalence).
+  - **Exact Verification Commands & Observed Results (`rustc 1.98.1`, `automerge 0.12.0`, `proptest 1.12.0`, `uuid 1.29.3`):**
+    - `cargo clippy --manifest-path spikes/move-tree-spike/Cargo.toml --all-targets -- -D warnings` -> exit `0` (zero warnings).
+    - `cargo test --manifest-path spikes/move-tree-spike/Cargo.toml -- --nocapture` -> exit `0`, **`5 passed; 0 failed; 0 ignored`** in `tests/convergence_spike.rs` (including all `256` `proptest` cases; test binary runtime `101.42s`).
+  - **API & Algorithm Nuances Discovered (`automerge 0.12.0`):**
+    - *Genesis root map initialization:* Creating root `nodes` and `checkpoints` maps in a single initial genesis commit before syncing to peers avoids concurrent `put_object(ROOT, "nodes", ObjType::Map)` calls generating distinct conflicting `ObjId`s on offline peers (`empty_for_sync` peers bootstrap cleanly via `sync::State`).
+    - *`&mut self` vs. `&self` on `AutoCommit`:* `AutoCommit::get_heads(&mut self)` and `sync(&mut self)` require `&mut self` (closing any pending open transaction via `ensure_transaction_closed`), whereas `ReadDoc` methods (`get`, `get_at`, `keys`, `keys_at`, `text`, `text_at`, `get_change_by_hash`) take `&self`, allowing `project_tree(&self, at_heads)` to stay strictly read-only.
+    - *Explicit `ChangeHash` validation before `ReadDoc::*_at`:* `ReadDoc::get_at` delegates to `ChangeGraph::heads_to_nodes`, which silently skips unknown `ChangeHash` entries via `filter_map` rather than returning an error. `project_tree` must validate every hash via `get_change_by_hash` (returning `InvalidHeads`) prior to reading snapshot state.
+    - *Deprecated `Value::to_*` helpers:* `Value::to_str`, `to_bool`, `to_u64`, and `to_i64` are deprecated in `automerge 0.12.0`; use `as_str`, `as_bool`, `as_u64`, and `as_i64` for warning-free builds.
 - **Stage 5–7 (`weft-eval`):** Expand to full production `WeftDocument` fixed-seed `proptest` suites and semantic diff `Rescued` / `CycleResolved` accuracy checks (`AC-038`).

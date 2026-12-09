@@ -1,6 +1,6 @@
 ---
 title: "ADR-0004: Rationale Batch Metadata Schema and Auto-Commit"
-status: "Proposed — Pending Spike"
+status: "Proposed (Empirically Validated by Move-Tree Spike)"
 created: 2026-12-09
 updated: 2026-12-09
 tags:
@@ -27,7 +27,7 @@ related:
 
 ## Status
 
-`Proposed — Pending Spike` — Resolves `OQ-02` (`[[Open-Questions-and-Assumptions]]`); queued for `automerge 0.12.0` API validation in `spikes/move-tree-spike/` (Stage 3c) before Stage 3d (`Data-Model.md`, `Review-and-Semantic-Diff-Design.md`).
+`Proposed (Empirically Validated by Move-Tree Spike)` — Resolves `OQ-02` (`[[Open-Questions-and-Assumptions]]`); `automerge 0.12.0` `AutoCommit` / `checkpoints` / `get_at` / `get_changes` APIs empirically validated in `spikes/move-tree-spike/` (Stage 3c) ahead of Stage 3d (`Data-Model.md`, `Review-and-Semantic-Diff-Design.md`).
 
 ---
 
@@ -128,5 +128,14 @@ During `WeftDocument::compute_digest(last_seen_heads, target_heads, local_actor_
 
 ## Verification Plan
 
-- **Stage 3c Technical Spike (`spikes/move-tree-spike/`, Task 3):** Test `historical_projection_and_checkpoint_rationale_roundtrip` exercising `AutoCommit::commit()`, `get_heads()`, `checkpoints` persistence, sync between two replicas, and `ReadDoc::get_at` / `get_changes` resolution over `[start_heads..end_heads]`.
+- **Stage 3c Technical Spike (`spikes/move-tree-spike/`, Task 3 — Completed `2026-12-09`):**
+  - Test `historical_projection_and_checkpoint_rationale_roundtrip` empirically validates debounced `AutoCommit::commit()` (with `Change::message() == None`), empty/whitespace rationale rejection (`EmptyRationaleNote` with unchanged `heads`), trimmed `checkpoints` persistence (`author_actor`, `start_heads`, `end_heads`, `note`, `created_at_ms`), post-checkpoint mutation isolation, `sync::State` replication to a second peer (`encode()`/`decode()`), `ReadDoc::get_at` / `text_at` / `list_range_at` historical reconstruction, and `fork_at` + `get_changes` delta resolution strictly over `[start_heads..end_heads]`.
+  - **Exact Verification Commands & Observed Results (`rustc 1.98.1`, `automerge 0.12.0`, `proptest 1.12.0`, `uuid 1.29.3`):**
+    - `cargo clippy --manifest-path spikes/move-tree-spike/Cargo.toml --all-targets -- -D warnings` -> exit `0` (zero warnings).
+    - `cargo test --manifest-path spikes/move-tree-spike/Cargo.toml -- --nocapture` -> exit `0`, **`5 passed; 0 failed; 0 ignored`** in `tests/convergence_spike.rs` (4 deterministic tests + 256-case 3-replica `proptest`; test binary runtime `101.42s`).
+  - **API Nuances Discovered (`automerge 0.12.0`):**
+    - *`list_range` / `list_range_at` return `op_set2::ValueRef<'a>`, not `Value<'a>`:* Reading `start_heads` / `end_heads` lists from `CheckpointRecord` via `ReadDoc::list_range_at` yields `ListRangeItem.value: ValueRef<'a>`, which lacks `.as_str()` directly and must be converted with `.into_value()` (or matched against `op_set2::ScalarValue`).
+    - *`ReadDoc::get_at` ignores unknown `ChangeHash`es:* Confirmed both in source (`ChangeGraph::heads_to_nodes`) and by test (`bogus` hash); `project_tree`, `get_checkpoints`, and `changes_between` must validate every hash via `get_change_by_hash` and fail explicitly with `InvalidHeads`.
+    - *Bounding `[start_heads..end_heads]` cleanly across post-checkpoint edits and concurrent branches:* `AutoCommit::get_changes(start_heads)` returns all document changes outside `Ancestors(start_heads)` (including commits after `end_heads`). Conversely, calling `get_changes(start_heads)` on `fork_at(end_heads)` alone would miss `start_heads` exclusion if `start_heads` and `end_heads` ever sat on concurrent branches. Intersecting `doc.get_changes(start_heads)` with `doc.fork_at(end_heads)` gives exact `Ancestors(end_heads) \ Ancestors(start_heads)` in both linear and branched histories.
+    - *`AutoCommit::commit()` & `CommitOptions::with_time`:* `AutoCommit::commit()` returns `None` when `pending_ops() == 0`, while `AutoCommit::get_heads(&mut self)`, `get_changes(&mut self, ...)`, and `fork_at(&mut self, ...)` take `&mut self` to close any open transaction automatically. `CommitOptions::with_time(i64)` documents Unix seconds convention on `Change::timestamp()` while storing arbitrary `i64` values, so storing explicit `created_at_ms` inside `CheckpointRecord` remains authoritative for UI/digest timestamps.
 - **Stage 6 Unit & Integration Tests (`weft-core`):** Verify empty note rejection (`WeftError::EmptyRationaleNote`), debounced auto-commit isolation (`AC-011`), node-scoped checkpoint attachment across two nodes (`AC-026`), and `"No rationale note provided"` fallback when omitted (`AC-028`, `AC-039`).
