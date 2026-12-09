@@ -1,0 +1,253 @@
+---
+title: Use-Case Diagram
+status: Proposed
+created: 2026-12-09
+updated: 2026-12-09
+tags:
+  - weft
+  - stage-2
+  - use-cases
+  - diagram
+  - mermaid
+related:
+  - "[[00-Home]]"
+  - "[[Stakeholders-and-Actors]]"
+  - "[[Documentation-Conventions]]"
+  - "[[2026-12-09-weft-design]]"
+  - "[[Requirements-Overview]]"
+  - "[[Functional-Requirements]]"
+  - "[[Non-Functional-Requirements]]"
+  - "[[Acceptance-Criteria]]"
+  - "[[Use-Case-Catalogue]]"
+---
+
+# Use-Case Diagram
+
+> **Status:** `Proposed` (Visualizes all 36 use cases `UC-001`..`UC-036` defined in [[Use-Case-Catalogue]] and all five canonical system actors `ACT-1`..`ACT-5` defined in [[Stakeholders-and-Actors]]; epistemic standing mirrors the underlying requirements in [[Requirements-Overview]].)
+
+This note presents Weft's system-boundary use-case overview across five functional domains, key cross-use-case `includes`/`extends` relationships, explanatory domain summaries, and the complete actor-participation matrix. Full 12-field behavioral flows reside in [[Use-Case-Catalogue]], and forward traceability resides in `Requirements-Traceability-Matrix.md`.
+
+---
+
+## UML Notation Limitation Note
+
+Mermaid does not support native UML Use Case diagram syntax—specifically, it provides no built-in stick-figure actor glyphs, no formal UML oval shape with detached external labels, and no native UML `«include»`/`«extend»` connector grammar. In compliance with [[Documentation-Conventions]] §5 for Obsidian-compatible Mermaid rendering:
+
+- **Diagram type:** Uses `flowchart LR` rather than unsupported non-standard diagram types.
+- **System boundary:** Uses `subgraph WEFT["Weft System Boundary"]` enclosing five domain subgraphs (`1`..`5`).
+- **Actors:** Placed outside the `WEFT` boundary—primary/analytical actors (`ACT-1`, `ACT-5`) on the left, and collaborating peer, local persistence, and LAN transport actors (`ACT-2`, `ACT-3`, `ACT-4`) on the right.
+- **Use cases:** Rendered as stadium/pill nodes `(["..."])` with double-quoted labels and zero HTML tags so Obsidian renders all parentheses, colons, and identifiers safely.
+- **Relationships:** Figure 1 displays undirected actor associations (`---`) matching [[Use-Case-Catalogue]], while Figure 2 renders UML `«include»` and `«extend»` relationships using dashed arrows (`-.->`) with plain quoted labels (`"includes"`, `"extends"`).
+
+---
+
+## 1. System Boundary & Complete 36-Use-Case Overview
+
+```mermaid
+flowchart LR
+  ACT1["ACT-1: Local Document User (Primary)"]
+  ACT5["ACT-5: Test Harness and Evaluator (Automated)"]
+
+  subgraph WEFT["Weft System Boundary"]
+    subgraph D1["1. Hierarchical Document Work"]
+      UC001(["UC-001: Create new local document"])
+      UC002(["UC-002: Open existing local document"])
+      UC003(["UC-003: View and navigate document tree"])
+      UC004(["UC-004: Add node at root or parent"])
+      UC005(["UC-005: Edit node plain-text body"])
+      UC006(["UC-006: Rename node title"])
+      UC007(["UC-007: Delete node and subtree"])
+      UC008(["UC-008: Move node to different parent"])
+      UC009(["UC-009: Reorder node among siblings"])
+    end
+
+    subgraph D2["2. Offline and Local-First Resilience"]
+      UC010(["UC-010: Author and restructure offline"])
+      UC011(["UC-011: Reopen persisted state after restart"])
+      UC012(["UC-012: Detect unreachable peer non-blocking"])
+      UC013(["UC-013: Resume sync after connectivity returns"])
+      UC014(["UC-014: Recover from interrupted sync transfer"])
+      UC015(["UC-015: Handle storage failure without corruption"])
+    end
+
+    subgraph D3["3. Peer Sync and Structural Convergence"]
+      UC016(["UC-016: Configure display name and identity"])
+      UC017(["UC-017: Discover peers via optional mDNS"])
+      UC018(["UC-018: Connect via manual IP and port"])
+      UC019(["UC-019: Browse and pull shared peer doc"])
+      UC020(["UC-020: Trigger on-demand sync session"])
+      UC021(["UC-021: Converge concurrent text edits"])
+      UC022(["UC-022: Resolve concurrent move cycles"])
+      UC023(["UC-023: Rescue child under deleted parent"])
+    end
+
+    subgraph D4["4. Review, last-seen and Attribution"]
+      UC024(["UC-024: Attach optional rationale note"])
+      UC025(["UC-025: View unreviewed remote changes"])
+      UC026(["UC-026: Inspect semantic diff details"])
+      UC027(["UC-027: Inspect old and new move paths"])
+      UC028(["UC-028: Inspect attribution and rationale"])
+      UC029(["UC-029: Inspect compound conflict changes"])
+      UC030(["UC-030: Navigate to node or tombstone"])
+      UC031(["UC-031: Mark reviewed to advance last-seen"])
+      UC032(["UC-032: Preserve mid-review arrivals unread"])
+    end
+
+    subgraph D5["5. Data Portability and Evaluation Support"]
+      UC033(["UC-033: Export local doc to .weft backup"])
+      UC034(["UC-034: Import doc from .weft backup"])
+      UC035(["UC-035: Toggle Silent-Merge Study Mode"])
+      UC036(["UC-036: Execute convergence and eval suites"])
+    end
+  end
+
+  ACT2["ACT-2: Collaborating LAN Peer (External)"]
+  ACT3["ACT-3: Local Persistence Subsystem (Internal)"]
+  ACT4["ACT-4: LAN Sync Transport (Infrastructure)"]
+
+  ACT1 --- UC001
+  ACT1 --- UC002
+  ACT1 --- UC003
+  ACT1 --- UC004
+  ACT1 --- UC005
+  ACT1 --- UC006
+  ACT1 --- UC007
+  ACT1 --- UC008
+  ACT1 --- UC009
+  ACT1 --- UC010
+  ACT1 --- UC011
+  ACT1 --- UC012
+  ACT1 --- UC013
+  ACT1 --- UC014
+  ACT1 --- UC015
+  ACT1 --- UC016
+  ACT1 --- UC017
+  ACT1 --- UC018
+  ACT1 --- UC019
+  ACT1 --- UC020
+  ACT1 --- UC021
+  ACT1 --- UC022
+  ACT1 --- UC023
+  ACT1 --- UC024
+  ACT1 --- UC025
+  ACT1 --- UC026
+  ACT1 --- UC027
+  ACT1 --- UC028
+  ACT1 --- UC029
+  ACT1 --- UC030
+  ACT1 --- UC031
+  ACT1 --- UC032
+  ACT1 --- UC033
+  ACT1 --- UC034
+  ACT1 --- UC035
+
+  ACT5 --- UC021
+  ACT5 --- UC022
+  ACT5 --- UC023
+  ACT5 --- UC035
+  ACT5 --- UC036
+
+  UC013 --- ACT2
+  UC014 --- ACT2
+  UC017 --- ACT2
+  UC018 --- ACT2
+  UC019 --- ACT2
+  UC020 --- ACT2
+  UC021 --- ACT2
+  UC022 --- ACT2
+  UC023 --- ACT2
+  UC028 --- ACT2
+  UC029 --- ACT2
+  UC032 --- ACT2
+
+  UC001 --- ACT3
+  UC002 --- ACT3
+  UC010 --- ACT3
+  UC011 --- ACT3
+  UC013 --- ACT3
+  UC014 --- ACT3
+  UC015 --- ACT3
+  UC016 --- ACT3
+  UC019 --- ACT3
+  UC020 --- ACT3
+  UC024 --- ACT3
+  UC025 --- ACT3
+  UC031 --- ACT3
+  UC032 --- ACT3
+  UC033 --- ACT3
+  UC034 --- ACT3
+
+  UC012 --- ACT4
+  UC013 --- ACT4
+  UC014 --- ACT4
+  UC017 --- ACT4
+  UC018 --- ACT4
+  UC019 --- ACT4
+  UC020 --- ACT4
+  UC032 --- ACT4
+```
+
+*Figure 1: Complete Weft use-case boundary grouping `ACT-1`..`ACT-5` outside the system boundary and all 36 actor-goal use cases (`UC-001`..`UC-036`) across five domains.*
+
+---
+
+## 2. Key Cross-Use-Case Structural Relationships (`includes` / `extends`)
+
+While Figure 1 maps every actor association, Figure 2 clarifies how core workflows compose (`includes`) and handle optional or boundary branches (`extends`) across domains without duplicating goals:
+
+```mermaid
+flowchart LR
+  subgraph S1["Offline Authoring and Resilience"]
+    U10(["UC-010: Author offline"]) -.->|"includes"| U04(["UC-004..UC-009: Core mutations"])
+    U15(["UC-015: Handle storage fault"]) -.->|"extends"| U10
+    U11(["UC-011: Reopen after restart"]) -.->|"includes"| U02(["UC-002: Open local doc"])
+    U24(["UC-024: Attach rationale note"]) -.->|"extends"| U10
+  end
+
+  subgraph S2["Peer Connection, Sync and Convergence"]
+    U17(["UC-017: Optional mDNS discovery"]) -.->|"extends"| U18(["UC-018: Manual IP:port connect"])
+    U12(["UC-012: Detect unreachable peer"]) -.->|"extends"| U18
+    U20(["UC-020: Trigger on-demand sync"]) -.->|"includes"| U18
+    U13(["UC-013: Resume sync"]) -.->|"includes"| U20
+    U14(["UC-014: Recover interrupted sync"]) -.->|"extends"| U20
+    U20 -.->|"includes"| U21(["UC-021: Converge text edits"])
+    U22(["UC-022: Resolve move cycles"]) -.->|"extends"| U20
+    U23(["UC-023: Rescue deleted-parent child"]) -.->|"extends"| U20
+  end
+
+  subgraph S3["Catch-Up Review and Study Modes"]
+    U25(["UC-025: View unreviewed digest"]) -.->|"includes"| U26(["UC-026: Inspect semantic diff"])
+    U25 -.->|"includes"| U28(["UC-028: Inspect attribution and note"])
+    U27(["UC-027: Inspect move paths"]) -.->|"extends"| U26
+    U29(["UC-029: Inspect compound conflicts"]) -.->|"extends"| U26
+    U30(["UC-030: Navigate to node or tombstone"]) -.->|"extends"| U25
+    U32(["UC-032: Preserve mid-review arrivals"]) -.->|"extends"| U31(["UC-031: Mark reviewed snapshot"])
+    U35(["UC-035: Silent-Merge Study Mode"]) -.->|"extends"| U25
+  end
+```
+
+*Figure 2: Primary `includes` and `extends` dependencies connecting authoring, LAN synchronization, CRDT projection, catch-up review, and usability study modes.*
+
+---
+
+## 3. Domain Grouping & Architectural Boundary Commentary
+
+1. **Hierarchical Document Work (`UC-001`..`UC-009`):** Covers document lifecycle (`UC-001`..`UC-003`) and the five domain operations mandated in [[Project-Charter]] (`add`, `edit`, `rename`, `delete`, `move`) plus sibling `order_key` reordering (`UC-004`..`UC-009`). Only `ACT-1` and internal local storage (`ACT-3`) participate; zero network transport (`ACT-4`) is involved.
+2. **Offline & Local-First Resilience (`UC-010`..`UC-015`):** Enforces primary local ownership (`NFR-003`), debounced auto-commits, clean restart restoration of `last_seen_heads` outside shared CRDT state, non-blocking unreachable-peer handling, interrupted sync recovery, and atomic rollback on local storage faults.
+3. **Peer Sync & Structural Convergence (`UC-016`..`UC-023`):** Separates local self-asserted identity (`UC-016`) and direct LAN pairing (`UC-017`..`UC-019`) from on-demand `sync::State` convergence (`UC-020`) and pure `weft-core` projection resolution (`UC-021`..`UC-023`). Note that `UC-021`..`UC-023` bridge human LAN sync (`ACT-1`, `ACT-2`) and headless property verification (`ACT-5`).
+4. **Review, `last-seen` & Attribution (`UC-024`..`UC-032`):** Captures Weft's post-merge catch-up review layer (`OBJ-4`)—optional rationale checkpointing (`UC-024`), solo-edit-filtered semantic diff (`UC-025`..`UC-027`), honest attribution & compound conflict surfacing (`UC-028`..`UC-029`), node/tombstone navigation (`UC-030`), and snapshot-locked review acknowledgement (`UC-031`..`UC-032`).
+5. **Data Portability & Evaluation Support (`UC-033`..`UC-036`):** Provides offline `.weft` archive export/import (`UC-033`..`UC-034`), the Silent-Merge Study Mode comparison baseline (`UC-035`, gated on ethics clearance `OQ-05` for participant trials), and headless `weft-eval` verification (`UC-036`) demonstrating UI-independent Rust core separation (`NFR-008`).
+
+Consistent with [[Scope-and-Boundaries]], no `Administrator`, `Account Manager`, or `Authentication Provider` actors appear anywhere inside or outside the boundary because centralized sync servers, login credentials, per-change rollback, staging branches, and unrecorded-intent guessing remain explicitly excluded.
+
+---
+
+## 4. Actor-to-Use-Case Participation Matrix
+
+| Actor ID | Actor Name | Type & Status | Participating Use Cases (`UC-001`..`UC-036`) | Count |
+|---|---|---|---|---|
+| **ACT-1** | **Local Document User** | Primary Human (`Confirmed`) | `UC-001`..`UC-035` (Primary actor for all interactive authoring, offline recovery, LAN pairing, catch-up review, backup, and study-mode tasks) | 35 |
+| **ACT-2** | **Collaborating LAN Peer** | External Peer (`Confirmed`) | `UC-013`, `UC-014`, `UC-017`, `UC-018`, `UC-019`, `UC-020`, `UC-021`, `UC-022`, `UC-023`, `UC-028`, `UC-029`, `UC-032` | 12 |
+| **ACT-3** | **Local Persistence Subsystem** | Internal / Secondary (`Proposed`) | `UC-001`, `UC-002`, `UC-010`, `UC-011`, `UC-013`, `UC-014`, `UC-015`, `UC-016`, `UC-019`, `UC-020`, `UC-024`, `UC-025`, `UC-031`, `UC-032`, `UC-033`, `UC-034` | 16 |
+| **ACT-4** | **LAN Sync Transport** | Infrastructure (`Proposed`) | `UC-012`, `UC-013`, `UC-014`, `UC-017`, `UC-018`, `UC-019`, `UC-020`, `UC-032` | 8 |
+| **ACT-5** | **Test Harness / Evaluator** | Automated (`Confirmed`) | `UC-021`, `UC-022`, `UC-023`, `UC-035`, `UC-036` (Primary for `UC-036` headless evaluation; verifies `UC-021`..`UC-023` invariants and supports `UC-035` protocol) | 5 |
