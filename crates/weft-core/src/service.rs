@@ -313,7 +313,11 @@ impl<S: LocalStore> WeftService<S> {
         doc_id: DocumentId,
         at_heads: Option<&[ChangeHash]>,
     ) -> Result<ProjectedTree, WeftError> {
-        if let Some(doc) = self.active_docs.get(&doc_id) {
+        if let Some(doc) = self
+            .active_docs
+            .get(&doc_id)
+            .filter(|d| !d.last_committed_heads().is_empty())
+        {
             return doc.project_tree(at_heads);
         }
         if let Some(bytes) = self.store.load_doc_bytes(&doc_id)? {
@@ -628,7 +632,8 @@ impl<S: LocalStore> WeftService<S> {
     }
 
     /// Synchronous single-step inbound Automerge sync message applier called transiently inside
-    /// `ServiceSyncSession::receive_message`; atomically persists `doc_bytes` then `sync::State` (`FR-020`).
+    /// `ServiceSyncSession::receive_message`; atomically persists `doc_bytes` then `sync::State` (`FR-020`)
+    /// once committed changes exist (skipping 0-change handshake frames on `empty_for_sync`).
     pub fn step_sync_receive(
         &mut self,
         doc_id: DocumentId,
@@ -636,19 +641,25 @@ impl<S: LocalStore> WeftService<S> {
         sync_state: &mut automerge::sync::State,
         msg_bytes: &[u8],
     ) -> Result<(), WeftError> {
-        let doc_bytes = {
+        let maybe_doc_bytes = {
             let doc = self
                 .active_docs
                 .get_mut(&doc_id)
                 .ok_or(WeftError::DocumentNotFound(doc_id))?;
             doc.receive_sync_message(sync_state, msg_bytes)?;
-            doc.save()
+            if doc.last_committed_heads().is_empty() {
+                None
+            } else {
+                Some(doc.save())
+            }
         };
 
         // Strict Stage 1 -> Stage 2 flush ordering (`doc.automerge -> sync_state`).
-        self.store.save_doc_bytes(&doc_id, &doc_bytes)?;
-        self.store
-            .save_sync_state(&doc_id, peer_key, &sync_state.encode())?;
+        if let Some(doc_bytes) = maybe_doc_bytes {
+            self.store.save_doc_bytes(&doc_id, &doc_bytes)?;
+            self.store
+                .save_sync_state(&doc_id, peer_key, &sync_state.encode())?;
+        }
         Ok(())
     }
 
@@ -663,34 +674,27 @@ impl<S: LocalStore> WeftService<S> {
         received_any_payload: bool,
         converged: bool,
     ) -> Result<Vec<String>, WeftError> {
-        let is_unpersisted_empty = is_initial_pull
-            && !received_any_payload
-            && self
-                .active_docs
-                .get(&doc_id)
-                .is_some_and(|d| d.last_committed_heads().is_empty());
-
-        if is_unpersisted_empty {
-            self.active_docs.remove(&doc_id);
-            return Ok(Vec::new());
-        }
-
+        let _ = received_any_payload;
         let Some(doc) = self.active_docs.get_mut(&doc_id) else {
             return Ok(Vec::new());
         };
-        let doc_bytes = doc.save();
         let current_heads = doc.last_committed_heads().to_vec();
-
-        if !current_heads.is_empty() {
-            // Stage 1: doc.automerge
-            self.store.save_doc_bytes(&doc_id, &doc_bytes)?;
+        if current_heads.is_empty() {
+            // Evict any staged pre-payload `empty_for_sync` document without disk writes
+            // (including initial pulls that received only 0-change handshake frames).
+            self.active_docs.remove(&doc_id);
+            return Ok(Vec::new());
         }
+        let doc_bytes = doc.save();
+
+        // Stage 1: doc.automerge
+        self.store.save_doc_bytes(&doc_id, &doc_bytes)?;
         // Stage 2: sync_states/<peer_key_hex>.bin
         self.store
             .save_sync_state(&doc_id, peer_key, &sync_state.encode())?;
 
         // Stage 3: last_seen.json strictly on converged initial pull.
-        if is_initial_pull && converged && !current_heads.is_empty() {
+        if is_initial_pull && converged {
             let (profile, _) = self.require_local_profile()?;
             self.store
                 .save_last_seen(&doc_id, &profile.local_user_id, &current_heads)?;

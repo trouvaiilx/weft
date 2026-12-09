@@ -36,31 +36,6 @@ fn actor(byte: u8) -> ActorId {
     ActorId::from([byte; 16])
 }
 
-fn sync_raw_docs(a: &mut WeftDocument, b: &mut WeftDocument) {
-    let mut a_state = automerge::sync::State::new();
-    let mut b_state = automerge::sync::State::new();
-    for _ in 0..128 {
-        let msg_a = a.generate_sync_message(&mut a_state);
-        let sent_a = msg_a.is_some();
-        if let Some(bytes) = msg_a {
-            b.receive_sync_message(&mut b_state, &bytes)
-                .expect("b receive");
-        }
-
-        let msg_b = b.generate_sync_message(&mut b_state);
-        let sent_b = msg_b.is_some();
-        if let Some(bytes) = msg_b {
-            a.receive_sync_message(&mut a_state, &bytes)
-                .expect("a receive");
-        }
-
-        if !sent_a && !sent_b {
-            return;
-        }
-    }
-    panic!("sync_raw_docs did not converge");
-}
-
 fn sync_sessions(
     outbound: &mut impl SyncRoundHandler,
     inbound: &mut impl SyncRoundHandler,
@@ -304,7 +279,7 @@ fn weft_archive_import_rejects_bad_format_version_heads_and_duplicate_without_to
         Err(WeftError::ArchiveDecodeError(_))
     ));
 
-    // 5. Invalid embedded heads (malformed hex AND unknown ChangeHash) -> InvalidHeads
+    // 5. Invalid embedded heads (malformed hex, unknown ChangeHash, AND empty []) -> InvalidHeads
     let fresh_id = DocumentId::new();
     let mut fresh_doc =
         WeftDocument::create_document(fresh_id, actor(0x33), "Fresh").expect("fresh doc");
@@ -319,11 +294,23 @@ fn weft_archive_import_rejects_bad_format_version_heads_and_duplicate_without_to
         Err(WeftError::InvalidHeads { .. })
     ));
 
-    let mut unknown_heads = fresh_json;
+    let mut unknown_heads = fresh_json.clone();
     unknown_heads["optional_local_last_seen_heads"] =
         Value::Array(vec![Value::String("ab".repeat(32))]);
     assert!(matches!(
         service.import_weft(&serde_json::to_vec(&unknown_heads).unwrap()),
+        Err(WeftError::InvalidHeads { .. })
+    ));
+
+    let mut empty_heads = fresh_json;
+    empty_heads["optional_local_last_seen_heads"] = Value::Array(Vec::new());
+    let empty_heads_bytes = serde_json::to_vec(&empty_heads).unwrap();
+    assert!(matches!(
+        WeftDocument::import_weft(&empty_heads_bytes, actor(0x33)),
+        Err(WeftError::InvalidHeads { .. })
+    ));
+    assert!(matches!(
+        service.import_weft(&empty_heads_bytes),
         Err(WeftError::InvalidHeads { .. })
     ));
 
@@ -595,17 +582,9 @@ fn fs_local_store_service_persistence_roundtrip_and_corrupted_sync_state_fallbac
     // Re-open service and sync with Peer B despite corrupted sync_state on disk.
     let store_after_corrupt = FsLocalStore::new(dir.path()).expect("store after corrupt");
     let svc_after = WeftService::new(store_after_corrupt).expect("svc after corrupt");
-    let (mut bob_doc, _) =
-        WeftDocument::import_weft(&peer_doc_bytes, actor(0xBB)).expect("bob doc");
-    let mut bob_store_svc = WeftService::new(InMemoryStore::new()).expect("bob svc");
-    bob_store_svc
-        .set_local_profile("Bob".into())
-        .expect("bob profile");
-    let mut bob_state = automerge::sync::State::new();
-    let _ = (&mut bob_doc, &mut bob_state);
 
     let svc_after_arc = std::sync::Arc::new(std::sync::Mutex::new(svc_after));
-    let mut bob_svc = WeftService::new(InMemoryStore::new()).expect("bob svc2");
+    let mut bob_svc = WeftService::new(InMemoryStore::new()).expect("bob svc");
     bob_svc.set_local_profile("Bob".into()).expect("bob prof");
     bob_svc
         .import_weft(&peer_doc_bytes)
@@ -644,7 +623,4 @@ fn fs_local_store_service_persistence_roundtrip_and_corrupted_sync_state_fallbac
         .unwrap();
     let converged_tree = svc_after.project_tree(doc_id, None).expect("tree after");
     assert_eq!(converged_tree.nodes[&node_id].body, "Updated by Bob");
-
-    // Suppress unused helper warning if sync_raw_docs isn't called directly
-    let _ = sync_raw_docs;
 }
