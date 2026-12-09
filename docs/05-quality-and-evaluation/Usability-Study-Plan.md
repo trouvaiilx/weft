@@ -49,7 +49,7 @@ This protocol satisfies `OBJ-6`, `FR-031`, `NFR-012`, and `AC-044` (`TEST-044`, 
 
 ```mermaid
 flowchart LR
-  GATE["Gate OQ-05: Confirmed Ethics Clearance and Informed Consent"] --> ONB["5-Min Standardized Onboarding and Neutral Sandbox Warm-Up"]
+  GATE["Gate OQ-05: Confirmed Ethics Clearance and Informed Consent"] --> ONB["4-Min Standardized Onboarding and Neutral Sandbox Warm-Up"]
   ONB --> SPLIT{"Alternating Group Assignment (N = 8-12)"}
   SPLIT -->|"Group 1 (Odd P01, P03, ...)"| G1A["Condition A: Review Mode on Set A"]
   G1A --> G1B["Condition B: Silent-Merge Mode on Set B"]
@@ -111,7 +111,7 @@ Both `Set A` (*Software Architecture Specification Outline*) and `Set B` (*Resea
 
 ## 5. Data Anonymization, Privacy & Retention Rules (`OQ-05`)
 
-- **Pseudonymization:** Study logs, timing sheets, accuracy scores, and SUS forms use strictly `P01`..`P12` codes. No names, student IDs, emails, screenshots of faces, or personal documents are recorded inside `Evaluation-Results.md` or Git.
+- **Pseudonymization:** Study logs, timing sheets, accuracy scores, and SUS forms use strictly `P01`..`P12` codes. No names, student IDs, emails, screenshots of faces, or personal documents are recorded inside [[Evaluation-Results]] or Git.
 - **Separation of Consent Records:** Signed consent forms are stored separately from coded study metrics under supervisor-approved access control and are **never** committed to this repository.
 - **Retention & Disposal:** Raw coded worksheets are retained on encrypted local university/team storage solely until BIT304 final examination/moderation completes per the ethics approval window (`OQ-05`), then securely deleted; only aggregate anonymized tables remain in the report.
 

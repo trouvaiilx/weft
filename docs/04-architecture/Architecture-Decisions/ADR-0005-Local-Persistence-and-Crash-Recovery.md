@@ -29,7 +29,7 @@ related:
 
 ## Status
 
-`Proposed` — Resolves `OQ-03` (`[[Open-Questions-and-Assumptions]]`); fixes the concrete persistence contract for `LocalStore` (`[[Component-Design]]` §2.4), `FsLocalStore`, and `.weft` archive serialization (`Persistence-and-Transport.md`).
+`Proposed` — Resolves `OQ-03` ([[Open-Questions-and-Assumptions]]); fixes the concrete persistence contract for `LocalStore` ([[Component-Design]] §2.4), `FsLocalStore`, and `.weft` archive serialization ([[Persistence-and-Transport]]).
 
 ---
 
@@ -39,7 +39,7 @@ Weft's local-first architecture (`ACT-3`) persists four distinct artifacts on th
 1. Per-document Automerge binary state (`AutoCommit::save()`).
 2. Per-`(DocumentId, peer_key)` encoded `automerge::sync::State` (`encode()`/`decode()` verified in `[SRC-17]`).
 3. Per-`(DocumentId, LocalUserId)` review frontier `last_seen_heads: Vec<ChangeHash>` stored **strictly outside** the shared Automerge CRDT (`FR-012`).
-4. Installation-local `LocalProfile` (`local_profile.json`, `[[ADR-0006-Identity-Attribution-and-Automerge-Author]]`).
+4. Installation-local `LocalProfile` (`local_profile.json`, [[ADR-0006-Identity-Attribution-and-Automerge-Author]]).
 
 Additionally, `FR-031` (`UC-033`, `UC-034`, `AC-031`) requires exporting and importing portable `.weft` archive files for offline backup and peer document handoff. **Open Question `OQ-03`** asks:
 
@@ -107,7 +107,7 @@ Every `LocalStore` write (`save_doc_bytes`, `save_last_seen`, `save_sync_state`,
 
 ### 3. Strict Flush Ordering (`doc.automerge` -> `sync_state` -> `last_seen_heads`)
 
-Whenever multiple artifacts update in the same workflow—specifically inside `WeftService::step_sync_receive`, `WeftService::finish_sync_session`, and `WeftService::import_weft` (`[[Component-Design]]` §2.5)—writes **must** flush strictly in dependency order:
+Whenever multiple artifacts update in the same workflow—specifically inside `WeftService::step_sync_receive`, `WeftService::finish_sync_session`, and `WeftService::import_weft` ([[Component-Design]] §2.5)—writes **must** flush strictly in dependency order:
 
 1. **`doc.automerge` first:** Persist the latest Automerge CRDT bytes (`save_doc_bytes`).
 2. **`sync_states/<peer>.bin` second:** Persist the updated encoded `automerge::sync::State` (`save_sync_state`).
@@ -120,7 +120,7 @@ Whenever multiple artifacts update in the same workflow—specifically inside `W
 
 ### 4. Portable `.weft` Archive Schema v1 & `last_seen_heads` Policy (`UC-033`, `UC-034`)
 
-`WeftService::export_weft(doc_id, include_local_last_seen: bool)` (`[[Component-Design]]` §2.5) produces a self-contained UTF-8 JSON envelope (`.weft`):
+`WeftService::export_weft(doc_id, include_local_last_seen: bool)` ([[Component-Design]] §2.5) produces a self-contained UTF-8 JSON envelope (`.weft`):
 
 ```json
 {
@@ -138,7 +138,7 @@ Whenever multiple artifacts update in the same workflow—specifically inside `W
 - **Optional Local Backup Export (`include_local_last_seen = true`):** Embeds the local user's hex `ChangeHash` vector inside `optional_local_last_seen_heads: ["<hex>", ...]` so restoring a personal backup (`UC-034`) preserves exact pre-backup unreviewed frontiers.
 - **Import Validation (`WeftService::import_weft`, `UC-034`):**
   1. Parse JSON and verify `"format" == "weft-archive"`; failures return `Err(WeftError::ArchiveDecodeError(...))`.
-  2. Check `schema_version == 1`; any other version returns `Err(WeftError::UnsupportedArchiveVersion { found, supported: 1 })` (`[[Component-Design]]` §2.3).
+  2. Check `schema_version == 1`; any other version returns `Err(WeftError::UnsupportedArchiveVersion { found, supported: 1 })` ([[Component-Design]] §2.3).
   3. Decode `doc_id` (`Uuid`), base64 payload, and `AutoCommit::load(&bytes)` completely in memory **before** touching `LocalStore` (`UC-034` `7a`).
   4. Check `LocalStore::load_doc_bytes(&doc_id)`: if the document already exists locally, abort and return `Err(WeftError::DocumentAlreadyExists(doc_id))` so the UI prompts the user to merge or cancel rather than silently overwriting local edits (`UC-034` `7b`).
   5. Persist `doc.automerge` first, then initialize `last_seen.json`: if `optional_local_last_seen_heads` is `Some(heads)` (and all hashes exist in the loaded document), restore those `last_seen_heads`; otherwise (`None`, the peer-export default), set `last_seen_heads = loaded_doc.heads()` (`FR-024` first-join semantics so collaborators do not see pre-export history as false unread adds while full history stays inspectable).

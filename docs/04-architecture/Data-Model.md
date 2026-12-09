@@ -75,7 +75,7 @@ flowchart TD
 
 ### 1.2 Document Root Fields (`automerge::ROOT`)
 
-Every `WeftDocument` created via `WeftDocument::create_document` (`[[Component-Design]]` §2.5) initializes all four root keys inside a **single genesis commit**:
+Every `WeftDocument` created via `WeftDocument::create_document` ([[Component-Design]] §2.5) initializes all four root keys inside a **single genesis commit**:
 
 | Root Key | Automerge Type | Required | Description & Ownership | Traceability |
 |---|---|---|---|---|
@@ -126,7 +126,7 @@ Stage 3c empirical validation in `spikes/move-tree-spike/src/lib.rs` and `tests/
 4. **Commit Timestamps (`CommitOptions::with_time(created_at_ms / 1000)`):**
    `automerge::transaction::CommitOptions::with_time(i64)` follows a Unix-seconds convention on `Change::timestamp()`. While `spikes/move-tree-spike/` passed `created_at_ms` directly in the throwaway prototype, production `weft-core` passes `created_at_ms / 1000` to `CommitOptions::with_time(...)` so `Change::timestamp()` aligns with Automerge's Unix-seconds header convention, while `CheckpointRecord::created_at_ms` retains full millisecond precision for UI display and sorting. Silent debounced auto-commits omit `CommitOptions::with_message`, leaving `Change::message() == None` (`ADR-0004`).
 5. **`&mut self` vs. `&self` `AutoCommit` Borrowing:**
-   In `automerge 0.12.0`, `AutoCommit::get_heads(&mut self)`, `save(&mut self)`, `commit(&mut self)`, `fork_at(&mut self)`, `get_changes(&mut self)`, `document(&mut self)`, and `sync(&mut self)` all require `&mut self` (automatically closing any open transaction via `ensure_transaction_closed`), whereas `ReadDoc` methods (`get`, `get_at`, `keys`, `keys_at`, `text`, `text_at`, `list_range`, `list_range_at`, `get_change_by_hash`) accept `&self`. Because `WeftDocument` populates `ProjectedTree::heads` via `get_heads(&mut self)`, serializes via `save(&mut self)`, and computes diffs via `get_changes(&mut self)` / `fork_at(&mut self)`, the public `WeftDocument` methods `heads`, `project_tree`, `compute_digest`, `export_weft`, and `changes_between` uniformly take **`&mut self`** (`[[Component-Design]]` §2.5), matching `spikes/move-tree-spike/src/lib.rs` (`heads`, `save`, `changes_between`) and `Arc<Mutex<WeftService<S>>>` locking while internal `ReadDoc` snapshot helpers (`read_raw_node`, `get_field`, `map_keys`, `validate_heads`) still borrow `&AutoCommit` cleanly without mutating CRDT state.
+   In `automerge 0.12.0`, `AutoCommit::get_heads(&mut self)`, `save(&mut self)`, `commit(&mut self)`, `fork_at(&mut self)`, `get_changes(&mut self)`, `document(&mut self)`, and `sync(&mut self)` all require `&mut self` (automatically closing any open transaction via `ensure_transaction_closed`—which would prematurely commit debounced edits if called during UI reads!). Conversely, `ReadDoc` methods (`get`, `get_at`, `keys`, `keys_at`, `text`, `text_at`, `list_range`, `list_range_at`, `get_change_by_hash`) and `Transactable::pending_ops(&self)` accept `&self` without closing open transactions (in `AutoCommit`, unscoped `ReadDoc` reads inspect live in-flight operations directly alongside committed state). Therefore, `WeftDocument` caches `last_committed_heads: Vec<ChangeHash>` (updated on `create_document`, `open_document`, `empty_for_sync`, `flush_commit`, `add_rationale_checkpoint`, `heads`, and `receive_sync_message`) so read-only methods (`project_tree(&self, ...)`, `get_checkpoints(&self, ...)`, `title(&self)`, `last_committed_heads(&self)`) strictly take **`&self`** and **never** call `AutoCommit::get_heads(&mut self)`, while `ProjectedTree::has_uncommitted_ops` records `self.doc.pending_ops() > 0` when projecting live state (`at_heads == None`). Only methods that genuinely require finalized `ChangeHash` frontiers, CRDT mutations, or `save`/`fork_at`/`get_changes` (`heads`, `flush_commit`, `compute_digest`, `export_weft`, `changes_between`, `add_rationale_checkpoint`) take **`&mut self`** ([[Component-Design]] §2.5).
 6. **Non-Deprecated `Value` & `ValueRef` Accessors:**
    Reading `list_range` / `list_range_at` items (`start_heads`, `end_heads`) returns `op_set2::ValueRef<'a>`, which must be converted with `.into_value()` before calling `.as_str()`. Scalar reads use `Value::as_str`, `as_bool`, `as_u64`, and `as_i64` (avoiding deprecated `to_*` methods for warning-free `-D warnings` builds).
 
@@ -141,8 +141,16 @@ To preserve single-node `reorder_node` mutations (`FR-010`, `AC-010`) and locale
 - **Fixed Running-`upper` Bound Algorithm (`between`):**
 
 ```text
-function fractional_between(prev: Option<str>, next: Option<str>, jitter: JitterSource) -> String:
-  // Precondition: if prev == Some(p) and next == Some(n), then p < n and neither ends with '0'.
+function fractional_between(prev: Option<str>, next: Option<str>, jitter: JitterSource) -> Result<String, WeftError>:
+  // Enforce valid base-62 non-'0'-terminated inputs and strict prev < next order.
+  if let Some(p) = prev:
+    ensure !p.is_empty() && valid_base62(p) && !p.ends_with('0') else Err(InvalidOperation(...))
+  if let Some(n) = next:
+    ensure !n.is_empty() && valid_base62(n) && !n.ends_with('0') else Err(InvalidOperation(...))
+  if let (Some(p), Some(n)) = (prev, next):
+    if p >= n:
+      return Err(WeftError::InvalidOperation("fractional_between requires prev < next".into()))
+
   prev_bytes = prev.unwrap_or("").as_bytes()
   upper: Option<&[u8]> = next.map(str::as_bytes)
   out = []
@@ -174,12 +182,14 @@ function fractional_between(prev: Option<str>, next: Option<str>, jitter: Jitter
   (s1, s2) = jitter.two_digits()   // s1 in 0..62, s2 in 1..62
   out.push(ALPHABET[s1])
   out.push(ALPHABET[s2])
-  return String::from_utf8(out)
+  return Ok(String::from_utf8(out))
 ```
 
-- **Equal-Key Reorder Recovery (`UC-009` `7a`):**
+- **Equal-Key Sibling Slot Recovery (`add_node`, `move_node`, `reorder_node`; `UC-009` `7a`):**
   - Under normal conditions (`prev.order_key < next.order_key`), `reorder_node(node_id, prev_sibling, next_sibling)` computes `fractional_between` and writes **only** `nodes[node_id].order_key` (`AC-010`).
-  - If two concurrent offline peers generated identical `order_key` values for adjacent siblings `A` and `B`, `ProjectedTree` orders `(A, B)` deterministically by `(order_key, NodeId)`. If a user later reorders `X` strictly between tied `A` and `B`, no string exists strictly between equal keys; `reorder_node` detects `prev_key == next_key` and minimally re-assigns distinct strictly increasing keys across the contiguous tied run in a single atomic transaction so `A.order_key < X.order_key < B.order_key` holds without rejecting the user's action.
+  - If two concurrent offline peers generated identical `order_key = k` values for adjacent siblings `A` and `B`, `ProjectedTree` orders `(A, B)` deterministically by `(order_key, NodeId)`. Whenever a subsequent operation inserts or moves into that equal-key boundary:
+    - In **`add_node(..., after_sibling = Some(A))`** or **`move_node(..., after_sibling = Some(A))`**: if `A` sits at index `pos` in the target sibling vector (excluding `node_id` on `move_node`) and `pos + 1 < siblings.len()` with `siblings[pos + 1].order_key == A.order_key`, perform **minimal tied-run normalization**: identify the maximal contiguous slice of adjacent siblings sharing `order_key == A.order_key`, assign strictly increasing keys across that slice (bounded by the preceding sibling's key or `None` and the following strictly greater key or `None`) together with the newly inserted/moved node's intermediate key in one atomic transaction.
+    - In **`reorder_node(X, Some(A), Some(B))`**: if `A.order_key == B.order_key` (`prev_key == next_key`), minimally re-assign strictly increasing keys across the contiguous tied run plus `X` in one atomic transaction so `A.order_key < X.order_key < B.order_key` holds without failing the user's reorder.
 
 ---
 
@@ -190,13 +200,13 @@ Before modifying Automerge state, `WeftDocument` evaluates the current live `Pro
 | Operation | Preconditions & Error Guards | CRDT Mutations Executed in Transaction |
 |---|---|---|
 | `create_document(doc_id, actor, title)` | Non-empty/valid `actor` | Initializes root `title`, `nodes`, `actors`, `checkpoints` and commits genesis state (`AutoCommit::commit()`). |
-| `add_node(parent_id, title, body, after_sibling)` | If `Some(pid)`: `pid` must be live (`NodeNotFound` / `NodeTombstoned`); if `Some(sib)`: must be live sibling under `parent_id` (`InvalidParent`) | Allocates `NodeId = Uuid::new_v4()`, computes `order_key`, `next_seq = max_move_seq() + 1`, writes all 7 `NodeRecord` fields, splices `\n`-normalized `initial_body`. |
+| `add_node(parent_id, title, body, after_sibling)` | If `Some(pid)`: `pid` must be live (`NodeNotFound` / `NodeTombstoned`); if `Some(sib)`: `sib` must exist, be live, and share `parent_id` (`NodeNotFound` / `NodeTombstoned` / `InvalidParent`) | Allocates `NodeId = Uuid::new_v4()`, normalizes contiguous tied run in the same transaction if `siblings[pos + 1].order_key == sib.order_key`, computes `order_key` via `fractional_between`, `next_seq = max_move_seq() + 1`, writes all 7 `NodeRecord` fields, splices `\n`-normalized `initial_body`. |
 | `edit_node_body(node_id, new_body)` | `node_id` must be live (`NodeNotFound` / `NodeTombstoned`) | Normalizes CRLF `\r\n` -> `\n` (`Architecture-Overview` §4.3) and applies `AutoCommit::update_text(&body_obj, normalized)`. |
 | `rename_node(node_id, new_title)` | `node_id` must be live | Updates `nodes[node_id].title`; leaves `NodeId`, `body`, `parent_id`, `order_key`, and `move_seq` untouched (`AC-007`). |
 | `delete_node_subtree(node_id)` | `node_id` must be live (`NodeNotFound` / `NodeTombstoned`) | BFS over `ProjectedTree` starting at `node_id` collects `node_id` and all currently live descendants (`C_old`, `G_old`); sets `deleted = true` on each inside one transaction while preserving `parent_id`, `title`, `body`, `order_key` (`FR-008`, `AC-008`). |
-| `move_node(node_id, new_parent, after_sibling)` | `node_id` must be live; if `Some(target)`: must be live and walking `ProjectedTree` ancestors from `target` upward must never reach `node_id`, else `Err(InvalidMoveCycle { node_id, target_parent })` (`FR-009`, `AC-009`) | Computes `order_key` under `new_parent` after `after_sibling`, `next_seq = max_move_seq() + 1`, writes `parent_id`, `order_key`, `move_seq`, and `move_actor = local_actor_hex`. |
-| `reorder_node(node_id, prev_sib, next_sib)` | `node_id`, `prev_sib`, `next_sib` live and share the same projected parent (`InvalidParent` otherwise) | Computes `fractional_between` (or tied-run recovery if equal bounds) and updates `order_key` only (`AC-010`). |
-| `flush_commit()` | None | Calls `AutoCommit::commit()`, returning `Vec<ChangeHash>` (`current_heads`) for atomic `LocalStore` persistence (`FR-011`). |
+| `move_node(node_id, new_parent, after_sibling)` | `node_id` must be live; guard `after_sibling != Some(node_id)` (`InvalidOperation`); if `Some(sib)`: live sibling under `new_parent` (`InvalidParent`); if `Some(target)`: live and walking `ProjectedTree` ancestors from `target` upward must never reach `node_id`, else `Err(InvalidMoveCycle { node_id, target_parent })` (`FR-009`, `AC-009`) | Excludes `node_id` from target sibling vector; if `after_sibling = Some(sib)` has `siblings[pos + 1].order_key == sib.order_key`, minimally normalizes the tied run atomically; computes `order_key` via `fractional_between`, `next_seq = max_move_seq() + 1`, writes `parent_id`, `order_key`, `move_seq`, and `move_actor = local_actor_hex`. |
+| `reorder_node(node_id, prev_sib, next_sib)` | `node_id` live; guard `prev_sib != Some(node_id)` and `next_sib != Some(node_id)` (`InvalidOperation`); any `Some(prev)`/`Some(next)` must be live siblings sharing `node_id`'s projected parent (`InvalidParent`); if both provided, guard `pos(prev_sib) < pos(next_sib)` in current sibling order (`InvalidOperation`) | Computes `fractional_between` (enforcing `prev < next`) or minimally normalizes contiguous tied run if `prev_key == next_key`, and updates `order_key` only in normal non-tied reorders (`AC-010`). |
+| `flush_commit()` | None | Calls `AutoCommit::commit()`, updates cached `last_committed_heads`, and returns `Vec<ChangeHash>` (`current_heads`) for atomic `LocalStore` persistence (`FR-011`). |
 
 > [!NOTE]
 > **Empirically Validated Delete vs. Pre-Existing Child Move Boundary (`ADR-0003`):** Because `delete_node_subtree(P)` cascades `deleted = true` to descendants known live at deletion time (`C_old`, `G_old`), a concurrent offline move of *pre-existing* `C_old` under a surviving node `Q` converges with `C_old.deleted = true` and `last_parent_id = Some(Q)` (delete wins over pre-existing subtree, preserving `AC-008`). Conversely, any *new* child `C_new` added under `P` or *external* live node `M` moved under `P` on a disconnected replica retains `deleted = false` and is rescued during projection (`AC-023`). Both scenarios were verified in `spikes/move-tree-spike/tests/convergence_spike.rs`.
@@ -205,20 +215,21 @@ Before modifying Automerge state, `WeftDocument` evaluates the current live `Pro
 
 ## 5. Deterministic 3-Phase `project_tree` Specification (`ADR-0003`)
 
-`WeftDocument::project_tree(&mut self, at_heads: Option<&[ChangeHash]>) -> Result<ProjectedTree, WeftError>` is a deterministic projection over Automerge snapshot state (taking `&mut self` solely so closing any open transaction and resolving `get_heads(&mut self)` when `at_heads == None` compile cleanly against `automerge 0.12.0`, without creating CRDT writes). Every replica holding the same Automerge heads materializes an identical `ProjectedTree` regardless of network message arrival order (`NFR-001`, `NFR-002`).
+`WeftDocument::project_tree(&self, at_heads: Option<&[ChangeHash]>) -> Result<ProjectedTree, WeftError>` is a pure, strictly **`&self`** read-only projection over Automerge snapshot state (`ReadDoc` `keys`/`get`/`text` when `at_heads == None` or `*_at` when `Some(heads)`, plus `Transactable::pending_ops(&self)` and cached `last_committed_heads`—never calling `AutoCommit::get_heads(&mut self)` so UI tree reads never silently flush debounced transactions per `FR-011`). Every replica holding the same Automerge heads materializes an identical `ProjectedTree` regardless of network message arrival order (`NFR-001`, `NFR-002`).
 
 ### 5.1 Three-Phase Algorithm Pseudocode
 
 ```text
-function project_tree(doc: &mut AutoCommit, at_heads: Option<&[ChangeHash]>) -> Result<ProjectedTree, WeftError>:
+function project_tree(doc: &AutoCommit, last_committed_heads: &[ChangeHash], at_heads: Option<&[ChangeHash]>) -> Result<ProjectedTree, WeftError>:
   if let Some(heads) = at_heads:
-    validate_heads(doc, heads)?   // Reject unknown ChangeHashes via ReadDoc::get_change_by_hash(&*doc, ...)
+    validate_heads(doc, heads)?   // Reject unknown ChangeHashes via ReadDoc::get_change_by_hash(doc, ...)
 
   heads_hex = match at_heads:
     Some(h) -> hex_of(h)
-    None    -> hex_of(&doc.get_heads())   // Closes open transaction via &mut AutoCommit
+    None    -> hex_of(last_committed_heads)   // Reads cached frontier; NEVER calls get_heads(&mut self)
+  has_uncommitted_ops = at_heads.is_none() && doc.pending_ops() > 0
   let Some(nodes_obj) = root_map_id(doc, "nodes", at_heads)? else:
-    return Ok(ProjectedTree::empty(heads_hex))
+    return Ok(ProjectedTree::empty(heads_hex, has_uncommitted_ops))
 
   // Snapshot Materialization: partition raw nodes into live_raw vs. tombstones
   raw_parents: BTreeMap<NodeId, Option<NodeId>> = {}
@@ -283,7 +294,7 @@ function project_tree(doc: &mut AutoCommit, at_heads: Option<&[ChangeHash]>) -> 
 
   sort roots and every children_map[pid] ASCENDING by (live_raw[id].order_key.as_str(), id)
 
-  assemble ProjectedTree { heads: heads_hex, roots, nodes, tombstones, anomalies }
+  assemble ProjectedTree { heads: heads_hex, has_uncommitted_ops, roots, nodes, tombstones, anomalies }
 ```
 
 Helper logic for `rescue_ancestor` and `forms_cycle`:

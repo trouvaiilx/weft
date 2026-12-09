@@ -83,11 +83,11 @@ No work package in [[Work-Breakdown-Structure]] or milestone in [[Milestones-and
 ## 4. Stage 7 Evaluation & Final Report Deliverables (`WBS-6`, `WBS-7`)
 
 ### Definition of Ready (DoR)
-- Stage 5 evaluation protocols (`Test-Strategy.md`, `Correctness-Evaluation.md`, `Performance-Evaluation.md`, `Diff-Accuracy-Evaluation.md`, `Usability-Study-Plan.md`) and frozen `WBS-5` product build are complete.
+- Stage 5 evaluation protocols ([[Test-Strategy]], [[Correctness-Evaluation]], [[Performance-Evaluation]], [[Diff-Accuracy-Evaluation]], [[Usability-Study-Plan]]) and frozen `WBS-5` product build are complete.
 - **Usability Study Hard Gate (`OQ-05`):** Institutional/supervisor ethics clearance and approved participant consent forms are confirmed prior to any volunteer recruitment or human-subject data collection (`WBS-6.5`).
 
 ### Definition of Done (DoD)
-- [ ] **Correctness (`NFR-001`, `NFR-002`):** `weft-eval` `proptest` convergence and invariant suites execute against the final frozen code baseline with seeds, iteration counts, and zero failures recorded in `Evaluation-Results.md`.
+- [ ] **Correctness (`NFR-001`, `NFR-002`):** `weft-eval` `proptest` convergence and invariant suites execute against the final frozen code baseline with seeds, iteration counts, and zero failures recorded in [[Evaluation-Results]].
 - [ ] **Graduated Performance (`NFR-005`):** All 9 points of the graduated benchmark matrix (`50 / 500 / 2,000` nodes × `100 / 1,000 / 10,000` changes) execute via `criterion` plus RSS and storage-size measurements on documented hardware/OS, with zero extrapolated numbers.
 - [ ] **Diff Accuracy (`NFR-006`):** Ground-truth corpus oracle evaluates precision, recall, and F1 across all five operations and compound/multi-author conflicts, logging raw confusion counts alongside aggregate scores.
 - [ ] **Usability Study (`NFR-012`, `ASM-04`):** Counterbalanced within-subjects comparison (`Review` vs. `SilentMerge`) completes under approved ethics protocol (`OQ-05`) with anonymized aggregate timing, accuracy, and participant feedback recorded honestly.

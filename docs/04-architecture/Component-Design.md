@@ -27,13 +27,13 @@ related:
 
 > **Status:** `Proposed` (Defines canonical Cargo workspace crate boundaries, core domain types, traits, typed `WeftError` enum, and Tauri IPC command signatures grounded in verified `automerge 0.12.0`, `tauri 2.13.0`, `tokio-tungstenite 0.30.0`, `mdns-sd 0.22.1`, `proptest 1.12.0`, and `criterion 0.8.2` capabilities in [[Source-Register]] `SRC-17`–`SRC-23`.)
 
-This specification fixes the public Rust interfaces shared across Weft's crates and desktop shell. Exact internal algorithms and storage/protocol formats are resolved in Stage 3b Architecture Decision Records (`ADR-0002`–`ADR-0008`) and detailed in Stage 3d subsystem specifications (`Data-Model.md`, `Synchronization-Design.md`, `Review-and-Semantic-Diff-Design.md`, `Identity-and-Attribution.md`, `Persistence-and-Transport.md`).
+This specification fixes the public Rust interfaces shared across Weft's crates and desktop shell. Exact internal algorithms and storage/protocol formats are resolved in Stage 3b Architecture Decision Records (`ADR-0002`–`ADR-0008`) and detailed in Stage 3d subsystem specifications ([[Data-Model]], [[Synchronization-Design]], [[Review-and-Semantic-Diff-Design]], [[Identity-and-Attribution]], [[Persistence-and-Transport]]).
 
 ---
 
 ## 1. Workspace Structure & Crate Dependency Boundaries
 
-Weft organizes its Rust codebase as a Cargo workspace alongside a Vite/TypeScript desktop frontend (`[[2026-12-09-weft-design]]` §5.8):
+Weft organizes its Rust codebase as a Cargo workspace alongside a Vite/TypeScript desktop frontend ([[2026-12-09-weft-design]] §5.8):
 
 ```text
 weft/
@@ -100,6 +100,17 @@ pub struct LocalUserId(pub Uuid);
 /// Unique identifier for an optional author rationale checkpoint (`FR-026`, `ADR-0004`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct CheckpointId(pub Uuid);
+
+/// Persisted author rationale checkpoint metadata stored under root `checkpoints` (`FR-026`, `ADR-0004`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckpointRecord {
+    pub id: CheckpointId,
+    pub author_actor: String,
+    pub start_heads: Vec<ChangeHash>,
+    pub end_heads: Vec<ChangeHash>,
+    pub note: String,
+    pub created_at_ms: i64,
+}
 
 /// Local installation identity pairing `LocalUserId` with a self-asserted `display_name`
 /// and Automerge `ActorId` hex encoding (`FR-015`, `NFR-007`).
@@ -185,8 +196,10 @@ pub enum ProjectionAnomaly {
 /// Canonical, cycle-free tree materialized from an Automerge snapshot (`FR-003`, `NFR-002`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectedTree {
-    /// Hex-encoded Automerge heads at which this snapshot was projected.
+    /// Hex-encoded Automerge heads (`last_committed_heads` when `at_heads == None`, or requested `at_heads`).
     pub heads: Vec<String>,
+    /// True when projecting live state (`at_heads == None`) with uncommitted debounced operations (`pending_ops() > 0`).
+    pub has_uncommitted_ops: bool,
     pub roots: Vec<NodeId>,
     pub nodes: BTreeMap<NodeId, ProjectedNode>,
     pub tombstones: BTreeMap<NodeId, TombstoneRecord>,
@@ -292,10 +305,12 @@ pub struct SyncSessionOutcome {
     pub bytes_sent: usize,
     pub bytes_received: usize,
     pub converged: bool,
+    /// Hex-encoded `heads` returned by `SyncRoundHandler::finalize`.
     pub new_heads: Vec<String>,
 }
 
 /// Typed error model across `weft-core`, `LocalStore`, and `SyncTransport` (`FR-013`, `FR-014`, `NFR-004`).
+/// Implements `std::fmt::Display` and `std::error::Error` (via `thiserror::Error` in Stage 6).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WeftError {
     DocumentNotFound(DocumentId),
@@ -393,8 +408,11 @@ pub trait SyncRoundHandler: Send {
     /// with peer `SyncTurnIdle` / `SyncEnd` framing to confirm mutual convergence.
     fn is_converged(&self) -> bool;
 
-    /// Persists final `sync::State` (and initializes `last_seen_heads` on converged initial pulls).
-    fn finalize(&mut self, converged: bool) -> Result<(), WeftError>;
+    /// Persists final `sync::State` (initializing `last_seen_heads` on converged initial pulls, or
+    /// evicting staged pre-payload `empty_for_sync` entries on failed initial pulls) and returns
+    /// the document's final hex-encoded `heads` (`Vec<String>`) so `LanSyncClient` can populate
+    /// `SyncSessionOutcome::new_heads`.
+    fn finalize(&mut self, converged: bool) -> Result<Vec<String>, WeftError>;
 }
 
 /// Transport-agnostic LAN synchronization port (`ACT-4`, `FR-018`..`FR-020`).
@@ -427,14 +445,27 @@ pub trait SyncTransport: Send + Sync {
 pub struct WeftDocument {
     doc_id: DocumentId,
     doc: automerge::AutoCommit,
+    /// Cached committed frontier updated on `create_document`, `open_document`, `empty_for_sync`,
+    /// `flush_commit`, `add_rationale_checkpoint`, `heads`, and `receive_sync_message`, allowing
+    /// `project_tree(&self, None)` to avoid calling `AutoCommit::get_heads(&mut self)`.
+    last_committed_heads: Vec<ChangeHash>,
 }
 
 impl WeftDocument {
-    /// Creates an empty `WeftDocument` initialized with root `nodes`, `actors`, and `checkpoints` maps (`FR-001`).
+    /// Creates an empty `WeftDocument` initialized with root `title`, `nodes`, `actors`, and `checkpoints` (`FR-001`).
     pub fn create_document(doc_id: DocumentId, actor_id: ActorId, title: &str) -> Result<Self, WeftError>;
+
+    /// Creates an uninitialized empty replica ready to bootstrap root containers via `sync::State` (`Data-Model` §2).
+    pub fn empty_for_sync(doc_id: DocumentId, local_actor: ActorId) -> Self;
 
     /// Loads a `WeftDocument` from persisted Automerge binary bytes (`FR-002`).
     pub fn open_document(doc_id: DocumentId, bytes: &[u8], local_actor: ActorId) -> Result<Self, WeftError>;
+
+    /// Reads the document-level scalar `title` via `&self` `ReadDoc::get` (`FR-001`, `FR-018`).
+    pub fn title(&self) -> Result<String, WeftError>;
+
+    /// Inserts or updates `actors[local_actor_hex]` with a trimmed `display_name` while preserving `first_seen_ms` (`FR-015`, `ADR-0006`).
+    pub fn upsert_actor(&mut self, display_name: &str, now_ms: i64) -> Result<(), WeftError>;
 
     /// Adds a new live node at document root (`parent_id = None`) or beneath a live parent (`FR-005`).
     pub fn add_node(
@@ -470,14 +501,15 @@ impl WeftDocument {
         next_sibling: Option<NodeId>,
     ) -> Result<(), WeftError>;
 
-    /// Materializes a cycle-free, child-rescued `ProjectedTree` at `at_heads` (or latest if `None`) (`FR-003`, `FR-022`, `FR-023`).
-    /// Takes `&mut self` because resolving current heads (`get_heads`) closes any open `AutoCommit` transaction without mutating CRDT entries.
-    pub fn project_tree(&mut self, at_heads: Option<&[ChangeHash]>) -> Result<ProjectedTree, WeftError>;
+    /// Materializes a cycle-free, child-rescued `ProjectedTree` at `at_heads` (or latest live view if `None`) (`FR-003`, `FR-022`, `FR-023`).
+    /// Strictly `&self`: reads via `ReadDoc` (`keys`/`get`/`text` when `None`, `*_at` when `Some`) and `Transactable::pending_ops(&self)`
+    /// plus cached `last_committed_heads` WITHOUT calling `AutoCommit::get_heads(&mut self)`, so UI tree reads never flush debounced edits (`FR-011`).
+    pub fn project_tree(&self, at_heads: Option<&[ChangeHash]>) -> Result<ProjectedTree, WeftError>;
 
-    /// Flushes uncommitted Automerge operations via `AutoCommit::commit()` (`FR-011`).
+    /// Flushes uncommitted Automerge operations via `AutoCommit::commit()` and updates `last_committed_heads` (`FR-011`).
     pub fn flush_commit(&mut self) -> Result<Vec<ChangeHash>, WeftError>;
 
-    /// Attaches an optional explicit rationale note covering `[start_heads..end_heads]` (`FR-026`, `ADR-0004`).
+    /// Attaches an optional explicit rationale note covering `[start_heads..end_heads]` and updates `last_committed_heads` (`FR-026`, `ADR-0004`).
     pub fn add_rationale_checkpoint(
         &mut self,
         start_heads: &[ChangeHash],
@@ -485,6 +517,17 @@ impl WeftDocument {
         note: String,
         created_at_ms: i64,
     ) -> Result<CheckpointId, WeftError>;
+
+    /// Reads persisted `CheckpointRecord` entries at `at_heads` (or latest if `None`) via `&self` `ReadDoc` (`FR-026`, `ADR-0004`).
+    pub fn get_checkpoints(&self, at_heads: Option<&[ChangeHash]>) -> Result<Vec<CheckpointRecord>, WeftError>;
+
+    /// Returns exact causal `automerge::Change` entries in `Ancestors(end_heads) \ Ancestors(start_heads)` (`ADR-0004`, `ADR-0007`).
+    /// Takes `&mut self` because `AutoCommit::fork_at` and `get_changes` require `&mut AutoCommit`.
+    pub fn changes_between(
+        &mut self,
+        start_heads: &[ChangeHash],
+        end_heads: &[ChangeHash],
+    ) -> Result<Vec<automerge::Change>, WeftError>;
 
     /// Computes a snapshot-locked hybrid semantic `DiffDigest` between `last_seen_heads` and `target_heads` (`FR-025`, `FR-027`, `FR-028`).
     /// Takes `&mut self` because `AutoCommit::get_changes` and `fork_at` require `&mut AutoCommit`.
@@ -505,13 +548,16 @@ impl WeftDocument {
         local_actor: ActorId,
     ) -> Result<(Self, Option<Vec<ChangeHash>>), WeftError>;
 
-    /// Returns current Automerge frontier heads (`AutoCommit::get_heads(&mut self)`) for snapshot pinning and diffing.
+    /// Returns cached committed frontier heads without closing open transactions (`&self`).
+    pub fn last_committed_heads(&self) -> &[ChangeHash];
+
+    /// Closes any open transaction via `AutoCommit::get_heads(&mut self)` and refreshes `last_committed_heads`.
     pub fn heads(&mut self) -> Vec<ChangeHash>;
 
     /// Generates the next Automerge `sync::Message` bytes for a peer `sync::State` (`FR-019`).
     pub fn generate_sync_message(&mut self, sync_state: &mut automerge::sync::State) -> Option<Vec<u8>>;
 
-    /// Decodes and applies an incoming Automerge `sync::Message` into this document (`FR-019`).
+    /// Decodes and applies an incoming Automerge `sync::Message` into this document and updates `last_committed_heads` (`FR-019`).
     pub fn receive_sync_message(
         &mut self,
         sync_state: &mut automerge::sync::State,
@@ -523,20 +569,24 @@ impl WeftDocument {
 /// (`SyncTransport`) and inbound (`LanSyncServer`) Automerge sync exchanges (`FR-013`, `FR-019`, `FR-020`).
 /// Locks `Arc<Mutex<WeftService<S>>>` strictly for short synchronous CRDT/store steps and
 /// always drops the `MutexGuard` before returning to async network callers.
+/// Also implements `Drop` to clean up staged pre-payload `empty_for_sync` entries if dropped before `finalize`.
 pub struct ServiceSyncSession<S: LocalStore> {
     service: Arc<Mutex<WeftService<S>>>,
     doc_id: DocumentId,
     peer_key: String,
     sync_state: automerge::sync::State,
     is_initial_pull: bool,
+    /// Becomes `true` once at least one inbound sync payload is applied via `receive_message`.
+    received_any_payload: bool,
     local_quiescent: bool,
+    finalized: bool,
 }
 
 impl<S: LocalStore> SyncRoundHandler for ServiceSyncSession<S> {
     fn generate_next_message(&mut self) -> Result<Option<Vec<u8>>, WeftError>;
     fn receive_message(&mut self, msg_bytes: &[u8]) -> Result<(), WeftError>;
     fn is_converged(&self) -> bool;
-    fn finalize(&mut self, converged: bool) -> Result<(), WeftError>;
+    fn finalize(&mut self, converged: bool) -> Result<Vec<String>, WeftError>;
 }
 
 /// Stateful application service orchestrating `WeftDocument` operations, `LocalStore`
@@ -546,6 +596,10 @@ pub struct WeftService<S: LocalStore> {
     store: S,
     active_docs: BTreeMap<DocumentId, WeftDocument>,
     session_shared: BTreeMap<DocumentId, bool>,
+    /// Per-document baseline frontier used as default `start_heads` in `add_rationale_checkpoint` (`ADR-0004`);
+    /// initialized on `create_document`, `open_document`, `import_weft`, and converged initial sync pull,
+    /// and updated to `end_heads` whenever a rationale checkpoint is recorded.
+    checkpoint_baselines: BTreeMap<DocumentId, Vec<ChangeHash>>,
 }
 
 impl<S: LocalStore> WeftService<S> {
@@ -614,15 +668,18 @@ impl<S: LocalStore> WeftService<S> {
         next_sibling: Option<NodeId>,
     ) -> Result<(), WeftError>;
 
-    /// Projects the canonical tree for `doc_id` at `at_heads` (or current heads) (`FR-003`).
-    pub fn project_tree(&mut self, doc_id: DocumentId, at_heads: Option<&[ChangeHash]>) -> Result<ProjectedTree, WeftError>;
+    /// Projects the canonical tree for an open `doc_id` at `at_heads` (or latest live view) strictly via `&self`,
+    /// never prematurely closing open debounced `AutoCommit` transactions (`FR-003`, `FR-011`).
+    pub fn project_tree(&self, doc_id: DocumentId, at_heads: Option<&[ChangeHash]>) -> Result<ProjectedTree, WeftError>;
 
-    /// Commits pending edits and attaches an optional rationale checkpoint to recent local commits (`FR-011`, `FR-026`).
+    /// Flushes pending edits and attaches an optional rationale checkpoint covering `[start_heads..end_heads]` (`FR-011`, `FR-026`).
+    /// Defaults `start_heads` to `checkpoint_baselines[doc_id]` and `end_heads` to post-`flush_commit()` `heads()` when `None`,
+    /// updates `checkpoint_baselines[doc_id]` to `end_heads`, and persists `doc.automerge` atomically.
     pub fn add_rationale_checkpoint(
         &mut self,
         doc_id: DocumentId,
-        start_heads: &[ChangeHash],
-        end_heads: &[ChangeHash],
+        start_heads: Option<&[ChangeHash]>,
+        end_heads: Option<&[ChangeHash]>,
         note: String,
     ) -> Result<CheckpointId, WeftError>;
 
@@ -677,20 +734,25 @@ impl<S: LocalStore> WeftService<S> {
         msg_bytes: &[u8],
     ) -> Result<(), WeftError>;
 
-    /// Synchronous session finalizer saving terminal `sync::State` and setting
-    /// `last_seen_heads = current_heads` upon a completed initial document pull (`FR-020`, `FR-024`).
+    /// Synchronous session finalizer: when `is_initial_pull && !received_any_payload`, removes the
+    /// staged `empty_for_sync` document from `active_docs` without writing to disk and returns `Ok(Vec::new())`;
+    /// otherwise saves terminal `sync::State`, sets `last_seen_heads = current_heads` and initializes
+    /// `checkpoint_baselines` on a converged initial pull (`FR-020`, `FR-024`), and returns hex-encoded `heads`.
     pub fn finish_sync_session(
         &mut self,
         doc_id: DocumentId,
         peer_key: &str,
         sync_state: &automerge::sync::State,
         is_initial_pull: bool,
+        received_any_payload: bool,
         converged: bool,
-    ) -> Result<(), WeftError>;
+    ) -> Result<Vec<String>, WeftError>;
 
     /// Drives an on-demand sync session with `peer` over `transport` WITHOUT holding the
     /// `Mutex<WeftService<S>>` guard across network `.await`s—preserving responsive local authoring
     /// when peers are unreachable or slow and avoiding mutual-sync deadlocks (`FR-013`, `FR-019`, `FR-020`).
+    /// If `exchange_sync_messages` fails before calling `finalize`, ensures `finish_sync_session(..., converged = false)`
+    /// (and `ServiceSyncSession::Drop`) evicts any pre-payload `empty_for_sync` entry from `active_docs`.
     pub async fn sync_with_peer<T: SyncTransport>(
         service: &Arc<Mutex<Self>>,
         transport: &T,
@@ -770,12 +832,27 @@ pub struct LanSyncServer<S: LocalStore + 'static> {
     bound_addr: PeerAddress,
 }
 
+/// Lifecycle handle for a spawned `LanSyncServer` background listener task inside `AppState`.
+pub struct LanSyncServerHandle {
+    bound_addr: PeerAddress,
+    shutdown_tx: Option<tokio::sync::oneshot::Sender<()>>,
+    join_handle: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl LanSyncServerHandle {
+    pub fn local_addr(&self) -> &PeerAddress;
+    /// Signals listener shutdown cleanly and detaches or awaits completion without moving out of `Mutex<Option<_>>`.
+    pub fn shutdown(&mut self);
+}
+
 impl<S: LocalStore + 'static> LanSyncServer<S> {
     pub async fn bind(addr: PeerAddress, service: Arc<Mutex<WeftService<S>>>) -> Result<Self, WeftError>;
     pub fn local_addr(&self) -> &PeerAddress;
     /// Accepts incoming WebSocket connections, dispatches catalog queries via `shared_doc_summaries()`,
     /// and drives `WeftService::open_inbound_sync_session` round-trips over `tokio_tungstenite::WebSocketStream`.
     pub async fn run_accept_loop(&self) -> Result<(), WeftError>;
+    /// Spawns `run_accept_loop` onto the Tokio runtime and returns a controllable `LanSyncServerHandle`.
+    pub fn spawn(self) -> LanSyncServerHandle;
 }
 
 /// Optional subnet mDNS discovery adapter; never required for manual `IP:port` sync (`FR-017`, `ASM-05`).
@@ -787,7 +864,8 @@ impl MdnsDiscovery {
     pub fn new_enabled(instance_name: &str, listen_port: u16) -> Result<Self, WeftError>;
     pub fn new_disabled() -> Self;
     pub fn snapshot_peers(&self) -> Vec<DiscoveredPeer>;
-    pub fn shutdown(self);
+    /// Takes `self.daemon.take()`, unregisters the local advertisement, and shuts down the daemon if enabled (no-op when `None`).
+    pub fn shutdown(&mut self);
 }
 ```
 
@@ -819,7 +897,7 @@ use weft_core::{
     CheckpointId, DiffDigest, DocumentId, DocumentSummary, LocalProfile, NodeId,
     PeerAddress, ProjectedTree, SharedDocSummary, SyncSessionOutcome,
 };
-use weft_sync::{DiscoveredPeer, LanSyncClient, MdnsDiscovery};
+use weft_sync::{DiscoveredPeer, LanSyncClient, LanSyncServerHandle, MdnsDiscovery};
 
 /// Controlled usability-study mode toggle (`FR-031`, `NFR-012`, `AC-031`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -837,6 +915,8 @@ pub struct WorkspaceSnapshot {
     pub active_doc_id: Option<DocumentId>,
     pub projected_tree: Option<ProjectedTree>,
     pub review_digest: Option<DiffDigest>,
+    /// Optional default `start_heads` frontier tracked per document (`WeftService::checkpoint_baselines`), hex-encoded.
+    pub checkpoint_baseline_heads: Option<Vec<String>>,
     pub study_mode: StudyMode,
     pub local_listen_addr: String,
     pub mdns_enabled: bool,
@@ -853,7 +933,9 @@ pub struct IpcError {
 pub struct AppState {
     pub service: Arc<Mutex<weft_core::WeftService<FsLocalStore>>>,
     pub sync_client: LanSyncClient,
+    pub sync_server: Mutex<Option<LanSyncServerHandle>>,
     pub mdns: Mutex<MdnsDiscovery>,
+    pub active_doc_id: Mutex<Option<DocumentId>>,
     pub study_mode: Mutex<StudyMode>,
     pub local_listen_addr: String,
 }
@@ -861,12 +943,14 @@ pub struct AppState {
 
 ### 5.2 Tauri Command Surface (`#[tauri::command]`)
 
+`src-tauri` parses hex head vectors (`Vec<String>` -> `Vec<automerge::ChangeHash>`) via a shared `parse_heads_hex(&[String])` helper before delegating to `WeftService`, translating malformed hex strings into `WeftError::InvalidHeads` -> `IpcError`.
+
 | IPC Command (`#[tauri::command]`) | Core / Sync Delegation | Purpose & Requirement Mapping |
 |---|---|---|
-| `get_workspace_snapshot(state: State<'_, AppState>)` | `WeftService` + `StudyMode` | Returns active `WorkspaceSnapshot` including `study_mode: Review \| SilentMerge` (`FR-002`, `FR-031`) |
+| `get_workspace_snapshot(state: State<'_, AppState>)` | `WeftService` + `AppState::active_doc_id` + `StudyMode` | Returns active `WorkspaceSnapshot` including `checkpoint_baseline_heads` and `study_mode: Review \| SilentMerge` (`FR-002`, `FR-031`) |
 | `list_documents(state: State<'_, AppState>)` | `WeftService::list_documents` | Lists isolated workspace documents (`DocumentSummary`) with `ReviewState` (`FR-002`, `FR-004`) |
-| `create_document(title: String, state: State<'_, AppState>)` | `WeftService::create_document` | Creates a new hierarchical document and updates `WorkspaceSnapshot` (`FR-001`) |
-| `open_document(doc_id: DocumentId, state: State<'_, AppState>)` | `WeftService::open_document` | Loads persisted Automerge document and restores `last_seen_heads` (`FR-002`) |
+| `create_document(title: String, state: State<'_, AppState>)` | `WeftService::create_document` | Creates a new hierarchical document, sets `active_doc_id`, and updates `WorkspaceSnapshot` (`FR-001`) |
+| `open_document(doc_id: DocumentId, state: State<'_, AppState>)` | `WeftService::open_document` | Loads persisted Automerge document, sets `active_doc_id`, and restores `last_seen_heads` (`FR-002`) |
 | `add_node(doc_id, parent_id, title, body, after_sibling, state)` | `WeftService::add_node` | Adds root or child node (`FR-005`) |
 | `edit_node_body(doc_id, node_id, body, state)` | `WeftService::edit_node_body` | Updates Automerge `Text` `body` and schedules debounced auto-commit (`FR-006`, `FR-011`) |
 | `rename_node(doc_id, node_id, title, state)` | `WeftService::rename_node` | Updates node `title` (`FR-007`) |
@@ -874,9 +958,9 @@ pub struct AppState {
 | `move_node(doc_id, node_id, new_parent, after_sibling, state)` | `WeftService::move_node` | Reparents node (`FR-009`) |
 | `reorder_node(doc_id, node_id, prev_sibling, next_sibling, state)` | `WeftService::reorder_node` | Updates fractional `order_key` (`FR-010`) |
 | `set_local_profile(display_name: String, state)` | `WeftService::set_local_profile` | Configures local `display_name` + `ActorId` (`FR-015`) |
-| `add_rationale_checkpoint(doc_id, start_heads, end_heads, note, state)` | `WeftService::add_rationale_checkpoint` | Attaches optional rationale note to recent local commit batch (`FR-026`) |
-| `compute_digest(doc_id, state)` | `WeftService::compute_digest` | Computes snapshot-locked `DiffDigest` relative to `last_seen_heads` (`FR-027`..`FR-029`) |
-| `mark_reviewed(doc_id, target_heads, state)` | `WeftService::mark_reviewed` | Advances local `last_seen_heads` strictly to `target_heads` (`FR-030`) |
+| `add_rationale_checkpoint(doc_id, start_heads: Option<Vec<String>>, end_heads: Option<Vec<String>>, note: String, state)` | `parse_heads_hex` + `WeftService::add_rationale_checkpoint` | Parses optional hex `Option<Vec<String>>` head bounds into `Option<Vec<ChangeHash>>` (defaulting to `checkpoint_baselines` / post-flush `heads()`) and attaches rationale note (`FR-026`) |
+| `compute_digest(doc_id, target_heads: Option<Vec<String>>, state)` | `parse_heads_hex` + `WeftService::compute_digest` | Parses optional hex `target_heads` (or `None` for latest heads) and computes snapshot-locked `DiffDigest` relative to `last_seen_heads` (`FR-027`..`FR-029`) |
+| `mark_reviewed(doc_id, target_heads: Vec<String>, state)` | `parse_heads_hex` + `WeftService::mark_reviewed` | Parses `target_heads: Vec<String>` hex strings into `Vec<ChangeHash>` (`InvalidHeads` on malformed hex) and advances local `last_seen_heads` strictly to `target_heads` (`FR-030`) |
 | `set_doc_shared(doc_id, shared: bool, state)` | `WeftService::set_doc_shared` | Marks/unmarks document in LAN session catalog (`FR-018`) |
 | `toggle_mdns(enabled: bool, state)` | `MdnsDiscovery` | Enables or disables optional mDNS peer discovery (`FR-017`) |
 | `list_discovered_peers(state)` | `MdnsDiscovery::snapshot_peers` | Lists mDNS-discovered `DiscoveredPeer` candidates (`FR-017`) |

@@ -30,7 +30,7 @@ related:
 
 > **Status:** `Proposed` (Establishes Stage 3 layered software architecture realizing `OBJ-2`–`OBJ-5`, [[Functional-Requirements]] `FR-001`..`FR-032`, and [[Non-Functional-Requirements]] `NFR-001`..`NFR-012`; specific internal algorithms and backends are finalized in Stage 3b ADRs `ADR-0002`–`ADR-0008` and Stage 3d subsystem specs.)
 
-Weft implements a **review-oriented, offline-first synchronization layer** for hierarchical plain-text documents in Rust on top of `automerge 0.12.0` (`[SRC-17]`). Its central architectural constraint is keeping every document model, CRDT wrapper, deterministic tree projection, semantic diff engine, and personal `last_seen_heads` review tracker inside a pure, UI-independent Rust core (`weft-core`), while isolating LAN peer transport (`weft-sync`), automated evaluation (`weft-eval`), and the cross-platform Tauri desktop shell (`apps/desktop`) into outer adapter and presentation layers (`[[2026-12-09-weft-design]]` §5.8).
+Weft implements a **review-oriented, offline-first synchronization layer** for hierarchical plain-text documents in Rust on top of `automerge 0.12.0` (`[SRC-17]`). Its central architectural constraint is keeping every document model, CRDT wrapper, deterministic tree projection, semantic diff engine, and personal `last_seen_heads` review tracker inside a pure, UI-independent Rust core (`weft-core`), while isolating LAN peer transport (`weft-sync`), automated evaluation (`weft-eval`), and the cross-platform Tauri desktop shell (`apps/desktop`) into outer adapter and presentation layers ([[2026-12-09-weft-design]] §5.8).
 
 ---
 
@@ -109,7 +109,7 @@ flowchart TB
 
 ### 4.1 Error Handling & Failure Isolation
 
-Errors cross layer boundaries as a typed `WeftError` enum defined in `crates/weft-core` (`[[Component-Design]]` §2.4):
+Errors cross layer boundaries as a typed `WeftError` enum defined in `crates/weft-core` ([[Component-Design]] §2.4):
 
 - **Domain validation errors** (`InvalidMoveCycle`, `NodeNotFound`, `NodeTombstoned`, `EmptyRationaleNote`) reject invalid operations deterministically *before* mutating Automerge state (`FR-009`, `AC-009`).
 - **Persistence faults** (`PersistenceError`) abort writes before replacing prior committed files on disk, preserving the previous valid Automerge snapshot, peer `sync::State`, and `last_seen_heads` (`FR-014`, `NFR-004`).
@@ -126,7 +126,7 @@ To protect user-authored content on local workstations and during Stage 6–7 di
 
 ### 4.3 Cross-Platform Build & Runtime Considerations (`NFR-009`)
 
-Targeting Windows, macOS, and Linux (`[[Project-Charter]]` §5, `ASM-05`) imposes three explicit engineering rules across layers:
+Targeting Windows, macOS, and Linux ([[Project-Charter]] §5, `ASM-05`) imposes three explicit engineering rules across layers:
 
 1. **Path & filesystem semantics:** Local storage paths resolve via platform-standard user data directories (configured in the outer shell / `LocalStore` root) with explicit UTF-8 path handling and crash-safe write-temp-sync-rename semantics designed to handle Windows file-locking constraints cleanly (`ADR-0005`).
 2. **Canonical line endings:** Plain-text node `body` diffs and Automerge `Text` edits normalize line endings consistently (`\n`) inside `weft-core` so cross-OS edits between Windows and macOS/Linux do not generate spurious whitespace diffs.
@@ -149,10 +149,10 @@ Stage 3 resolves open architectural questions (`OQ-01`..`OQ-04`, `OQ-06`..`OQ-08
 
 | Open Question / Concern | Target ADR (Stage 3b) | Target Detailed Spec (Stage 3d) | Primary Components Affected |
 |---|---|---|---|
-| `OQ-04`: Flat node map & jittered fractional `order_key` | `ADR-0002` | `Data-Model.md` | `weft-core` (`WeftDocument`) |
-| `OQ-01`: Move-tree cycle resolution & delete-vs-child rescue | `ADR-0003` *(validated by Stage 3c spike)* | `Data-Model.md` | `weft-core` (`project_tree`) |
-| `OQ-02`: Rationale batch metadata schema vs. auto-commit | `ADR-0004` *(validated by Stage 3c spike)* | `Data-Model.md`, `Review-and-Semantic-Diff-Design.md` | `weft-core` (`add_rationale_checkpoint`, `compute_digest`) |
-| `OQ-03`: Atomic local persistence, flush order & `.weft` schema | `ADR-0005` | `Persistence-and-Transport.md` | `weft-core` (`LocalStore`), `apps/desktop` |
-| `OQ-07`: `LocalUserId`, `ActorId`, `actors` directory & `Author` | `ADR-0006` | `Identity-and-Attribution.md` | `weft-core` (`LocalProfile`, attribution extractor) |
-| `OQ-08`: Hybrid semantic diff classification & multi-label F1 scoring | `ADR-0007` | `Review-and-Semantic-Diff-Design.md` | `weft-core` (`compute_digest`), `weft-eval` |
-| `OQ-06`: LAN transport framing (`tokio-tungstenite`, `mdns-sd`) & Tauri/React stack | `ADR-0008` | `Synchronization-Design.md`, `Persistence-and-Transport.md` | `weft-sync`, `apps/desktop` |
+| `OQ-04`: Flat node map & jittered fractional `order_key` | [[ADR-0002-Flat-Node-Map-and-Fractional-Indexing]] | [[Data-Model]] | `weft-core` (`WeftDocument`) |
+| `OQ-01`: Move-tree cycle resolution & delete-vs-child rescue | [[ADR-0003-Move-Tree-Cycle-Resolution-and-Child-Rescue]] *(validated by Stage 3c spike)* | [[Data-Model]] | `weft-core` (`project_tree`) |
+| `OQ-02`: Rationale batch metadata schema vs. auto-commit | [[ADR-0004-Rationale-Batch-Metadata-Schema]] *(validated by Stage 3c spike)* | [[Data-Model]], [[Review-and-Semantic-Diff-Design]] | `weft-core` (`add_rationale_checkpoint`, `compute_digest`) |
+| `OQ-03`: Atomic local persistence, flush order & `.weft` schema | [[ADR-0005-Local-Persistence-and-Crash-Recovery]] | [[Persistence-and-Transport]] | `weft-core` (`LocalStore`), `apps/desktop` |
+| `OQ-07`: `LocalUserId`, `ActorId`, `actors` directory & `Author` | [[ADR-0006-Identity-Attribution-and-Automerge-Author]] | [[Identity-and-Attribution]] | `weft-core` (`LocalProfile`, attribution extractor) |
+| `OQ-08`: Hybrid semantic diff classification & multi-label F1 scoring | [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]] | [[Review-and-Semantic-Diff-Design]] | `weft-core` (`compute_digest`), `weft-eval` |
+| `OQ-06`: LAN transport framing (`tokio-tungstenite`, `mdns-sd`) & Tauri/React stack | [[ADR-0008-LAN-Transport-and-Frontend-Stack]] | [[Synchronization-Design]], [[Persistence-and-Transport]] | `weft-sync`, `apps/desktop` |

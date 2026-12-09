@@ -82,17 +82,47 @@ related:
 
 ### 3.2 Graduated 3x3 Workload Results (`50 / 500 / 2,000` Nodes × `100 / 1,000 / 10,000` Changes, `NFR-005`, `TEST-037`)
 
-| Workload Cell | `project_tree` (Med / p95) | `compute_digest` 100% Tail (Med / p95) | `sync::State` In-Memory CPU | Loopback / LAN Sync Wall Time | Peak RSS (MiB) | `doc.automerge` Bytes | `.weft` Bytes | Max `order_key` Bytes |
-|---|---|---|---|---|---|---|---|---|
-| `W_50_100` (`50` nodes, `100` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
-| `W_50_1000` (`50` nodes, `1,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
-| `W_50_10000` (`50` nodes, `10,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
-| `W_500_100` (`500` nodes, `100` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
-| `W_500_1000` (`500` nodes, `1,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
-| `W_500_10000` (`500` nodes, `10,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
-| `W_2000_100` (`2,000` nodes, `100` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
-| `W_2000_1000` (`2,000` nodes, `1,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
-| `W_2000_10000` (`2,000` nodes, `10,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+#### 3.2.1 Track A — Pure Headless CPU (`criterion 0.8.2`, Median / p95)
+
+| Workload Cell | `project_tree` (Med / p95) | `compute_digest` 10% Tail (Med / p95) | `compute_digest` 50% Tail (Med / p95) | `compute_digest` 100% Tail (Med / p95) | `sync::State` In-Memory CPU | `persistence_and_archive_cpu` (`save`/`open`/`export`/`import`) |
+|---|---|---|---|---|---|---|
+| `W_50_100` (`50` nodes, `100` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_50_1000` (`50` nodes, `1,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_50_10000` (`50` nodes, `10,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_500_100` (`500` nodes, `100` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_500_1000` (`500` nodes, `1,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_500_10000` (`500` nodes, `10,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_2000_100` (`2,000` nodes, `100` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_2000_1000` (`2,000` nodes, `1,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_2000_10000` (`2,000` nodes, `10,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+
+#### 3.2.2 Track B — Loopback vs. Physical Two-Host LAN Sync Wall Time (`weft-sync` + `FsLocalStore`)
+
+| Workload Cell | Loopback (`127.0.0.1`) Wall Time (Med / p95) | Physical Two-Host LAN (`IP:port`) Wall Time (Med / p95) | Host / Network Notes |
+|---|---|---|---|
+| `W_50_100` (`50` nodes, `100` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_50_1000` (`50` nodes, `1,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_50_10000` (`50` nodes, `10,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_500_100` (`500` nodes, `100` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_500_1000` (`500` nodes, `1,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_500_10000` (`500` nodes, `10,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_2000_100` (`2,000` nodes, `100` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_2000_1000` (`2,000` nodes, `1,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_2000_10000` (`2,000` nodes, `10,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+
+#### 3.2.3 Track C — Isolated Process Peak RSS, Storage & Wire Footprint
+
+| Workload Cell | Peak RSS (MiB) | `doc.automerge` Bytes | `.weft` Bytes | `sync_states/<peer>.bin` Bytes | Total Sync Payload Bytes (`sent + received`) | `order_key` Bytes (Med / Max) |
+|---|---|---|---|---|---|---|
+| `W_50_100` (`50` nodes, `100` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_50_1000` (`50` nodes, `1,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_50_10000` (`50` nodes, `10,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_500_100` (`500` nodes, `100` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_500_1000` (`500` nodes, `1,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_500_10000` (`500` nodes, `10,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_2000_100` (`2,000` nodes, `100` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_2000_1000` (`2,000` nodes, `1,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
+| `W_2000_10000` (`2,000` nodes, `10,000` changes) | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` | `Pending — Stage 7` |
 
 ---
 
@@ -119,8 +149,9 @@ related:
 | **Ethics Approval Reference (`OQ-05`)** | `Pending — Stage 7 (Hard Gate: OQ-05 Ethics Clearance Required)` |
 | **Sample Size & Counterbalancing (`Group 1` / `Group 2`)** | `Pending — Stage 7 (Target: 8–12 consented volunteers)` |
 | **Completion Time (`Review Mode` vs. `Silent-Merge Mode`)** | `Pending — Stage 7` |
-| **Overall Change-Identification Accuracy (`Review` vs. `SilentMerge`)** | `Pending — Stage 7` |
+| **Overall Change-Identification Accuracy (`Review` vs. `SilentMerge`, `Slots 1–6`)** | `Pending — Stage 7` |
 | **Sub-Score Breakdown (`What`, `Where`, `Who`, `Why`)** | `Pending — Stage 7` |
+| **Solo-Edit Control False-Positive Rate (`Slot 7`, `FR-025`, `Review` vs. `SilentMerge`)** | `Pending — Stage 7` |
 | **Paired Statistical Test (`Wilcoxon signed-rank` + Order Check)** | `Pending — Stage 7` |
 | **System Usability Scale (SUS, `0–100`)** | `Pending — Stage 7` |
 | **Debrief Observations & Honest Limitations** | `Pending — Stage 7` |

@@ -30,19 +30,19 @@ related:
 
 ## Status
 
-`Proposed` — Resolves `OQ-07` (`[[Open-Questions-and-Assumptions]]`); defines `LocalUserId`, `LocalProfile`, `actors` directory schema, `automerge 0.12.0` `Author` header interop, and unauthenticated LAN trust boundaries for Stage 3d (`Identity-and-Attribution.md`).
+`Proposed` — Resolves `OQ-07` ([[Open-Questions-and-Assumptions]]); defines `LocalUserId`, `LocalProfile`, `actors` directory schema, `automerge 0.12.0` `Author` header interop, and unauthenticated LAN trust boundaries for Stage 3d ([[Identity-and-Attribution]]).
 
 ---
 
 ## Context & Open Question
 
-Weft intentionally excludes user accounts, passwords, centralized authentication, and PKI (`[[Scope-and-Boundaries]]` §1, `[[Stakeholders-and-Actors]]` §3), while requiring human-readable contributor attribution in review digests (`FR-015`, `FR-025`, `FR-028`, `NFR-007`). Stage 1 verification of `automerge 0.12.0` (`[[Literature-Review]]` §3, `[SRC-17]`) surfaced a new API detail: in addition to `Change::actor_id() -> &ActorId`, `automerge 0.12.0` exposes `Change::author() -> Option<Author<'_>>`.
+Weft intentionally excludes user accounts, passwords, centralized authentication, and PKI ([[Scope-and-Boundaries]] §1, [[Stakeholders-and-Actors]] §3), while requiring human-readable contributor attribution in review digests (`FR-015`, `FR-025`, `FR-028`, `NFR-007`). Stage 1 verification of `automerge 0.12.0` ([[Literature-Review]] §3, `[SRC-17]`) surfaced a new API detail: in addition to `Change::actor_id() -> &ActorId`, `automerge 0.12.0` exposes `Change::author() -> Option<Author<'_>>`.
 
 **Open Question `OQ-07`** asks:
 
 > *Should Weft map `display_name` purely through an in-document `actors: Map<ActorId, ActorProfile>` directory, populate `Author`, or combine both while honoring unauthenticated LAN limits (`SRC-05`)?*
 
-Simultaneously, `[[Component-Design]]` §2.1 introduces both `LocalUserId(Uuid)` (scoping private `last_seen_heads` outside shared CRDT state) and `ActorId` (embedded in Automerge changes), requiring a precise boundary between local profile identity and shared CRDT actor identity.
+Simultaneously, [[Component-Design]] §2.1 introduces both `LocalUserId(Uuid)` (scoping private `last_seen_heads` outside shared CRDT state) and `ActorId` (embedded in Automerge changes), requiring a precise boundary between local profile identity and shared CRDT actor identity.
 
 ---
 
@@ -65,7 +65,7 @@ Simultaneously, `[[Component-Design]]` §2.1 introduces both `LocalUserId(Uuid)`
 - **Trade-offs:** Couples multiple `ActorId`s under a shared user key inside the CRDT, *but* leaks installation-level UUIDs across peers and risks conflating self-asserted `LocalUserId` strings across untrusted/spoofed LAN replicas (`[SRC-05]`) while still requiring `Change::actor_id()` mapping because `automerge` keys change provenance natively by `ActorId`.
 
 ### Option C: Local Installation `LocalUserId` (`local_profile.json`) + Shared `actors: Map<ActorId, ActorProfile>` + Optional `Author` Interop (Chosen)
-- **Description:** Keep `LocalUserId(Uuid)` strictly local in `local_profile.json` (`[[ADR-0005-Local-Persistence-and-Crash-Recovery]]`) paired 1:1 with the installation's persistent Automerge `ActorId` (supporting an explicit local list of rotated `ActorId`s mapped back to `LocalUserId` if ever rotated), publish `display_name` through the shared in-document `actors: Map<ActorIdHex, ActorProfile>` directory, and document `automerge 0.12.0` `Change::author()` purely as an optional supplementary metadata hook.
+- **Description:** Keep `LocalUserId(Uuid)` strictly local in `local_profile.json` ([[ADR-0005-Local-Persistence-and-Crash-Recovery]]) paired 1:1 with the installation's persistent Automerge `ActorId` (supporting an explicit local list of rotated `ActorId`s mapped back to `LocalUserId` if ever rotated), publish `display_name` through the shared in-document `actors: Map<ActorIdHex, ActorProfile>` directory, and document `automerge 0.12.0` `Change::author()` purely as an optional supplementary metadata hook.
 - **Trade-offs:** Requires updating `actors` inside the CRDT when a local user creates or writes to a document after changing their `display_name`, *but* keeps `LocalUserId` private on disk, handles mutable display names cleanly, preserves `ActorId`-level disambiguation for duplicate names, and avoids false cryptographic claims (`[SRC-05]`).
 
 ---
@@ -80,7 +80,7 @@ Simultaneously, `[[Component-Design]]` §2.1 introduces both `LocalUserId(Uuid)`
 | **`ActorId`** | `automerge::ActorId` (`actor_id_hex` in `local_profile.json` + Automerge commit headers) | Generated once (`ActorId::random()`) and paired **1:1** with `LocalUserId` by default; `LocalStore` / `WeftService` can additionally associate any prior/rotated local `ActorId`s on that installation back to `LocalUserId` via `local_actor_ids: &[ActorId]` | Tags every Automerge `Change`, keys the shared `actors` directory, and drives solo-edit exclusion (`FR-025`) |
 
 - **Blank Name Rejection (`UC-016` `7a`):** `WeftService::set_local_profile(display_name)` trims whitespace and rejects empty/blank names (`Err(WeftError::InvalidOperation(...))`), retaining any prior valid `LocalProfile`.
-- **Missing Profile Guard:** Attempting to create or mutate a document before `LocalProfile` is configured returns `Err(WeftError::MissingLocalProfile)` (`[[Component-Design]]` §2.3), ensuring every local commit is attributed to a configured installation actor.
+- **Missing Profile Guard:** Attempting to create, mutate, review (`compute_digest`/`mark_reviewed`), import (`import_weft`), or initiate outbound peer sync (`open_outbound_sync_session`/`sync_with_peer`) before `LocalProfile` is configured returns `Err(WeftError::MissingLocalProfile)` ([[Component-Design]] §2.3, [[Identity-and-Attribution]] §2.1), ensuring every local commit and `LocalUserId`-scoped checkpoint is bound to a configured installation identity; updating `set_local_profile` propagates and flushes (`flush_commit()` + `save_doc_bytes()`) open participating `active_docs`.
 
 ### 2. Shared In-Document `actors` Directory (`actors: Map<ActorIdHex, ActorProfile>`)
 
@@ -107,14 +107,14 @@ For every `ActorId` observed across commits in `[last_seen_heads..target_heads]`
 2. **Normal Unique Mapping:** If `actors[actor_id_hex]` exists and its trimmed `display_name` is unique among all mapped `ActorId`s in `actors` at `target_heads`, set `is_unknown_actor = false` and `display_label = display_name`.
 3. **Duplicate `display_name` Disambiguation (`UC-028` `7c`):** If two or more distinct `ActorId`s in `actors` share the same normalized `display_name` (for example, two peers both named `"Sam"`), set `display_label = format!("{display_name} ({short_id})")` for every colliding actor so reviewers never conflate distinct peers.
 4. **Unknown Actor Fallback (`UC-028` `7b`):** If `actor_id_hex` has no entry in `actors` (or has an empty `display_name`), set `is_unknown_actor = true` and `display_label = format!("Unknown actor ({short_id})")`.
-5. **Solo Self-Edit Exclusion (`FR-025`):** `compute_digest` compares each change's `Change::actor_id()` against `local_actor_ids: &[ActorId]` (containing the installation's paired `ActorId` plus any locally rotated `ActorId`s mapped to `LocalUserId`). A node touched exclusively by `local_actor_ids` with zero remote changes and zero remote-induced structural anomalies is excluded from `DiffDigest.entries` (`[[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]]`).
+5. **Solo Self-Edit Exclusion (`FR-025`):** `compute_digest` compares each change's `Change::actor_id()` against `local_actor_ids: &[ActorId]` (containing the installation's paired `ActorId` plus any locally rotated `ActorId`s mapped to `LocalUserId`). A node touched exclusively by `local_actor_ids` with zero remote changes and zero remote-induced structural anomalies is excluded from `DiffDigest.entries` ([[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]]).
 
-### 5. Explicit Unauthenticated LAN Trust Caveat (`[SRC-05]`, `ASM-02`, `[[System-Context]]` TB-1)
+### 5. Explicit Unauthenticated LAN Trust Caveat (`[SRC-05]`, `ASM-02`, [[System-Context]] TB-1)
 
 Grounded in Kleppmann & Howard (`[SRC-05]`):
-- Because Weft explicitly excludes user accounts, cryptographic keys, and digital signatures (`[[Scope-and-Boundaries]]` §1), Automerge `ActorId`s and `actors[actor_id].display_name` strings are **self-asserted**, and `timestamp` / `created_at_ms` values come from **unverified device-local clocks**.
+- Because Weft explicitly excludes user accounts, cryptographic keys, and digital signatures ([[Scope-and-Boundaries]] §1), Automerge `ActorId`s and `actors[actor_id].display_name` strings are **self-asserted**, and `timestamp` / `created_at_ms` values come from **unverified device-local clocks**.
 - A misconfigured or untrusted LAN peer could assert any `display_name`, reuse an `ActorId`, or supply skewed timestamps.
-- Accordingly, Weft documents both in the architecture (`[[System-Context]]` §3) and in Stage 7 limitations that contributor labels provide **collaborative workspace awareness**, never cryptographic proof of authorship or non-repudiation (`NFR-007`).
+- Accordingly, Weft documents both in the architecture ([[System-Context]] §3) and in Stage 7 limitations that contributor labels provide **collaborative workspace awareness**, never cryptographic proof of authorship or non-repudiation (`NFR-007`).
 
 ---
 

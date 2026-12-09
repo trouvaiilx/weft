@@ -74,7 +74,7 @@ Every `LocalStore` write (`save_doc_bytes`, `save_last_seen`, `save_sync_state`,
 
 ### 2.2 Strict Multi-Artifact Flush Ordering (`doc.automerge` -> `sync_state` -> `last_seen.json`)
 
-Whenever a workflow persists multiple artifacts (`step_sync_receive`, `finish_sync_session`, `import_weft`, or `add_rationale_checkpoint`), `WeftService` enforces strict dependency ordering (`[[ADR-0005-Local-Persistence-and-Crash-Recovery]]` §3):
+Whenever a workflow persists multiple dependent artifacts (`step_sync_receive`, `finish_sync_session`, `import_weft`), `WeftService` enforces strict dependency ordering ([[ADR-0005-Local-Persistence-and-Crash-Recovery]] §3) while single-document rationale commits (`add_rationale_checkpoint`) flush Stage 1 (`doc.automerge`) immediately after updating `checkpoint_baselines`:
 
 ```mermaid
 flowchart TD
@@ -141,10 +141,10 @@ Control messages serialize as UTF-8 `Message::Text` frames tagged by `"type"`; A
 
 ### 4.2 Turn-Taking Quiescence, Timeouts & Error Mapping
 
-- **Deterministic Alternating-Turn Loop (Zero Deadlock):** Both `LanSyncClient` and `LanSyncServer` maintain a transport-level `peer_quiescent: bool` (initialized `false`; reset to `false` on incoming `Message::Binary` or outbound `Message::Binary`, and set to `true` on incoming `SyncTurnIdle`). Every half-turn emits exactly one frame: `Message::Binary` when `generate_next_message()` yields `Some(bytes)`, `SyncTurnIdle` when `None` and `!peer_quiescent`, or `SyncEnd { converged: true }` when `None` and `peer_quiescent && handler.is_converged()`. Thus neither peer ever stalls awaiting a suppressed response (`[[Synchronization-Design]]` §2.2).
-- **Connection Timeout (`LanSyncClient::new(connect_timeout_ms)`):** Wraps TCP connect + WebSocket handshake in `tokio::time::timeout`. Refused or timed-out hosts map to `Err(WeftError::PeerUnreachable { endpoint, detail })` (`FR-013`, `AC-013`).
-- **Mid-Stream Disconnect & Frame Limits:** Unexpected stream closure, read timeout, or `SyncError` mid-exchange triggers `handler.finalize(false)` (retaining persisted partial `doc.automerge` and `sync::State`) and returns `Err(WeftError::TransportInterrupted { endpoint, partial_state_saved, detail })` (`FR-020`). Defensive maximum WebSocket frame/message sizing prevents malformed peers from exhausting RAM (`ProtocolError`).
-- **Zero Lock Across `.await`:** Both `LanSyncClient` (`exchange_sync_messages`) and `LanSyncServer` (`run_accept_loop`) interact with `WeftService` exclusively through synchronous `SyncRoundHandler` / `shared_doc_summaries(&mut self)` / `open_inbound_sync_session` methods (`[[Synchronization-Design]]` §1).
+- **Deterministic Alternating-Turn Loop (Zero Deadlock):** Both `LanSyncClient` and `LanSyncServer` maintain a transport-level `peer_quiescent: bool` (initialized `false`; reset to `false` on incoming `Message::Binary` or outbound `Message::Binary`, and set to `true` on incoming `SyncTurnIdle`). Every half-turn emits exactly one frame: `Message::Binary` when `generate_next_message()` yields `Some(bytes)`, `SyncTurnIdle` when `None` and `!peer_quiescent`, or `SyncEnd { converged: true }` when `None` and `peer_quiescent && handler.is_converged()`. Upon `SyncEnd`, `handler.finalize(converged)?` returns `Vec<String>` final `heads`, which `LanSyncClient` writes into `SyncSessionOutcome::new_heads`. Thus neither peer ever stalls awaiting a suppressed response ([[Synchronization-Design]] §2.2).
+- **Connection Timeout (`LanSyncClient::new(connect_timeout_ms)`):** Wraps TCP connect + WebSocket handshake in `tokio::time::timeout`. Refused or timed-out hosts map to `Err(WeftError::PeerUnreachable { endpoint, detail })` (`FR-013`, `AC-013`), and `sync_with_peer` / `ServiceSyncSession::Drop` evicts any pre-payload `empty_for_sync` document from `active_docs`.
+- **Mid-Stream Disconnect & Frame Limits:** Unexpected stream closure, read timeout, or `SyncError` mid-exchange triggers `handler.finalize(false)` (retaining persisted partial `doc.automerge` and `sync::State`, or evicting pre-payload `empty_for_sync` entries) and returns `Err(WeftError::TransportInterrupted { endpoint, partial_state_saved, detail })` (`FR-020`). Defensive maximum WebSocket frame/message sizing prevents malformed peers from exhausting RAM (`ProtocolError`).
+- **Zero Lock Across `.await`:** Both `LanSyncClient` (`exchange_sync_messages`) and `LanSyncServer` (`run_accept_loop`) interact with `WeftService` exclusively through synchronous `SyncRoundHandler` / `shared_doc_summaries(&mut self)` / `open_inbound_sync_session` methods ([[Synchronization-Design]] §1).
 
 ---
 
@@ -156,7 +156,7 @@ Control messages serialize as UTF-8 `Message::Text` frames tagged by `"type"`; A
 - **Lifecycle (`new_enabled` / `new_disabled` / `snapshot_peers` / `shutdown`):**
   - `MdnsDiscovery::new_enabled(instance_name, listen_port)`: starts `mdns_sd::ServiceDaemon`, registers `_weft._tcp.local.`, and spawns a browse listener maintaining an in-memory map of `DiscoveredPeer { instance_name, address: PeerAddress }` (ignoring self-advertisements and pruned/expired entries).
   - `MdnsDiscovery::new_disabled()` (or fallback when multicast socket creation fails on restricted VMs/OSes per `ASM-05`): stores `daemon: None`; `snapshot_peers()` returns `vec![]` cleanly without errors or UI lockups.
-  - `MdnsDiscovery::shutdown(self)`: unregisters the local service advertisement cleanly and invokes `ServiceDaemon::shutdown()` when `daemon` is `Some` (no-op when `None`), invoked on user toggle-off (`toggle_mdns(false)`) or Tauri app exit (`ADR-0008` §2).
+  - `MdnsDiscovery::shutdown(&mut self)`: takes `self.daemon.take()`, unregisters the local service advertisement cleanly, and invokes `ServiceDaemon::shutdown()` when `daemon` is `Some` (no-op when `None`), allowing `AppState::mdns: Mutex<MdnsDiscovery>` to shut down cleanly in place on `toggle_mdns(false)` or Tauri app exit (`ADR-0008` §2).
 
 ---
 

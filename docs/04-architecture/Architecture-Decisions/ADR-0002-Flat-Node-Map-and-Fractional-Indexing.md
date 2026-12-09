@@ -26,7 +26,7 @@ related:
 
 ## Status
 
-`Proposed` — Resolves `OQ-04` (`[[Open-Questions-and-Assumptions]]`); directly governs `weft-core` (`[[Component-Design]]` §2.5) and will be detailed in Stage 3d (`Data-Model.md`) and verified by Stage 3c/6 unit and `proptest` suites.
+`Proposed` — Resolves `OQ-04` ([[Open-Questions-and-Assumptions]]); directly governs `weft-core` ([[Component-Design]] §2.5), detailed in Stage 3d ([[Data-Model]]), and verified by Stage 3c/6 unit and `proptest` suites.
 
 ---
 
@@ -53,7 +53,7 @@ This decision must satisfy `FR-005`..`FR-010`, `NFR-001` (arbitrary-order CRDT c
 
 ### Option A: Nested Automerge `Map` and `List` Hierarchy
 - **Description:** Represent the document tree directly as nested Automerge `ObjType::List` and `ObjType::Map` containers (`root.children[i].children[j]`).
-- **Trade-offs:** Leverages Automerge's native list CRDT for sibling ordering without custom `order_key` generation. **Rejected** because Automerge (`[SRC-17]`) lacks cross-parent list-element moves: moving a node between parents decomposes into delete + re-insert, splitting `NodeId` continuity, losing concurrent `Text` `body` edits on the moved node, and undermining semantic diff move accuracy (`[[2026-12-09-weft-design]]` §4).
+- **Trade-offs:** Leverages Automerge's native list CRDT for sibling ordering without custom `order_key` generation. **Rejected** because Automerge (`[SRC-17]`) lacks cross-parent list-element moves: moving a node between parents decomposes into delete + re-insert, splitting `NodeId` continuity, losing concurrent `Text` `body` edits on the moved node, and undermining semantic diff move accuracy ([[2026-12-09-weft-design]] §4).
 
 ### Option B: Flat Node Map with Unjittered Midpoint Fractional Indexing
 - **Description:** Store nodes in a flat `nodes` map and compute deterministic exact midpoints between adjacent `order_key` strings without random jitter or explicit tie-breaking.
@@ -73,9 +73,9 @@ This decision must satisfy `FR-005`..`FR-010`, `NFR-001` (arbitrary-order CRDT c
 
 ### 1. Canonical Flat Automerge Root Schema (`nodes`)
 
-Every `WeftDocument` initializes an Automerge root `ObjType::Map` containing `nodes`, `actors` (`[[ADR-0006-Identity-Attribution-and-Automerge-Author]]`), and `checkpoints` (`[[ADR-0004-Rationale-Batch-Metadata-Schema]]`).
+Every `WeftDocument` initializes an Automerge root `ObjType::Map` containing `title` (scalar document title string), `nodes`, `actors` ([[ADR-0006-Identity-Attribution-and-Automerge-Author]]), and `checkpoints` ([[ADR-0004-Rationale-Batch-Metadata-Schema]]).
 
-Inside `nodes: ObjType::Map`, each key is the canonical lowercase hyphenated UUIDv4 string of `NodeId` (`[[Component-Design]]` §2.1), and each value is a nested `ObjType::Map` (`NodeRecord`) with the following fields:
+Inside `nodes: ObjType::Map`, each key is the canonical lowercase hyphenated UUIDv4 string of `NodeId` ([[Component-Design]] §2.1), and each value is a nested `ObjType::Map` (`NodeRecord`) with the following fields:
 
 | Field | Automerge Value Type | Semantics & Mutation Ownership |
 |---|---|---|
@@ -84,8 +84,8 @@ Inside `nodes: ObjType::Map`, each key is the canonical lowercase hyphenated UUI
 | `title` | `ScalarValue::Str` | Plain-text node heading; updated by `rename_node` |
 | `body` | `ObjType::Text` | Character-level collaborative plain text (`[SRC-08]`, `[SRC-17]`); updated by `edit_node_body` |
 | `deleted` | `ScalarValue::Boolean` | Tombstone marker (`false` live, `true` deleted); updated by `delete_node_subtree` |
-| `move_seq` | `ScalarValue::Uint` (`u64`) | Lamport logical counter updated on `add_node` / `move_node` for deterministic cycle resolution (`[[ADR-0003-Move-Tree-Cycle-Resolution-and-Child-Rescue]]`) |
-| `move_actor` | `ScalarValue::Str` (lowercase hex `ActorId`) | Tie-breaking actor ID for `move_seq` total ordering (`[[ADR-0003-Move-Tree-Cycle-Resolution-and-Child-Rescue]]`) |
+| `move_seq` | `ScalarValue::Uint` (`u64`) | Lamport logical counter updated on `add_node` / `move_node` for deterministic cycle resolution ([[ADR-0003-Move-Tree-Cycle-Resolution-and-Child-Rescue]]) |
+| `move_actor` | `ScalarValue::Str` (lowercase hex `ActorId`) | Tie-breaking actor ID for `move_seq` total ordering ([[ADR-0003-Move-Tree-Cycle-Resolution-and-Child-Rescue]]) |
 
 ### 2. Base-62 Jittered Fractional `order_key` Specification
 
@@ -101,8 +101,8 @@ Inside `nodes: ObjType::Map`, each key is the canonical lowercase hyphenated UUI
 
 ### 3. Deterministic Tie-Breaker & Equal-Bound Reorder Edge Case
 
-- **Sibling Sort Key (`NFR-002`):** Within `ProjectedTree` (`[[Component-Design]]` §2.2), both `roots: Vec<NodeId>` and every `ProjectedNode::children: Vec<NodeId>` are sorted strictly by `(node.order_key.as_str(), node.id)` (`Ord` on `NodeId(Uuid)`). Because `NodeId` values are globally unique UUIDs, no two distinct nodes can ever tie on `(order_key, NodeId)`.
-- **Equal-Key Reorder Recovery (`UC-009` Alternate Flow `7a`):** If two concurrent offline peers ever happen to generate an identical `order_key` for siblings `A` and `B`, their projected order `(A, B)` remains deterministic via `NodeId`. If a user subsequently calls `reorder_node(X, Some(A), Some(B))` where `A.order_key == B.order_key`, no string exists strictly between equal strings. In that rare collision case only, `reorder_node` rewrites minimal adjacent keys across the tied run (`A < X < B`) within a single atomic commit so the requested slot succeeds without failing; in all normal cases (`A.order_key < B.order_key`), **only `X.order_key` is written (`FR-010`, `AC-010`)**.
+- **Sibling Sort Key (`NFR-002`):** Within `ProjectedTree` ([[Component-Design]] §2.2), both `roots: Vec<NodeId>` and every `ProjectedNode::children: Vec<NodeId>` are sorted strictly by `(node.order_key.as_str(), node.id)` (`Ord` on `NodeId(Uuid)`). Because `NodeId` values are globally unique UUIDs, no two distinct nodes can ever tie on `(order_key, NodeId)`.
+- **Equal-Key Sibling Slot Recovery (`UC-009` Alternate Flow `7a`):** If two concurrent offline peers ever happen to generate an identical `order_key` for siblings `A` and `B`, their projected order `(A, B)` remains deterministic via `NodeId`. If a user subsequently calls `reorder_node(X, Some(A), Some(B))` where `A.order_key == B.order_key`—or inserts/moves a node with `after_sibling = Some(A)` where `siblings[pos + 1].order_key == A.order_key` ([[Data-Model]] §3)—no string exists strictly between equal strings. In that rare collision case only, the mutation minimally normalizes keys across the contiguous tied run in a single atomic transaction so strictly increasing keys hold; in all normal cases (`A.order_key < B.order_key`), `reorder_node` writes **only `X.order_key` (`FR-010`, `AC-010`)**.
 
 ---
 

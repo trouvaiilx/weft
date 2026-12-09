@@ -79,7 +79,7 @@ This specification defines 12 verifiable non-functional requirements (`NFR-001`.
 
 - **Category:** Performance & Resource Characterization
 - **Statement:** The system shall support empirical characterization of synchronization latency, projection/diff computation time, peak resident memory (RSS), and on-disk storage growth across graduated workload profiles (`50`, `500`, and `2,000` nodes combined with `100`, `1,000`, and `10,000` accumulated Automerge changes), without imposing arbitrary unverified upfront latency cutoffs ([[Documentation-Conventions]] §5, [[2026-12-09-weft-design]] §6) and testing the working assumption of responsive in-memory rendering under 2,000 nodes (`ASM-01`).
-- **Rationale / Source:** Directly implements `OBJ-5` performance evaluation while maintaining scientific honesty regarding unmeasured numeric targets (`[[Literature-Review]]` §7, `[SRC-18]`, `[SRC-21]`, `ASM-01`).
+- **Rationale / Source:** Directly implements `OBJ-5` performance evaluation while maintaining scientific honesty regarding unmeasured numeric targets ([[Literature-Review]] §7, `[SRC-18]`, `[SRC-21]`, `ASM-01`).
 - **MoSCoW Priority:** `Must` — Mandatory empirical evaluation requirement for `OBJ-5` (Release Tier: `Evaluation / Extended`).
 - **Verification Method:** Parameterized `criterion` benchmark suites in `weft-eval` recording median/p95 sync time, diff time, peak RSS memory, and serialized byte size across the 3x3 node-count vs. change-history matrix, documented in Stage 5/7 evaluation reports.
 - **Acceptance Criteria:** `AC-037`
@@ -112,7 +112,7 @@ This specification defines 12 verifiable non-functional requirements (`NFR-001`.
 
 - **Category:** Maintainability & Layered Modularity
 - **Statement:** The system shall encapsulate all document data models, Automerge wrapping, tree projection, semantic diffing, attribution extraction, last-seen review-state logic, and persistence/transport abstractions inside `weft-core` with zero compile-time or runtime dependencies on `tauri`, webview APIs, or frontend packages.
-- **Rationale / Source:** Directly enforces `OBJ-2` layered architecture and enables headless evaluation in `weft-eval` (`[[2026-12-09-weft-design]]` §5.8, `[SRC-19]`).
+- **Rationale / Source:** Directly enforces `OBJ-2` layered architecture and enables headless evaluation in `weft-eval` ([[2026-12-09-weft-design]] §5.8, `[SRC-19]`).
 - **MoSCoW Priority:** `Must` — Core architectural boundary checked throughout implementation (Release Tier: `MVP`).
 - **Verification Method:** Automated `cargo tree -p weft-core` and manifest inspection verifying zero `tauri` or UI crate dependencies in `crates/weft-core/Cargo.toml` and successful headless compilation/execution of `weft-eval` without desktop targets.
 - **Acceptance Criteria:** `AC-040`
@@ -156,7 +156,7 @@ This specification defines 12 verifiable non-functional requirements (`NFR-001`.
 
 - **Category:** Usability & Empirical Study Support
 - **Statement:** The system shall support a controlled within-subjects evaluation (`~8–12` volunteer participants, strictly gated on university/supervisor ethics approval and informed consent per `OQ-05`) comparing participant task completion time and change-identification accuracy between Weft Review Mode and Weft Silent-Merge Mode across counterbalanced collaborative editing tasks, without pre-assuming unmeasured outcome magnitudes.
-- **Rationale / Source:** Directly implements `OBJ-6` usability evaluation while isolating the causal effect of the review layer (`[[2026-12-09-weft-design]]` §5.9, `[SRC-13]`, `ASM-04`, `OQ-05`).
+- **Rationale / Source:** Directly implements `OBJ-6` usability evaluation while isolating the causal effect of the review layer ([[2026-12-09-weft-design]] §5.9, `[SRC-13]`, `ASM-04`, `OQ-05`).
 - **MoSCoW Priority:** `Must` — Mandatory deliverable under `OBJ-6` (Release Tier: `Evaluation / Extended`; human-subject execution gated on `OQ-05`).
 - **Verification Method:** Ethics-approved usability study protocol capturing per-task elapsed time, structured accuracy scores (identifying `what`, `where`, `who`, and `why` when supplied), mode order counterbalancing, and paired statistical/descriptive comparison documented in Stage 5/7.
 - **Acceptance Criteria:** `AC-044`

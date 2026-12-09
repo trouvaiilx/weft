@@ -59,7 +59,7 @@ All bibliographic records, DOIs, URLs, crate versions, licenses, and API signatu
 
 ## 3. Source Inclusion, Exclusion & Credibility Hierarchy
 
-To preserve academic rigor (`[[Documentation-Conventions]]`), sources are ranked into three explicit credibility tiers in [[Source-Register]]:
+To preserve academic rigor ([[Documentation-Conventions]]), sources are ranked into three explicit credibility tiers in [[Source-Register]]:
 
 | Tier | Source Type | Acceptance Rule |
 |---|---|---|

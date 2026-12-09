@@ -44,7 +44,7 @@ Every documentation note under `docs/` must begin with YAML frontmatter containi
 | Field | Format / Allowed Values | Purpose |
 |---|---|---|
 | `title` | Human-readable note title | Display heading and index label |
-| `status` | `Confirmed`, `Proposed`, `Active`, `Approved`, `Draft` | Note lifecycle / epistemic standing |
+| `status` | `Confirmed`, `Proposed`, `Active`, `Approved`, `Draft`, `Pending Stage 7 Execution` | Note lifecycle / epistemic standing |
 | `created` | `YYYY-MM-DD` | Initial creation date |
 | `updated` | `YYYY-MM-DD` | Date of last substantive edit |
 | `tags` | YAML list of lowercase tags (`weft`, `stage-0`, etc.) | Obsidian tag filtering |
