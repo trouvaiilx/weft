@@ -67,7 +67,7 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
 - **9. Related FR and NFR:** `FR-001`, `FR-004`; `NFR-003`
 - **10. Priority and Release:** `Must` (`MVP` single-document creation via `FR-001`); `Should` (`Evaluation / Extended` multi-document isolation via `FR-004`) | Status: `Proposed` (`FR-001` and `NFR-003` are `Approved`; `FR-004` and `ACT-3` persistence boundary are `Proposed` pending `OQ-03`)
 - **11. Acceptance Criteria:** `AC-001`, `AC-004`, `AC-035`
-- **12. Notes and Assumptions:** Document creation requires zero cloud registration or external server allocation (`[[Scope-and-Boundaries]]`).
+- **12. Notes and Assumptions:** Document creation requires zero cloud registration or external server allocation ([[Scope-and-Boundaries]]).
 
 ### UC-002: Open an existing local document from workspace
 
@@ -129,7 +129,7 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
 - **9. Related FR and NFR:** `FR-005`; `NFR-003`
 - **10. Priority and Release:** `Must` (`MVP`) | Status: `Approved` (Grounded directly in `FR-005`, `NFR-003`, and `ACT-1`; debounced persistence of edits is covered under `UC-010`)
 - **11. Acceptance Criteria:** `AC-005`, `AC-035`
-- **12. Notes and Assumptions:** Single-type titled plain-text nodes (`ASM-03`) avoid folder-vs-page splits per `[[2026-12-09-weft-design]]` §5.1.
+- **12. Notes and Assumptions:** Single-type titled plain-text nodes (`ASM-03`) avoid folder-vs-page splits per [[2026-12-09-weft-design]] §5.1.
 
 ### UC-005: Edit a node's plain-text body content
 
@@ -144,13 +144,13 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
   3. The node retains its immutable `NodeId`, `title`, `parent_id`, and sibling position.
   4. The editor displays updated plain text immediately without network dependencies.
 - **7. Alternate and Exception Flows:**
-  - `7a.` *Rich-text formatting pasted from clipboard:* Formatting attributes are stripped or normalized to plain text consistent with the plain-text node model (`[[Scope-and-Boundaries]]`).
+  - `7a.` *Rich-text formatting pasted from clipboard:* Formatting attributes are stripped or normalized to plain text consistent with the plain-text node model ([[Scope-and-Boundaries]]).
   - `7b.` *Node became tombstoned via prior sync:* Editing a tombstoned node is blocked in the live editor; tombstoned content remains read-only in review inspection (`UC-030`).
 - **8. Postconditions:** The node's Automerge `Text` `body` reflects `ACT-1`'s character mutations while structural attributes remain unchanged.
 - **9. Related FR and NFR:** `FR-006`; `NFR-003`
 - **10. Priority and Release:** `Must` (`MVP`) | Status: `Approved` (Grounded in `FR-006`, `NFR-003`, and `ACT-1`; debounced auto-commit persistence is tracked in `UC-010` / `FR-011`)
 - **11. Acceptance Criteria:** `AC-006`, `AC-035`
-- **12. Notes and Assumptions:** Rich-text formatting and binary attachments are excluded per `[[Scope-and-Boundaries]]`.
+- **12. Notes and Assumptions:** Rich-text formatting and binary attachments are excluded per [[Scope-and-Boundaries]].
 
 ### UC-006: Rename a node's title
 
@@ -191,7 +191,7 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
 - **9. Related FR and NFR:** `FR-008`; `NFR-003`
 - **10. Priority and Release:** `Must` (`MVP`) | Status: `Approved`
 - **11. Acceptance Criteria:** `AC-008`, `AC-035`
-- **12. Notes and Assumptions:** Subtree tombstone semantics reflect the `[User decision]` recorded in `[[2026-12-09-weft-design]]` §5.6.
+- **12. Notes and Assumptions:** Subtree tombstone semantics reflect the `[User decision]` recorded in [[2026-12-09-weft-design]] §5.6.
 
 ### UC-008: Move a node to a different parent
 
@@ -321,7 +321,7 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
 - **9. Related FR and NFR:** `FR-013`, `FR-019`, `FR-020`; `NFR-004`
 - **10. Priority and Release:** `Must` (`MVP` reconnect & sync via `FR-013`/`FR-019`); `Should` (`Evaluation / Extended` interrupted-state persistence via `FR-020`/`NFR-004`) | Status: `Proposed`
 - **11. Acceptance Criteria:** `AC-013`, `AC-019`, `AC-020`, `AC-036`
-- **12. Notes and Assumptions:** Synchronization remains explicitly user-triggered (`[[2026-12-09-weft-design]]` §5.7) so reconnection never alters text silently mid-keystroke.
+- **12. Notes and Assumptions:** Synchronization remains explicitly user-triggered ([[2026-12-09-weft-design]] §5.7) so reconnection never alters text silently mid-keystroke.
 
 ### UC-014: Recover from an interrupted synchronization transfer
 
@@ -342,7 +342,7 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
 - **9. Related FR and NFR:** `FR-020`; `NFR-004`
 - **10. Priority and Release:** `Should` (`Evaluation / Extended`) | Status: `Proposed` (`OQ-03`)
 - **11. Acceptance Criteria:** `AC-020`, `AC-036`
-- **12. Notes and Assumptions:** `automerge v0.12.0` `sync::State::encode`/`decode` APIs verified in Stage 1 (`[[Source-Register]]` `SRC-17`).
+- **12. Notes and Assumptions:** `automerge v0.12.0` `sync::State::encode`/`decode` APIs verified in Stage 1 ([[Source-Register]] `SRC-17`).
 
 ### UC-015: Handle local storage failure safely without corruption
 
@@ -384,7 +384,7 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
 - **7. Alternate and Exception Flows:**
   - `7a.` *Blank `display_name` submitted:* The UI rejects the blank entry and retains the prior profile or prompts for a valid non-empty string.
   - `7b.` *Two peers independently choose the same `display_name` (e.g., `"Sam"`):* Both distinct `ActorId`s persist cleanly in `actors`; review digests disambiguate them via short `ActorId` suffixes (`UC-028`, `NFR-007`).
-- **8. Postconditions:** Local commits carry a stable `ActorId` mapped in the in-document `actors` directory without centralized credentials (`[[Stakeholders-and-Actors]]` §4).
+- **8. Postconditions:** Local commits carry a stable `ActorId` mapped in the in-document `actors` directory without centralized credentials ([[Stakeholders-and-Actors]] §4).
 - **9. Related FR and NFR:** `FR-015`; `NFR-007`
 - **10. Priority and Release:** `Must` (`MVP`) | Status: `Proposed` (`OQ-07`)
 - **11. Acceptance Criteria:** `AC-015`, `AC-039`
@@ -409,7 +409,7 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
 - **9. Related FR and NFR:** `FR-017`; NFR: None directly bound
 - **10. Priority and Release:** `Could` (`Evaluation / Extended`) | Status: `Proposed` (`FR-017` convenience capability backed by `FR-016`)
 - **11. Acceptance Criteria:** `AC-017`
-- **12. Notes and Assumptions:** Stage 1 verification identified `mdns-sd v0.22.1` as candidate crate (`[[Open-Questions-and-Assumptions]]` `OQ-06`); operates safely without degrading offline availability (`NFR-003`).
+- **12. Notes and Assumptions:** Stage 1 verification identified `mdns-sd v0.22.1` as candidate crate ([[Open-Questions-and-Assumptions]] `OQ-06`); operates safely without degrading offline availability (`NFR-003`).
 
 ### UC-018: Connect directly to a peer via manual IP and port
 
@@ -477,7 +477,7 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
 - **9. Related FR and NFR:** `FR-019`; `NFR-009`, `NFR-010`
 - **10. Priority and Release:** `Must` (`MVP` via `FR-019`); `Should` (`Evaluation / Extended` cross-OS interop and diagnostic redaction via `NFR-009`, `NFR-010`) | Status: `Proposed`
 - **11. Acceptance Criteria:** `AC-019`, `AC-041`, `AC-042`
-- **12. Notes and Assumptions:** On-demand sync cadence is an explicit `[User decision]` (`[[2026-12-09-weft-design]]` §5.7) preventing cursor disruption and keeping study comparisons clean.
+- **12. Notes and Assumptions:** On-demand sync cadence is an explicit `[User decision]` ([[2026-12-09-weft-design]] §5.7) preventing cursor disruption and keeping study comparisons clean.
 
 ### UC-021: Converge concurrent plain-text edits across offline replicas
 
@@ -518,7 +518,7 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
 - **9. Related FR and NFR:** `FR-022`; `NFR-001`, `NFR-002`
 - **10. Priority and Release:** `Must` (`MVP`) | Status: `Proposed` (`OQ-01`)
 - **11. Acceptance Criteria:** `AC-022`, `AC-033`, `AC-034`
-- **12. Notes and Assumptions:** Exact total-order tie-breaking projection rule vs. Kleppmann undo/redo log (`[[Literature-Review]]` §4) is resolved via Stage 3 technical spike and ADR (`OQ-01`).
+- **12. Notes and Assumptions:** Exact total-order tie-breaking projection rule vs. Kleppmann undo/redo log ([[Literature-Review]] §4) is resolved via Stage 3 technical spike and ADR (`OQ-01`).
 
 ### UC-023: Rescue a concurrently added or moved child under a deleted parent
 
@@ -539,7 +539,7 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
 - **9. Related FR and NFR:** `FR-023`; `NFR-001`, `NFR-002`
 - **10. Priority and Release:** `Must` (`MVP`) | Status: `Proposed` (`OQ-01`)
 - **11. Acceptance Criteria:** `AC-023`, `AC-033`, `AC-034`
-- **12. Notes and Assumptions:** Implements the `[User decision]` in `[[2026-12-09-weft-design]]` §5.6 balancing nested-page deletion with anti-silent-loss protection.
+- **12. Notes and Assumptions:** Implements the `[User decision]` in [[2026-12-09-weft-design]] §5.6 balancing nested-page deletion with anti-silent-loss protection.
 
 ---
 
@@ -625,7 +625,7 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
 - **9. Related FR and NFR:** `FR-027`; `NFR-003`, `NFR-006`
 - **10. Priority and Release:** `Must` (`MVP`) | Status: `Proposed` (`OQ-08`)
 - **11. Acceptance Criteria:** `AC-027`, `AC-035`, `AC-038`
-- **12. Notes and Assumptions:** Directly addresses the move-blindness gap identified in `[[Related-Systems-Review]]` §4 (`SRC-10`).
+- **12. Notes and Assumptions:** Directly addresses the move-blindness gap identified in [[Related-Systems-Review]] §4 (`SRC-10`).
 
 ### UC-028: Inspect author attribution and optional rationale note
 
@@ -646,7 +646,7 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
 - **9. Related FR and NFR:** `FR-015`, `FR-026`, `FR-028`; `NFR-003`, `NFR-007`, `NFR-012`
 - **10. Priority and Release:** `Must` (`MVP` via `FR-015`, `FR-028`, `NFR-007`; optional rationale creation `FR-026` and usability study `NFR-012` are `Evaluation / Extended`) | Status: `Proposed` (`OQ-07`, `OQ-02`)
 - **11. Acceptance Criteria:** `AC-015`, `AC-026`, `AC-028`, `AC-035`, `AC-039`, `AC-044`
-- **12. Notes and Assumptions:** Attribution honesty reflects unauthenticated LAN trust boundaries documented in `[[Stakeholders-and-Actors]]` §4 and `ASM-02`.
+- **12. Notes and Assumptions:** Attribution honesty reflects unauthenticated LAN trust boundaries documented in [[Stakeholders-and-Actors]] §4 and `ASM-02`.
 
 ### UC-029: Inspect compound or multi-author conflicting changes on a node
 
@@ -686,7 +686,7 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
 - **9. Related FR and NFR:** `FR-029`; `NFR-003`
 - **10. Priority and Release:** `Must` (`MVP`) | Status: `Proposed` (`FR-029` depends on `FR-027` and `OQ-08`)
 - **11. Acceptance Criteria:** `AC-029`, `AC-035`
-- **12. Notes and Assumptions:** Preserves reviewability of deletions without forcing awkward ghost nodes into the main editing tree (`[[2026-12-09-weft-design]]` §5.6).
+- **12. Notes and Assumptions:** Preserves reviewability of deletions without forcing awkward ghost nodes into the main editing tree ([[2026-12-09-weft-design]] §5.6).
 
 ### UC-031: Mark reviewed changes to advance local `last-seen` to the reviewed snapshot
 
@@ -699,7 +699,7 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
   1. `ACT-1` clicks "Mark reviewed" in the review digest header.
   2. `weft-core` updates local `last_seen_heads` exclusively to the open digest's `target_heads` for `(DocumentId, LocalUserId)`.
   3. `ACT-3` persists the updated `last_seen_heads` locally outside the shared Automerge document without network traffic (`FR-012`).
-  4. Provided `current_heads == target_heads`, the unreviewed digest clears and the document transitions from `Unreviewed` to `Reviewed` state (`[[2026-12-09-weft-design]]` §5.3).
+  4. Provided `current_heads == target_heads`, the unreviewed digest clears and the document transitions from `Unreviewed` to `Reviewed` state ([[2026-12-09-weft-design]] §5.3).
 - **7. Alternate and Exception Flows:**
   - `7a.` *Newer remote commits arrived during review (`current_heads != target_heads`):* Local `last_seen_heads` advances only to `target_heads` and immediately surfaces `[target_heads..current_heads]` as unreviewed (`UC-032`).
   - `7b.` *Storage write error when persisting `last_seen_heads`:* `ACT-3` aborts atomically, leaves prior `last_seen_heads` intact, and surfaces a diagnostic (`UC-015`).
@@ -729,7 +729,7 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
 - **9. Related FR and NFR:** `FR-030`; `NFR-003`
 - **10. Priority and Release:** `Must` (`MVP`) | Status: `Proposed` (`FR-030` depends on `FR-024`, `FR-027`, `FR-028`)
 - **11. Acceptance Criteria:** `AC-030`, `AC-035`
-- **12. Notes and Assumptions:** Protects catch-up integrity against race conditions between review completion and concurrent synchronization (`[[2026-12-09-weft-design]]` §5.3).
+- **12. Notes and Assumptions:** Protects catch-up integrity against race conditions between review completion and concurrent synchronization ([[2026-12-09-weft-design]] §5.3).
 
 ---
 
@@ -754,7 +754,7 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
 - **9. Related FR and NFR:** `FR-031`; NFR: None directly bound
 - **10. Priority and Release:** `Should` (`Evaluation / Extended`) | Status: `Proposed`
 - **11. Acceptance Criteria:** `AC-031`
-- **12. Notes and Assumptions:** Operates locally without network dependency (`FR-012`), serving both local-first user data portability (`[SRC-01]`) and offline document handoff when LAN pairing is impractical (`[[2026-12-09-weft-design]]` §5.2).
+- **12. Notes and Assumptions:** Operates locally without network dependency (`FR-012`), serving both local-first user data portability (`[SRC-01]`) and offline document handoff when LAN pairing is impractical ([[2026-12-09-weft-design]] §5.2).
 
 ### UC-034: Import or restore a document from a local `.weft` backup file
 
@@ -791,7 +791,7 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
   4. For Condition A (treatment), toggling Silent-Merge Study Mode `Off` restores the review digest panel (`UC-025`..`UC-032`).
 - **7. Alternate and Exception Flows:**
   - `7a.` *Ethics approval (`OQ-05`) not yet obtained:* The UI toggle remains testable as a software/demo feature in `FR-031`, while human-subject data collection under `NFR-012` stays strictly gated until `OQ-05` clearance is obtained.
-- **8. Postconditions:** Desktop UI cleanly switches between Review Mode and Silent-Merge Mode without visual or editor confounding (`[[2026-12-09-weft-design]]` §5.9).
+- **8. Postconditions:** Desktop UI cleanly switches between Review Mode and Silent-Merge Mode without visual or editor confounding ([[2026-12-09-weft-design]] §5.9).
 - **9. Related FR and NFR:** `FR-031`; `NFR-012`
 - **10. Priority and Release:** `Should` (`Evaluation / Extended` UI toggle via `FR-031`) and `Must` (`Evaluation / Extended` study support via `NFR-012`, ethics-gated on `OQ-05`) | Status: `Proposed` (`OQ-05`)
 - **11. Acceptance Criteria:** `AC-031`, `AC-044`
@@ -817,4 +817,4 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
 - **9. Related FR and NFR:** `FR-032`; `NFR-001`, `NFR-002`, `NFR-005`, `NFR-006`, `NFR-008`, `NFR-011`
 - **10. Priority and Release:** `Must` (`Evaluation / Extended` for full `weft-eval` suite execution `FR-032`/`NFR-005`; continuously verifies `MVP` core invariants `NFR-001`, `NFR-002`, `NFR-006`, `NFR-008`, `NFR-011`) | Status: `Proposed` (`FR-032`, `NFR-005`, `NFR-006`, `NFR-011` depend on `OQ-06`, `OQ-08`)
 - **11. Acceptance Criteria:** `AC-032`, `AC-033`, `AC-034`, `AC-037`, `AC-038`, `AC-040`, `AC-043`
-- **12. Notes and Assumptions:** Directly enforces `OBJ-2` core/UI separation and `OBJ-5` empirical evaluation rigor without fabricating baseline targets (`[[2026-12-09-weft-design]]` §6).
+- **12. Notes and Assumptions:** Directly enforces `OBJ-2` core/UI separation and `OBJ-5` empirical evaluation rigor without fabricating baseline targets ([[2026-12-09-weft-design]] §6).

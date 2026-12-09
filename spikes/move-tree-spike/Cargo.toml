@@ -1,0 +1,15 @@
+[package]
+name = "move-tree-spike"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Throwaway Stage 3c technical spike validating ADR-0003 move-tree projection, ADR-0004 checkpoints, and automerge 0.12.0 APIs."
+
+[workspace]
+
+[dependencies]
+automerge = "0.12.0"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+proptest = "1.12.0"

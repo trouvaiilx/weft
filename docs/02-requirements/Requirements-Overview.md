@@ -109,12 +109,12 @@ Consistent with [[Scope-and-Boundaries]], [[Stakeholders-and-Actors]], and [[202
 
 | Excluded Capability | Epistemic Status | Rationale & Canonical Reference |
 |---|---|---|
-| **Cloud backends & hosted sync relays** | `Out of scope` | Violates local-first ownership and no-paid-cloud constraint (`[[Project-Charter]]`, `[[2026-12-09-weft-design]]` §2.2). |
-| **User accounts, authentication, roles, or RBAC** | `Out of scope` | Trusted-LAN symmetric collaboration keeps focus on semantic change awareness (`[[Stakeholders-and-Actors]]` §3, `ASM-02`). |
-| **Real-time cursors, comments, notifications, rich text, binary attachments** | `Out of scope` | Asynchronous titled plain-text tree sufficiently tests all five structural operations (`ASM-03`, `[[2026-12-09-weft-design]]` §5.1). |
-| **Pre-merge gated review (staging branches / per-op accept-reject)** | `Out of scope` | Approved `[User decision]` favors immediate CRDT convergence paired with post-merge catch-up review (`[[2026-12-09-weft-design]]` §5.3). |
-| **Automated selective per-change revert** | `Out of scope` | Excluded (`[User decision]`) and deferred to future work due to concurrent structural-op dependency cascades (`[[2026-12-09-weft-design]]` §5.4). |
-| **Automated intention inference (guessing *why* without rationale notes)** | `Out of scope` | Violates epistemic honesty (`[SRC-11]`, `[[2026-12-09-weft-design]]` §2.2); system displays explicit notes when supplied and reports absence honestly. |
+| **Cloud backends & hosted sync relays** | `Out of scope` | Violates local-first ownership and no-paid-cloud constraint ([[Project-Charter]], [[2026-12-09-weft-design]] §2.2). |
+| **User accounts, authentication, roles, or RBAC** | `Out of scope` | Trusted-LAN symmetric collaboration keeps focus on semantic change awareness ([[Stakeholders-and-Actors]] §3, `ASM-02`). |
+| **Real-time cursors, comments, notifications, rich text, binary attachments** | `Out of scope` | Asynchronous titled plain-text tree sufficiently tests all five structural operations (`ASM-03`, [[2026-12-09-weft-design]] §5.1). |
+| **Pre-merge gated review (staging branches / per-op accept-reject)** | `Out of scope` | Approved `[User decision]` favors immediate CRDT convergence paired with post-merge catch-up review ([[2026-12-09-weft-design]] §5.3). |
+| **Automated selective per-change revert** | `Out of scope` | Excluded (`[User decision]`) and deferred to future work due to concurrent structural-op dependency cascades ([[2026-12-09-weft-design]] §5.4). |
+| **Automated intention inference (guessing *why* without rationale notes)** | `Out of scope` | Violates epistemic honesty (`[SRC-11]`, [[2026-12-09-weft-design]] §2.2); system displays explicit notes when supplied and reports absence honestly. |
 
 ---
 

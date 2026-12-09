@@ -36,9 +36,9 @@ Kleppmann et al. (`[SRC-01]`) formalize **local-first software** around seven id
 However, Kleppmann and Howard (`[SRC-05]`) establish fundamental trust limits in decentralized peer-to-peer databases: while hash-chained causal DAGs detect equivocation and preserve eventual consistency in the presence of honest-but-faulty replicas under cryptographic signatures, unauthenticated peers or compromised local clocks cannot establish cryptographic non-repudiation (`[SRC-05]`). In parallel, McKelvey et al. (`[SRC-15]`) note that always-on synchronization exposes work-in-progress immediately ("the fishbowl effect"), showing that local-first editors benefit from separating private authoring cadence from deliberate sharing and review (`[SRC-15]`).
 
 ### Implication for Weft
-- **Confirmed foundation (`OBJ-3`, `OBJ-4`):** Weft places primary Automerge storage on the user's device with zero cloud dependency (`[[Scope-and-Boundaries]]`), supporting full offline authoring (`add`, `delete`, `rename`, `edit`, `move`).
+- **Confirmed foundation (`OBJ-3`, `OBJ-4`):** Weft places primary Automerge storage on the user's device with zero cloud dependency ([[Scope-and-Boundaries]]), supporting full offline authoring (`add`, `delete`, `rename`, `edit`, `move`).
 - **On-demand sync cadence (`Proposed`):** Aligning with `[SRC-01]` and `[SRC-15]`, Weft defaults to user-triggered LAN sync rather than continuous background streaming, avoiding mid-typing disruption and producing discrete catch-up review snapshots.
-- **Explicit trust honesty (`Confirmed` limitation):** Because accounts, PKI, and cryptographic signatures are `Out of scope` (`[[Stakeholders-and-Actors]]`), `[SRC-05]` confirms Weft must frame `display_name` and device-local timestamps strictly as collaborative visibility aids rather than cryptographic proof of authorship.
+- **Explicit trust honesty (`Confirmed` limitation):** Because accounts, PKI, and cryptographic signatures are `Out of scope` ([[Stakeholders-and-Actors]]), `[SRC-05]` confirms Weft must frame `display_name` and device-local timestamps strictly as collaborative visibility aids rather than cryptographic proof of authorship.
 
 ---
 
@@ -56,7 +56,7 @@ For ordered sequences and plain text, sequence CRDT research reveals two design 
 2. **Dense identifier growth in ordered lists:** Nédelec et al. (`[SRC-07]`) show in LSEQ that fractional or tree-based positional identifiers can grow monotonically across repeated insertions unless an adaptive allocation strategy bounds bit/character length (`[SRC-07]`). Wallace (`[SRC-16]`) documents how **fractional indexing** enables lexicographically sortable sibling keys (`order_key`) in flat tree models and demonstrates that peer-to-peer deployments require random jitter/offsets plus deterministic tie-breakers when peers insert concurrently between identical bounds (`[SRC-16]`).
 
 ### Implication for Weft
-- **Delegated CRDT convergence (`Confirmed`):** Per `[[Scope-and-Boundaries]]`, Weft does not reimplement CRDT state merging (`[SRC-02]`, `[SRC-03]`); Automerge provides the underlying causal DAG, character-level `Text` merging (`edit`), and register convergence.
+- **Delegated CRDT convergence (`Confirmed`):** Per [[Scope-and-Boundaries]], Weft does not reimplement CRDT state merging (`[SRC-02]`, `[SRC-03]`); Automerge provides the underlying causal DAG, character-level `Text` merging (`edit`), and register convergence.
 - **Fractional sibling ordering (`Open question` `OQ-04`):** Because flat node maps do not rely on a single shared list CRDT across parents, sibling ordering requires a bounded fractional `order_key` plus deterministic tie-breaking (`NodeId` / `ActorId`) informed by `[SRC-07]` and `[SRC-16]` in Stage 3 ADR work.
 
 ---
@@ -92,7 +92,7 @@ flowchart LR
 *Figure 1: `weft-core` hybrid diff architecture grounded in `automerge` v0.12.0 snapshot (`get_at`), history (`get_changes`), and external local checkpoint (`last_seen_heads`) isolation.*
 
 ### Implication for Weft
-- **Verified API foundation (`ASM-06` refined):** `automerge` `v0.12.0` confirms all core primitives assumed by `[[2026-12-09-weft-design]]` (`get_heads`, `get_at`, `get_changes`, `sync::State::encode`/`decode`, `ActorId`, `CommitOptions::with_message`).
+- **Verified API foundation (`ASM-06` refined):** `automerge` `v0.12.0` confirms all core primitives assumed by [[2026-12-09-weft-design]] (`get_heads`, `get_at`, `get_changes`, `sync::State::encode`/`decode`, `ActorId`, `CommitOptions::with_message`).
 - **Critical discovery on rationale notes (`OQ-02`):** Because Automerge `Change` records are content-hashed (`ChangeHash`), `CommitOptions::with_message` attaches a message *only at commit creation time* (`[SRC-17]`). Continuous debounced auto-commits therefore finalize immutable `Change` hashes *before* a collaborator clicks "Checkpoint / Add rationale note." Stage 3 must resolve `OQ-02` by either storing a checkpoint-rationale record in the CRDT referencing `[start_heads..end_heads]` or batching uncommitted changes until explicit checkpoint/debounce boundaries.
 - **Actor vs. Author choice (`OQ-07`):** With `automerge` `0.12.0` introducing `Author` alongside `ActorId`, Stage 3 must decide whether Weft binds `display_name` to an in-document `actors` map keyed by `ActorId`, populates `Author`, or uses both.
 - **Direct `sync::State` over `automerge_repo` (`Proposed`):** Weft drives `sync::State` directly in `weft-core`/`weft-sync` over a reliable byte stream (e.g., WebSockets via `tokio-tungstenite` `[SRC-22]`, supplemented by optional local discovery via `mdns-sd` `[SRC-23]`) rather than delegating to `automerge_repo` (`[SRC-18]`), preserving explicit on-demand catch-up sessions, `sync::State::encode()` crash-recovery persistence, and strict `last_seen_heads` decoupling.
@@ -107,8 +107,8 @@ Kleppmann, Mulligan, Gomes, and Beresford (`[SRC-04]`) demonstrate why replicate
 Meanwhile, official documentation for both Yjs (`[SRC-24]`) and Automerge (`[SRC-17]`) confirms that nested maps and arrays lack a native cross-parent `move` primitive: in Yjs, an integrated shared type cannot be re-integrated elsewhere without copying/recreating (`[SRC-24]`), and Automerge's nested map model treats cross-container moves as delete + re-insert, which fragments identity and loses concurrent edits (`[SRC-03]`, `[SRC-17]`). Similarly, Wallace (`[SRC-16]`) documents how Figma models scene trees via a flat object map keyed by stable object IDs with `parent_id` and fractional `order_key` properties (`[SRC-16]`).
 
 ### Implication for Weft
-- **Validation of Approach 1 (`Proposed`, `OBJ-3`):** Primary literature (`[SRC-04]`, `[SRC-16]`, `[SRC-17]`, `[SRC-24]`) directly justifies Weft's flat `nodes: Map<NodeId, NodeRecord>` representation over nested Automerge maps: keeping each node at a stable UUID preserves character-level `Text` identity across `move` and `rename` operations (`[[2026-12-09-weft-design]]` §4).
-- **Cycle-resolution & delete-rescue design (`OQ-01`):** Unlike `[SRC-04]`'s full undo/redo operation log inside the CRDT, Weft stores `parent_id` and `deleted` fields in the Automerge map and resolves cycles and orphaned children inside `weft-core`'s deterministic tree projection (`[[2026-12-09-weft-design]]` §5.6). Stage 3 must run a technical spike and `proptest` verification (`OQ-01`) to ensure the deterministic projection rule satisfies commutativity, acyclicity, and delete-vs-child rescue without silent data loss.
+- **Validation of Approach 1 (`Proposed`, `OBJ-3`):** Primary literature (`[SRC-04]`, `[SRC-16]`, `[SRC-17]`, `[SRC-24]`) directly justifies Weft's flat `nodes: Map<NodeId, NodeRecord>` representation over nested Automerge maps: keeping each node at a stable UUID preserves character-level `Text` identity across `move` and `rename` operations ([[2026-12-09-weft-design]] §4).
+- **Cycle-resolution & delete-rescue design (`OQ-01`):** Unlike `[SRC-04]`'s full undo/redo operation log inside the CRDT, Weft stores `parent_id` and `deleted` fields in the Automerge map and resolves cycles and orphaned children inside `weft-core`'s deterministic tree projection ([[2026-12-09-weft-design]] §5.6). Stage 3 must run a technical spike and `proptest` verification (`OQ-01`) to ensure the deterministic projection rule satisfies commutativity, acyclicity, and delete-vs-child rescue without silent data loss.
 
 ---
 
@@ -134,7 +134,7 @@ In Ink & Switch's *Upwelling* (`[SRC-15]`), McKelvey et al. combine Automerge-ba
 For desktop delivery, Tauri v2 (`[SRC-19]`, `v2.13.0`, `Apache-2.0 OR MIT`) enforces a split-process architecture isolating the Rust backend process from a native OS webview via typed asynchronous IPC (`#[tauri::command]`), managed backend state (`tauri::State<T>`), and capability-scoped permissions across Windows, macOS, and Linux (`[SRC-19]`).
 
 ### Implication for Weft
-- **Post-merge catch-up vs. Upwelling pre-merge layers (`Proposed`):** While *Upwelling* (`[SRC-15]`) demonstrates the value of Automerge attribution for writers, Weft deliberately avoids long-lived pre-merge draft branches (`[[Scope-and-Boundaries]]` Non-Goal), favoring immediate CRDT convergence paired with local per-user `last_seen_heads` catch-up review (`target_heads` snapshot locking).
+- **Post-merge catch-up vs. Upwelling pre-merge layers (`Proposed`):** While *Upwelling* (`[SRC-15]`) demonstrates the value of Automerge attribution for writers, Weft deliberately avoids long-lived pre-merge draft branches ([[Scope-and-Boundaries]] Non-Goal), favoring immediate CRDT convergence paired with local per-user `last_seen_heads` catch-up review (`target_heads` snapshot locking).
 - **UI-independent core (`Confirmed`, `OBJ-2`):** Tauri v2's `#[tauri::command]` + `tauri::State` bridge (`[SRC-19]`) maps cleanly to keeping `weft-core` and `weft-sync` free of Tauri dependencies, allowing `apps/desktop/src-tauri` to remain a thin adapter and `weft-eval` to run headlessly.
 
 ---
