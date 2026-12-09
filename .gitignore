@@ -1,0 +1,29 @@
+# Rust / Cargo
+target/
+**/*.rs.bk
+
+# Node / pnpm / Frontend
+node_modules/
+dist/
+.pnpm-store/
+*.tsbuildinfo
+
+# Tauri / Desktop local state
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
+
+# Obsidian ephemeral UI state
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.obsidian/cache
+
+# Subagent-driven development scratch artifacts
+.superpowers/
+
+# OS / Editor noise
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
