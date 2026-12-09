@@ -12,6 +12,11 @@ related:
   - "[[00-Home]]"
   - "[[Repository-Baseline]]"
   - "[[2026-12-09-weft-design]]"
+  - "[[Architecture-Overview]]"
+  - "[[Work-Breakdown-Structure]]"
+  - "[[Milestones-and-Roadmap]]"
+  - "[[Risk-Register]]"
+  - "[[Test-Strategy]]"
 ---
 
 # Documentation Conventions
@@ -25,7 +30,7 @@ This note defines the formatting, linking, identifier, and epistemic labeling st
 ## 1. Vault Root & Link Policy
 
 - **Vault Root:** `.obsidian/` resides at the repository root (`c:\Users\Yuuji\weft`), so Obsidian resolves wikilinks relative to the entire repository while project documentation lives under `docs/`.
-- **Internal Vault Links:** Use Obsidian wikilinks (for example, `[[Project-Charter]]` or `[[Project-Charter#4. Project Objectives]]`) when linking between notes inside `docs/`.
+- **Internal Vault Links:** Use bare Obsidian wikilinks (for example, [[Project-Charter]] or [[Project-Charter#4. Project Objectives]]—never wrapped inside inline code backticks) when linking between notes inside `docs/`.
 - **Existence Rule:** Only create wikilinks to notes that already exist inside `docs/`. Do not leave dangling links to planned future-stage notes; add links when those notes are created.
 - **File & Repo Path Links:** When referencing source files, directories, or repository-root artifacts outside `docs/` (such as `README.md`, `.gitignore`, or future crate paths), use standard relative Markdown links or inline code paths rather than Obsidian wikilinks.
 - **No Placeholders:** Do not leave placeholder markers (such as unfinished-marker abbreviations) in committed notes. Unknowns must be recorded explicitly as `Open question` or `Assumption` entries in [[Open-Questions-and-Assumptions]].
@@ -62,8 +67,11 @@ Traceability across research, requirements, architecture, evaluation, and implem
 | `NFR-001`.. | Measurable non-functional requirements (Stage 2) | [[Non-Functional-Requirements]] |
 | `UC-001`.. | Actor-goal use cases (Stage 2) | [[Use-Case-Catalogue]] |
 | `AC-001`.. | Testable acceptance criteria (Stage 2) | [[Acceptance-Criteria]] |
-| `ADR-001`.. | Architecture Decision Records (Stage 3) | Stage 3 Architecture Decisions |
-| `RISK-01`.. | Technical, schedule, and study risks (Stage 4) | Stage 4 Risk Register |
+| `ADR-0001`..`ADR-0008` | Architecture Decision Records (Stage 3) | [[Architecture-Overview]] ([[ADR-0001-Template]]–[[ADR-0008-LAN-Transport-and-Frontend-Stack]]) |
+| `WBS-0`..`WBS-7` | Work Breakdown Structure packages (Stage 4) | [[Work-Breakdown-Structure]] |
+| `M0`..`M7` | Provisional delivery milestones (`M0`..`M7c`, Stage 4) | [[Milestones-and-Roadmap]] |
+| `RISK-01`..`RISK-12` | Technical, schedule, and study risks (Stage 4) | [[Risk-Register]] |
+| `TEST-001`.. | Verification test cases and evaluation suites (Stage 5) | [[Test-Strategy]] |
 
 **Rule:** Never silently renumber or recycle retired IDs. If an item is superseded or removed, mark its status explicitly and record the change in [[Change-Log]].
 
