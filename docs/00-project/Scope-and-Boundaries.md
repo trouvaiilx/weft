@@ -1,0 +1,59 @@
+---
+title: Scope and Boundaries
+status: Confirmed
+created: 2026-12-09
+updated: 2026-12-09
+tags:
+  - weft
+  - stage-0
+  - scope
+  - boundaries
+related:
+  - "[[00-Home]]"
+  - "[[Project-Charter]]"
+  - "[[Stakeholders-and-Actors]]"
+  - "[[2026-12-09-weft-design]]"
+---
+
+# Scope and Boundaries
+
+> **Status:** `Confirmed` for baseline scope and exclusions; approved design choices carry `Proposed` status until validated in Stages 1–6.
+
+This note defines what Weft delivers, which user-approved design decisions shape the system boundary, and what is explicitly excluded.
+
+---
+
+## 1. Scope Matrix
+
+| Category | Capability / Boundary | Epistemic Status | Source / Rationale |
+|---|---|---|---|
+| **Confirmed In-Scope** | Offline-first local creation, editing, and persistence of hierarchical documents in Rust on top of Automerge | `Confirmed` | [[Project-Outline-Reference]] (`OBJ-3`, `OBJ-4`) |
+| **Confirmed In-Scope** | Five structural and content operations on tree nodes: `add`/`create`, `delete`, `rename`, `edit`, and `move` | `Confirmed` | [[Project-Outline-Reference]] (`OBJ-3`) |
+| **Confirmed In-Scope** | Per-user tracking of `last-seen` checkpoint state, attributed change digests, and semantic tree diff | `Confirmed` | [[Project-Outline-Reference]] (`OBJ-4`) |
+| **Confirmed In-Scope** | Layered architecture separating a UI-independent Rust core (`weft-core`) from a cross-platform Tauri desktop client | `Confirmed` | [[Project-Outline-Reference]] (`OBJ-2`) |
+| **Confirmed In-Scope** | Formal requirements specification (30+ distinct actor-goal use cases) and full traceability | `Confirmed` | [[Project-Outline-Reference]] (`OBJ-2`) |
+| **Confirmed In-Scope** | Correctness (`proptest` convergence), performance (`criterion` sync time/memory/storage), diff accuracy, and usability evaluations | `Confirmed` | [[Project-Outline-Reference]] (`OBJ-5`, `OBJ-6`) |
+| **Approved User Decision** | **Post-merge catch-up review:** Incoming CRDT changes merge immediately upon sync; users review an attributed semantic diff from local `last_seen_heads` to a specific `target_heads` snapshot and explicitly invoke "Mark reviewed" | `Proposed` | Approved user decision in [[2026-12-09-weft-design]] §5.3 |
+| **Approved User Decision** | **Titled plain-text tree model:** Single-type nodes (`id`, `parent_id`, `order_key`, `title`, Automerge `Text` `body`, `deleted` tombstone) rather than folder/leaf splits or rich-text blocks | `Proposed` | Approved user decision in [[2026-12-09-weft-design]] §5.1 |
+| **Approved User Decision** | **Direct LAN P2P + optional mDNS:** WebSocket/TCP direct peer sync with always-available manual `IP:port` entry and optional mDNS local discovery | `Proposed` | Approved user decision in [[2026-12-09-weft-design]] §5.7 |
+| **Approved User Decision** | **On-demand sync cadence:** Explicit user-triggered connect-and-sync sessions producing discrete catch-up digests (and cleanly isolating Review vs. Silent-Merge study modes) | `Proposed` | Approved user decision in [[2026-12-09-weft-design]] §5.7 |
+| **Approved User Decision** | **Optional author rationale notes:** Continuous debounced auto-commit plus optional "Checkpoint / Add rationale note" action; review UI shows author notes when provided and states explicitly when absent | `Proposed` | Approved user decision in [[2026-12-09-weft-design]] §5.4 |
+| **Approved User Decision** | **Subtree delete + concurrent child rescue:** `delete` tombstones a node and hides its subtree while preserving metadata for review; concurrent child adds/moves under a tombstoned parent are rescued to the nearest surviving ancestor or root and surfaced as a conflict | `Proposed` | Approved user decision in [[2026-12-09-weft-design]] §5.6 |
+| **Out of Scope / Non-Goal** | Cloud backends, hosted sync relays, central servers, or paid SaaS infrastructure | `Out of scope` | [[Project-Outline-Reference]]; [[2026-12-09-weft-design]] §2.2 |
+| **Out of Scope / Non-Goal** | User accounts, authentication, passwords, role-based access control, or admin hierarchies | `Out of scope` | [[2026-12-09-weft-design]] §2.2, §5.5 |
+| **Out of Scope / Non-Goal** | Real-time presence/cursors, threaded comments, push notifications, rich-text/WYSIWYG formatting, and binary/media attachments | `Out of scope` | [[2026-12-09-weft-design]] §2.2 |
+| **Out of Scope / Non-Goal** | Pre-merge gated review (blocking CRDT convergence behind per-operation accept/reject staging branches) | `Out of scope` | Approved user decision in [[2026-12-09-weft-design]] §2.2 |
+| **Out of Scope / Non-Goal** | Automated selective per-change revert via compensating CRDT operations (deferred as future work due to structural dependency cascades) | `Out of scope` | Approved user decision in [[2026-12-09-weft-design]] §2.2, §5.4 |
+| **Out of Scope / Non-Goal** | Automated intention inference (guessing *why* an author edited without an explicit author rationale note) | `Out of scope` | [[2026-12-09-weft-design]] §2.2, §5.4 |
+
+---
+
+## 2. Anti-Goals (Project Failure Conditions)
+
+The following outcomes violate [[Project-Charter]] and must be prevented throughout design and implementation (`Confirmed` / `Out of scope` per [[2026-12-09-weft-design]] §2.3):
+
+1. **Silent merges without review:** Converging peer edits without presenting an attributed semantic change digest defeats the project aim.
+2. **Reinventing a CRDT engine:** Implementing custom CRDT state merging instead of building on Automerge violates the architectural premise.
+3. **Tauri leakage into domain logic:** Coupling `weft-core` to Tauri runtime state, IPC commands, or webview APIs breaks `OBJ-2`.
+4. **Fabricated or overclaimed evidence:** Inventing citations, benchmark metrics, diff-accuracy scores, cryptographic authorship guarantees, or participant results invalidates academic integrity.
+5. **Artificial use-case padding:** Splitting trivial UI interactions into duplicate entries to inflate the 30+ use-case count violates `OBJ-2` quality standards.
