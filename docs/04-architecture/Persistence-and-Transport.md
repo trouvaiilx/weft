@@ -1,0 +1,170 @@
+---
+title: Persistence and Transport
+status: Proposed
+created: 2026-12-09
+updated: 2026-12-09
+tags:
+  - weft
+  - stage-3
+  - architecture
+  - persistence
+  - transport
+  - crash-recovery
+related:
+  - "[[00-Home]]"
+  - "[[Architecture-Overview]]"
+  - "[[System-Context]]"
+  - "[[Component-Design]]"
+  - "[[ADR-0005-Local-Persistence-and-Crash-Recovery]]"
+  - "[[ADR-0008-LAN-Transport-and-Frontend-Stack]]"
+  - "[[Functional-Requirements]]"
+  - "[[Non-Functional-Requirements]]"
+  - "[[Acceptance-Criteria]]"
+  - "[[Use-Case-Catalogue]]"
+  - "[[Open-Questions-and-Assumptions]]"
+  - "[[Data-Model]]"
+  - "[[Synchronization-Design]]"
+  - "[[Identity-and-Attribution]]"
+---
+
+# Persistence and Transport
+
+> **Status:** `Proposed` (Specifies `FsLocalStore` atomic write safety, Windows NTFS handle discipline, strict multi-file flush ordering, `.weft` v1 archive export/import, `tokio-tungstenite 0.30.0` WebSocket framing, and optional `mdns-sd 0.22.1` peer discovery per [[ADR-0005-Local-Persistence-and-Crash-Recovery]], [[ADR-0008-LAN-Transport-and-Frontend-Stack]], and [[Component-Design]].)
+
+This specification governs the two external I/O adapters implementing `weft-core`'s `LocalStore` and `SyncTransport` ports (`ACT-3` and `ACT-4`): filesystem persistence (`FsLocalStore` in `apps/desktop/src-tauri` or test stores) and direct LAN transport (`crates/weft-sync`). `crates/weft-core` itself remains completely free of OS path, Tokio, WebSocket, and mDNS crate dependencies (`NFR-008`, `AC-040`).
+
+---
+
+## 1. Local Filesystem Store Layout (`FsLocalStore`, `ADR-0005`)
+
+Platform user-data directory discovery (e.g., via Tauri path resolution) occurs strictly inside `apps/desktop/src-tauri`, which injects the resolved `root_dir: PathBuf` into `FsLocalStore::new(root_dir)`:
+
+```text
+<workspace_root>/
+├── local_profile.json                        # LocalProfile JSON (local_user_id, actor_id_hex, display_name, updated_at_ms)
+└── docs/
+    └── <doc_id_uuid>/                        # Isolated per DocumentId (`FR-004`, `AC-004`)
+        ├── doc.automerge                     # Raw automerge::AutoCommit::save() columnar binary bytes
+        ├── last_seen.json                    # JSON map: { "<local_user_id_uuid>": ["<change_hash_hex>", ...] }
+        └── sync_states/
+            └── <peer_key_hex>.bin            # Raw automerge::sync::State::encode() bytes
+```
+
+### 1.1 Isolation & Cross-OS `peer_key` Filename Sanitization
+
+- **Multi-Document Isolation (`FR-004`, `AC-004`):** Reads and writes for `doc_id` touch solely `docs/<doc_id_uuid>/...`. Creating, editing, syncing, or reviewing `DocA` never touches `DocB` files.
+- **Bijective `peer_key` Encoding (`NFR-009`):** Peer keys commonly originate from endpoints like `192.168.1.42:9000` or `[::1]:9000` containing characters forbidden on Windows NTFS (`:`, `/`, `\`, `?`, `*`). `FsLocalStore` encodes every `peer_key` deterministically as lowercase hexadecimal bytes of its UTF-8 representation (`<peer_key_hex>.bin`), guaranteeing collision-free, cross-OS valid filenames across Windows, macOS, and Linux.
+
+---
+
+## 2. Atomic Write Protocol, Windows NTFS Safety & Flush Ordering (`NFR-004`, `NFR-009`)
+
+### 2.1 Atomic Temp-File + `sync_all` + Close-Before-Rename Protocol
+
+Every `LocalStore` write (`save_doc_bytes`, `save_last_seen`, `save_sync_state`, `save_local_profile`) and desktop `.weft` export executes a strict 8-step sequence:
+
+1. **Ensure Directory:** `std::fs::create_dir_all(parent_dir)`.
+2. **Create Same-Directory Temp File:** Open `<target_name>.tmp.<pid>.<atomic_counter>` inside the exact same directory (ensuring rename stays on one filesystem volume) using `OpenOptions::new().write(true).create_new(true)`.
+3. **Write Full Payload:** Call `file.write_all(bytes)`.
+4. **Physical Sync:** Call `file.sync_all()` to flush both data bytes and file length metadata to durable storage. On any error in steps (2)–(4) (such as disk full `ENOSPC` or permission denied `EACCES`), close and best-effort delete the temp file, leave the prior committed target file untouched, and return `Err(WeftError::PersistenceError { operation, detail })` (`UC-015`, `AC-014`).
+5. **Explicit Handle Closure (Mandatory for Windows NTFS):** Drop/close the `std::fs::File` handle **before** calling `rename` (`drop(file)`). Windows NTFS refuses `rename` (`ERROR_SHARING_VIOLATION` / `AccessDenied`) while an open handle exists on either source temp file or target.
+6. **Atomic Replace:** Call `std::fs::rename(&tmp_path, &final_path)`. On Windows, if an antivirus scanner or search indexer briefly holds a transient handle (`PermissionDenied`), perform a short bounded retry loop (e.g., up to 5 attempts with 5–20 ms backoff); if replacement still fails, delete `&tmp_path` best-effort and return `PersistenceError`, leaving `<final_path>` intact.
+7. **Unix Directory Sync:** Under `#[cfg(unix)]`, open `parent_dir` and invoke `dir.sync_all()` to make the directory entry update durable across sudden power loss.
+8. **Startup Temp Sweep (`UC-011` `7a`):** On `FsLocalStore::new` and `list_document_ids`, ignore and best-effort remove stale `*.tmp.*` files left behind by crashed prior processes.
+
+### 2.2 Strict Multi-Artifact Flush Ordering (`doc.automerge` -> `sync_state` -> `last_seen.json`)
+
+Whenever a workflow persists multiple artifacts (`step_sync_receive`, `finish_sync_session`, `import_weft`, or `add_rationale_checkpoint`), `WeftService` enforces strict dependency ordering (`[[ADR-0005-Local-Persistence-and-Crash-Recovery]]` §3):
+
+```mermaid
+flowchart TD
+  START["Trigger: Sync Round / Session Finish / Import / Mark Reviewed"] --> S1
+  S1["Stage 1: atomic_write doc.automerge (AutoCommit::save)"] -->|"Success"| S2
+  S1 -->|"I/O Error"| F1["Abort before Stage 2: Prior doc, sync_state, last_seen intact -> PersistenceError"]
+  S2["Stage 2: atomic_write sync_states/peer_key_hex.bin (sync::State::encode)"] -->|"Success"| S3
+  S2 -->|"Crash or I/O Error"| F2["Safe Recovery: doc.automerge persisted; older sync_state resyncs idempotently"]
+  S3["Stage 3: atomic_write last_seen.json (Only on first-join converge, import, or mark_reviewed)"] -->|"Success"| DONE["All artifacts durable and consistent"]
+  S3 -->|"Crash or I/O Error"| F3["Conservative Safe State: doc + sync_state intact; unreviewed changes stay visible"]
+```
+
+*Figure 1: Strict three-stage persistence flush pipeline (`doc.automerge` -> `sync_state` -> `last_seen.json`) ensuring crashes between stages never produce `InvalidHeads` pointers or silently skipped unreviewed changes (`FR-014`, `FR-020`, `NFR-004`).*
+
+- **Debounced Auto-Commit Flush (`FR-011`, `UC-010`):** Local mutations update `WeftDocument` in memory immediately; the outer desktop scheduler triggers `WeftDocument::flush_commit()` + Stage 1 (`save_doc_bytes`) after an idle debounce window, and **immediately** before `add_rationale_checkpoint`, `open_outbound_sync_session`, `open_inbound_sync_session`, `export_weft`, or clean shutdown (`ADR-0004` §1).
+- **Corrupted `sync_states/<peer_key_hex>.bin` Recovery (`UC-014` `7b`):** If `sync::State::decode` returns an error on load, `WeftService` emits a redacted warning (`doc_id`, sanitized `peer_key`), discards the corrupt cache, and initializes `sync::State::new()` without touching `doc.automerge` or `last_seen.json`.
+
+---
+
+## 3. Portable `.weft` Archive Schema v1 & `last_seen` Stripping Policy (`FR-031`)
+
+`WeftService::export_weft(doc_id, include_local_last_seen)` produces a UTF-8 JSON envelope (`.weft`):
+
+```json
+{
+  "format": "weft-archive",
+  "schema_version": 1,
+  "doc_id": "550e8400-e29b-41d4-a716-446655440000",
+  "title": "Architecture Notes",
+  "exported_at_ms": 1796817334000,
+  "automerge_bytes_b64": "<base64-encoded AutoCommit::save() bytes>",
+  "optional_local_last_seen_heads": null
+}
+```
+
+| Field / Mode | Behavior & Validation | Rationale & Traceability |
+|---|---|---|
+| **Peer Export (`include_local_last_seen = false`, Default)** | Sets `optional_local_last_seen_heads: null`, stripping the exporter's personal review frontier completely. | Prevents private review state from leaking to peers (`FR-012`, `UC-033`). |
+| **Personal Backup (`include_local_last_seen = true`)** | Populates `optional_local_last_seen_heads: Some(["<hex>", ...])` from local `last_seen.json`. | Restores exact unreviewed frontier on personal backup recovery (`UC-034`). |
+| **Format & Version Validation (`import_weft`)** | Requires `"format" == "weft-archive"` (else `ArchiveDecodeError`) and `"schema_version" == 1` (else `UnsupportedArchiveVersion { found, supported: 1 }`). | Rejects malformed or future-version archives cleanly before touching disk (`AC-031`). |
+| **In-Memory Decode & Duplicate Guard** | Decodes `doc_id`, base64 bytes, `AutoCommit::load(&bytes)`, and validates any embedded `optional_local_last_seen_heads` hashes via `validate_heads` **before** calling `LocalStore`. If `load_doc_bytes(&doc_id)` returns `Some(_)`, aborts with `Err(WeftError::DocumentAlreadyExists(doc_id))`. | Prevents silent overwrite of existing workspace edits (`UC-034` `7b`). |
+| **Import Flush & Initial Frontier** | Flushes `doc.automerge` first, then writes `last_seen.json`: restores embedded `optional_local_last_seen_heads` if `Some`, or initializes `last_seen_heads = loaded_doc.heads()` if `None` (`FR-024` first-join policy). | Ensures clean peer onboarding without 100s of false unread adds (`AC-024`, `AC-031`). |
+
+---
+
+## 4. Direct LAN WebSocket Protocol Framing (`crates/weft-sync`, `ADR-0008`)
+
+`LanSyncClient` and `LanSyncServer<S>` communicate over TCP/WebSocket at `ws://<host>:<port>/weft/v1` using `tokio-tungstenite 0.30.0` (`[SRC-22]`):
+
+### 4.1 Message Envelope (`Message::Text` Control JSON + `Message::Binary` Sync Payloads)
+
+Control messages serialize as UTF-8 `Message::Text` frames tagged by `"type"`; Automerge sync rounds travel as raw `Message::Binary` frames (`automerge::sync::Message::encode()`):
+
+| Frame Type | WebSocket Kind | JSON / Binary Payload | Direction & Semantics |
+|---|---|---|---|
+| `CatalogRequest` | `Text` (JSON) | `{ "type": "CatalogRequest" }` | Client -> Server: requests list of documents shared in this LAN session (`FR-018`). |
+| `CatalogResponse` | `Text` (JSON) | `{ "type": "CatalogResponse", "shared_docs": [SharedDocSummary...] }` | Server -> Client: returns strictly `WeftService::shared_doc_summaries()` (`FR-018`, `AC-018`). |
+| `SyncStart` | `Text` (JSON) | `{ "type": "SyncStart", "doc_id": "<uuid>" }` | Client -> Server: initiates `sync::State` session for `doc_id`. |
+| `SyncAck` | `Text` (JSON) | `{ "type": "SyncAck", "accepted": bool, "reason": string\|null }` | Server -> Client: `accepted: true` if `is_doc_shared(doc_id)` passes `open_inbound_sync_session`; else `false` (`"document not shared"`). |
+| Automerge Sync Frame | `Binary` | Raw `automerge::sync::Message::encode()` bytes | Bidirectional iterative exchange via `SyncRoundHandler` (`FR-019`). |
+| `SyncEnd` | `Text` (JSON) | `{ "type": "SyncEnd", "converged": bool }` | Signals session quiescence/completion (`converged = true`) or graceful abort. |
+| `SyncError` | `Text` (JSON) | `{ "type": "SyncError", "code": string, "message": string }` | Reports protocol/storage fault cleanly before closing stream (`WeftError::ProtocolError`). |
+
+### 4.2 Timeouts, Frame Bounds & Error Mapping
+
+- **Connection Timeout (`LanSyncClient::new(connect_timeout_ms)`):** Wraps TCP connect + WebSocket handshake in `tokio::time::timeout`. Refused or timed-out hosts map to `Err(WeftError::PeerUnreachable { endpoint, detail })` (`FR-013`, `AC-013`).
+- **Mid-Stream Disconnect & Frame Limits:** Unexpected stream closure, read timeout, or `SyncError` mid-exchange triggers `handler.finalize(false)` (retaining persisted partial `doc.automerge` and `sync::State`) and returns `Err(WeftError::TransportInterrupted { endpoint, partial_state_saved, detail })` (`FR-020`). Defensive maximum WebSocket frame/message sizing prevents malformed peers from exhausting RAM (`ProtocolError`).
+- **Zero Lock Across `.await`:** Both `LanSyncClient` (`exchange_sync_messages`) and `LanSyncServer` (`run_accept_loop`) interact with `WeftService` exclusively through synchronous `SyncRoundHandler` / `shared_doc_summaries` / `open_inbound_sync_session` methods (`[[Synchronization-Design]]` §1).
+
+---
+
+## 5. Optional `mdns-sd 0.22.1` Service Advertisement (`FR-017`, `ASM-05`)
+
+`MdnsDiscovery` (`crates/weft-sync`, `[SRC-23]`) provides zero-configuration subnet peer listing as an **optional convenience layer** on top of mandatory manual `IP:port` connectivity (`FR-016`):
+
+- **Service Type & TXT Metadata:** Advertises `_weft._tcp.local.` with instance name derived from sanitized `display_name` (or fallback host label), bound port (`listen_port`), and lightweight TXT record (`version=1`). Never advertises unshared document lists or private content over UDP multicast (`FR-018`, `NFR-010`).
+- **Lifecycle (`new_enabled` / `new_disabled` / `snapshot_peers` / `shutdown`):**
+  - `MdnsDiscovery::new_enabled(instance_name, listen_port)`: starts `mdns_sd::ServiceDaemon`, registers `_weft._tcp.local.`, and spawns a browse listener maintaining an in-memory map of `DiscoveredPeer { instance_name, address: PeerAddress }` (ignoring self-advertisements and pruned/expired entries).
+  - `MdnsDiscovery::new_disabled()` (or fallback when multicast socket creation fails on restricted VMs/OSes per `ASM-05`): stores `daemon: None`; `snapshot_peers()` returns `vec![]` cleanly without errors or UI lockups.
+  - `MdnsDiscovery::shutdown(self)`: unregisters the local service advertisement cleanly and invokes `ServiceDaemon::shutdown()` when `daemon` is `Some` (no-op when `None`), invoked on user toggle-off (`toggle_mdns(false)`) or Tauri app exit (`ADR-0008` §2).
+
+---
+
+## 6. Privacy-Safe Diagnostics & Cross-Platform Verification Matrix (`NFR-009`, `NFR-010`)
+
+To enforce `NFR-010` (`AC-042`) across both adapters:
+
+| Component | Allowed in Default Logs | Prohibited in Default Logs |
+|---|---|---|
+| `FsLocalStore` | Operation name (`save_doc_bytes`, `save_sync_state`, `save_last_seen`), `DocumentId`, byte length, sanitized `peer_key_hex` prefix, `WeftError` variant | Raw Automerge binary dump, node `title`/`body`, rationale `note`, `display_name`, raw `LocalUserId` |
+| `LanSyncClient` / `LanSyncServer` / `MdnsDiscovery` | Target `IP:port`, `DocumentId`, round count, bytes sent/received, `converged` boolean, `WeftError` code | Document `title` strings (`SharedDocSummary.title`), `Message::Binary` payload bytes, actor `display_name` |
+
+Cross-platform verification targets (`Windows`, `macOS`, `Linux` per `NFR-009`, `AC-041`) cover: (a) Windows NTFS open-handle closure and transient lock retries on `atomic_write`, (b) `peer_key_hex` filename validity across all three filesystems, and (c) manual `IP:port` WebSocket sync when host firewalls block UDP port `5353` multicast (`ASM-05`).
