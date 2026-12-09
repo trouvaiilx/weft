@@ -57,11 +57,11 @@ Traceability across research, requirements, architecture, evaluation, and implem
 | `ACT-1`..`ACT-5` | System actors (human, peer, subsystem, evaluator) | [[Stakeholders-and-Actors]] |
 | `ASM-01`.. | Explicit working assumptions | [[Open-Questions-and-Assumptions]] |
 | `OQ-01`.. | Unresolved technical or governance questions | [[Open-Questions-and-Assumptions]] |
-| `SRC-01`.. | Verified literature and system sources (Stage 1) | Stage 1 Source Register |
-| `FR-001`.. | Atomic functional requirements (Stage 2) | Stage 2 Functional Requirements |
-| `NFR-001`.. | Measurable non-functional requirements (Stage 2) | Stage 2 Non-Functional Requirements |
-| `UC-01`.. | Actor-goal use cases (Stage 2) | Stage 2 Use-Case Catalogue |
-| `AC-001`.. | Testable acceptance criteria (Stage 2) | Stage 2 Acceptance Criteria |
+| `SRC-01`.. | Verified literature and system sources (Stage 1) | [[Source-Register]] |
+| `FR-001`.. | Atomic functional requirements (Stage 2) | [[Functional-Requirements]] |
+| `NFR-001`.. | Measurable non-functional requirements (Stage 2) | [[Non-Functional-Requirements]] |
+| `UC-001`.. | Actor-goal use cases (Stage 2) | [[Use-Case-Catalogue]] |
+| `AC-001`.. | Testable acceptance criteria (Stage 2) | [[Acceptance-Criteria]] |
 | `ADR-001`.. | Architecture Decision Records (Stage 3) | Stage 3 Architecture Decisions |
 | `RISK-01`.. | Technical, schedule, and study risks (Stage 4) | Stage 4 Risk Register |
 
