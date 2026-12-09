@@ -96,7 +96,7 @@ flowchart TD
 
 ## 3. Portable `.weft` Archive Schema v1 & `last_seen` Stripping Policy (`FR-031`)
 
-`WeftService::export_weft(doc_id, include_local_last_seen)` produces a UTF-8 JSON envelope (`.weft`):
+`WeftService::export_weft(&mut self, doc_id, include_local_last_seen)` (delegating to `WeftDocument::export_weft(&mut self, ...)`, which takes `&mut self` for `AutoCommit::save(&mut self)` and `heads(&mut self)` per [[Data-Model]] §2) produces a UTF-8 JSON envelope (`.weft`):
 
 ```json
 {
@@ -134,15 +134,17 @@ Control messages serialize as UTF-8 `Message::Text` frames tagged by `"type"`; A
 | `CatalogResponse` | `Text` (JSON) | `{ "type": "CatalogResponse", "shared_docs": [SharedDocSummary...] }` | Server -> Client: returns strictly `WeftService::shared_doc_summaries()` (`FR-018`, `AC-018`). |
 | `SyncStart` | `Text` (JSON) | `{ "type": "SyncStart", "doc_id": "<uuid>" }` | Client -> Server: initiates `sync::State` session for `doc_id`. |
 | `SyncAck` | `Text` (JSON) | `{ "type": "SyncAck", "accepted": bool, "reason": string\|null }` | Server -> Client: `accepted: true` if `is_doc_shared(doc_id)` passes `open_inbound_sync_session`; else `false` (`"document not shared"`). |
-| Automerge Sync Frame | `Binary` | Raw `automerge::sync::Message::encode()` bytes | Bidirectional iterative exchange via `SyncRoundHandler` (`FR-019`). |
-| `SyncEnd` | `Text` (JSON) | `{ "type": "SyncEnd", "converged": bool }` | Signals session quiescence/completion (`converged = true`) or graceful abort. |
+| Automerge Sync Frame | `Binary` | Raw `automerge::sync::Message::encode()` bytes | Sent whenever `generate_next_message()` returns `Some(bytes)` (`is_converged() == false`, `FR-019`). |
+| `SyncTurnIdle` | `Text` (JSON) | `{ "type": "SyncTurnIdle" }` | Explicit turn-end signal emitted when `generate_next_message()` returns `None` (`is_converged() == true`) while `!peer_quiescent`, preventing socket stalls when one side finishes sending before the other. |
+| `SyncEnd` | `Text` (JSON) | `{ "type": "SyncEnd", "converged": bool }` | Emitted with `converged: true` once **mutual quiescence** holds (`peer_quiescent && handler.is_converged()`), or `converged: false` on graceful abort. |
 | `SyncError` | `Text` (JSON) | `{ "type": "SyncError", "code": string, "message": string }` | Reports protocol/storage fault cleanly before closing stream (`WeftError::ProtocolError`). |
 
-### 4.2 Timeouts, Frame Bounds & Error Mapping
+### 4.2 Turn-Taking Quiescence, Timeouts & Error Mapping
 
+- **Deterministic Alternating-Turn Loop (Zero Deadlock):** Both `LanSyncClient` and `LanSyncServer` maintain a transport-level `peer_quiescent: bool` (initialized `false`; reset to `false` on incoming `Message::Binary` or outbound `Message::Binary`, and set to `true` on incoming `SyncTurnIdle`). Every half-turn emits exactly one frame: `Message::Binary` when `generate_next_message()` yields `Some(bytes)`, `SyncTurnIdle` when `None` and `!peer_quiescent`, or `SyncEnd { converged: true }` when `None` and `peer_quiescent && handler.is_converged()`. Thus neither peer ever stalls awaiting a suppressed response (`[[Synchronization-Design]]` §2.2).
 - **Connection Timeout (`LanSyncClient::new(connect_timeout_ms)`):** Wraps TCP connect + WebSocket handshake in `tokio::time::timeout`. Refused or timed-out hosts map to `Err(WeftError::PeerUnreachable { endpoint, detail })` (`FR-013`, `AC-013`).
 - **Mid-Stream Disconnect & Frame Limits:** Unexpected stream closure, read timeout, or `SyncError` mid-exchange triggers `handler.finalize(false)` (retaining persisted partial `doc.automerge` and `sync::State`) and returns `Err(WeftError::TransportInterrupted { endpoint, partial_state_saved, detail })` (`FR-020`). Defensive maximum WebSocket frame/message sizing prevents malformed peers from exhausting RAM (`ProtocolError`).
-- **Zero Lock Across `.await`:** Both `LanSyncClient` (`exchange_sync_messages`) and `LanSyncServer` (`run_accept_loop`) interact with `WeftService` exclusively through synchronous `SyncRoundHandler` / `shared_doc_summaries` / `open_inbound_sync_session` methods (`[[Synchronization-Design]]` §1).
+- **Zero Lock Across `.await`:** Both `LanSyncClient` (`exchange_sync_messages`) and `LanSyncServer` (`run_accept_loop`) interact with `WeftService` exclusively through synchronous `SyncRoundHandler` / `shared_doc_summaries(&mut self)` / `open_inbound_sync_session` methods (`[[Synchronization-Design]]` §1).
 
 ---
 

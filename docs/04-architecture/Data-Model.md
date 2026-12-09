@@ -126,7 +126,7 @@ Stage 3c empirical validation in `spikes/move-tree-spike/src/lib.rs` and `tests/
 4. **Commit Timestamps (`CommitOptions::with_time(created_at_ms / 1000)`):**
    `automerge::transaction::CommitOptions::with_time(i64)` follows a Unix-seconds convention on `Change::timestamp()`. While `spikes/move-tree-spike/` passed `created_at_ms` directly in the throwaway prototype, production `weft-core` passes `created_at_ms / 1000` to `CommitOptions::with_time(...)` so `Change::timestamp()` aligns with Automerge's Unix-seconds header convention, while `CheckpointRecord::created_at_ms` retains full millisecond precision for UI display and sorting. Silent debounced auto-commits omit `CommitOptions::with_message`, leaving `Change::message() == None` (`ADR-0004`).
 5. **`&mut self` vs. `&self` `AutoCommit` Borrowing:**
-   `AutoCommit::get_heads(&mut self)`, `commit(&mut self)`, `fork_at(&mut self)`, `get_changes(&mut self)`, and `sync(&mut self)` require `&mut self` (automatically closing any open transaction via `ensure_transaction_closed`), whereas `ReadDoc` methods (`get`, `get_at`, `keys`, `keys_at`, `text`, `text_at`, `list_range`, `list_range_at`, `get_change_by_hash`) accept `&self`, keeping `WeftDocument::project_tree(&self, at_heads)` strictly read-only.
+   In `automerge 0.12.0`, `AutoCommit::get_heads(&mut self)`, `save(&mut self)`, `commit(&mut self)`, `fork_at(&mut self)`, `get_changes(&mut self)`, `document(&mut self)`, and `sync(&mut self)` all require `&mut self` (automatically closing any open transaction via `ensure_transaction_closed`), whereas `ReadDoc` methods (`get`, `get_at`, `keys`, `keys_at`, `text`, `text_at`, `list_range`, `list_range_at`, `get_change_by_hash`) accept `&self`. Because `WeftDocument` populates `ProjectedTree::heads` via `get_heads(&mut self)`, serializes via `save(&mut self)`, and computes diffs via `get_changes(&mut self)` / `fork_at(&mut self)`, the public `WeftDocument` methods `heads`, `project_tree`, `compute_digest`, `export_weft`, and `changes_between` uniformly take **`&mut self`** (`[[Component-Design]]` §2.5), matching `spikes/move-tree-spike/src/lib.rs` (`heads`, `save`, `changes_between`) and `Arc<Mutex<WeftService<S>>>` locking while internal `ReadDoc` snapshot helpers (`read_raw_node`, `get_field`, `map_keys`, `validate_heads`) still borrow `&AutoCommit` cleanly without mutating CRDT state.
 6. **Non-Deprecated `Value` & `ValueRef` Accessors:**
    Reading `list_range` / `list_range_at` items (`start_heads`, `end_heads`) returns `op_set2::ValueRef<'a>`, which must be converted with `.into_value()` before calling `.as_str()`. Scalar reads use `Value::as_str`, `as_bool`, `as_u64`, and `as_i64` (avoiding deprecated `to_*` methods for warning-free `-D warnings` builds).
 
@@ -205,16 +205,18 @@ Before modifying Automerge state, `WeftDocument` evaluates the current live `Pro
 
 ## 5. Deterministic 3-Phase `project_tree` Specification (`ADR-0003`)
 
-`WeftDocument::project_tree(&self, at_heads: Option<&[ChangeHash]>) -> Result<ProjectedTree, WeftError>` is a pure, deterministic function over Automerge snapshot reads (`&self`). Every replica holding the same Automerge heads materializes an identical `ProjectedTree` regardless of network message arrival order (`NFR-001`, `NFR-002`).
+`WeftDocument::project_tree(&mut self, at_heads: Option<&[ChangeHash]>) -> Result<ProjectedTree, WeftError>` is a deterministic projection over Automerge snapshot state (taking `&mut self` solely so closing any open transaction and resolving `get_heads(&mut self)` when `at_heads == None` compile cleanly against `automerge 0.12.0`, without creating CRDT writes). Every replica holding the same Automerge heads materializes an identical `ProjectedTree` regardless of network message arrival order (`NFR-001`, `NFR-002`).
 
 ### 5.1 Three-Phase Algorithm Pseudocode
 
 ```text
-function project_tree(doc: &AutoCommit, at_heads: Option<&[ChangeHash]>) -> Result<ProjectedTree, WeftError>:
+function project_tree(doc: &mut AutoCommit, at_heads: Option<&[ChangeHash]>) -> Result<ProjectedTree, WeftError>:
   if let Some(heads) = at_heads:
-    validate_heads(doc, heads)?   // Reject unknown ChangeHashes via get_change_by_hash
+    validate_heads(doc, heads)?   // Reject unknown ChangeHashes via ReadDoc::get_change_by_hash(&*doc, ...)
 
-  heads_hex = resolve_heads_hex(doc, at_heads)
+  heads_hex = match at_heads:
+    Some(h) -> hex_of(h)
+    None    -> hex_of(&doc.get_heads())   // Closes open transaction via &mut AutoCommit
   let Some(nodes_obj) = root_map_id(doc, "nodes", at_heads)? else:
     return Ok(ProjectedTree::empty(heads_hex))
 
