@@ -10,6 +10,8 @@ use crate::error::WeftError;
 use crate::types::{NodeId, ProjectedNode, ProjectedTree, ProjectionAnomaly, TombstoneRecord};
 
 pub(crate) const NODES_KEY: &str = "nodes";
+pub(crate) const ACTORS_KEY: &str = "actors";
+pub(crate) const CHECKPOINTS_KEY: &str = "checkpoints";
 
 #[derive(Debug, Clone)]
 struct RawNode {
@@ -25,6 +27,10 @@ struct RawNode {
 
 pub(crate) fn crdt_err(err: impl std::fmt::Display) -> WeftError {
     WeftError::CrdtError(err.to_string())
+}
+
+pub(crate) fn normalize_line_endings(input: &str) -> String {
+    input.replace("\r\n", "\n")
 }
 
 /// Verifies every `ChangeHash` in `heads` exists in `doc` before historical `ReadDoc::*_at` reads.
@@ -70,6 +76,13 @@ pub(crate) fn root_map_id(
         ))),
         None => Ok(None),
     }
+}
+
+pub(crate) fn ensure_root_map(doc: &mut AutoCommit, key: &str) -> Result<ObjId, WeftError> {
+    if let Some((Value::Object(ObjType::Map), id)) = doc.get(ROOT, key).map_err(crdt_err)? {
+        return Ok(id);
+    }
+    doc.put_object(ROOT, key, ObjType::Map).map_err(crdt_err)
 }
 
 /// Materializes a cycle-free, child-rescued `ProjectedTree` purely via `&AutoCommit`.
@@ -272,7 +285,7 @@ fn forms_cycle(
     false
 }
 
-fn read_req_str(
+pub(crate) fn read_req_str(
     doc: &AutoCommit,
     obj: &ObjId,
     key: &str,
@@ -283,6 +296,20 @@ fn read_req_str(
             .as_str()
             .map(ToOwned::to_owned)
             .ok_or_else(|| WeftError::CrdtError(format!("field {key} is not a string"))),
+        None => Err(WeftError::CrdtError(format!("missing field {key}"))),
+    }
+}
+
+pub(crate) fn read_req_i64(
+    doc: &AutoCommit,
+    obj: &ObjId,
+    key: &str,
+    heads: Option<&[ChangeHash]>,
+) -> Result<i64, WeftError> {
+    match get_field(doc, obj, key, heads)? {
+        Some((val, _)) => val
+            .as_i64()
+            .ok_or_else(|| WeftError::CrdtError(format!("field {key} is not an i64"))),
         None => Err(WeftError::CrdtError(format!("missing field {key}"))),
     }
 }
