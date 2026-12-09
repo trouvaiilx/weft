@@ -1,0 +1,798 @@
+---
+title: Component Design
+status: Proposed
+created: 2026-12-09
+updated: 2026-12-09
+tags:
+  - weft
+  - stage-3
+  - architecture
+  - component-design
+  - rust
+related:
+  - "[[00-Home]]"
+  - "[[Scope-and-Boundaries]]"
+  - "[[Open-Questions-and-Assumptions]]"
+  - "[[Source-Register]]"
+  - "[[Literature-Review]]"
+  - "[[Functional-Requirements]]"
+  - "[[Non-Functional-Requirements]]"
+  - "[[Acceptance-Criteria]]"
+  - "[[2026-12-09-weft-design]]"
+  - "[[Architecture-Overview]]"
+  - "[[System-Context]]"
+---
+
+# Component Design
+
+> **Status:** `Proposed` (Defines canonical Cargo workspace crate boundaries, core domain types, traits, typed `WeftError` enum, and Tauri IPC command signatures grounded in verified `automerge 0.12.0`, `tauri 2.13.0`, `tokio-tungstenite 0.30.0`, `mdns-sd 0.22.1`, `proptest 1.12.0`, and `criterion 0.8.2` capabilities in [[Source-Register]] `SRC-17`–`SRC-23`.)
+
+This specification fixes the public Rust interfaces shared across Weft's crates and desktop shell. Exact internal algorithms and storage/protocol formats are resolved in Stage 3b Architecture Decision Records (`ADR-0002`–`ADR-0008`) and detailed in Stage 3d subsystem specifications (`Data-Model.md`, `Synchronization-Design.md`, `Review-and-Semantic-Diff-Design.md`, `Identity-and-Attribution.md`, `Persistence-and-Transport.md`).
+
+---
+
+## 1. Workspace Structure & Crate Dependency Boundaries
+
+Weft organizes its Rust codebase as a Cargo workspace alongside a Vite/TypeScript desktop frontend (`[[2026-12-09-weft-design]]` §5.8):
+
+```text
+weft/
+├── Cargo.toml                     # Workspace root (crates/weft-core, crates/weft-sync, crates/weft-eval, apps/desktop/src-tauri)
+├── crates/
+│   ├── weft-core/                 # UI-independent domain model, Automerge 0.12.0 wrapper, projection, semantic diff, traits
+│   ├── weft-sync/                 # Direct LAN WebSocket/TCP SyncTransport + optional mDNS peer discovery
+│   └── weft-eval/                 # Headless proptest, criterion, and diff-accuracy runners (zero Tauri)
+└── apps/
+    └── desktop/
+        ├── package.json           # React + TypeScript + Vite frontend dependencies
+        ├── src/                   # React UI components, state hooks, StudyMode (Review | SilentMerge) toggle
+        └── src-tauri/             # Thin Tauri v2 backend shell, FsLocalStore adapter, IPC command handlers
+```
+
+```mermaid
+flowchart LR
+  FE["apps/desktop/src (React + TypeScript + Vite)"] -->|"Tauri IPC invoke"| TAURI["apps/desktop/src-tauri (Thin Tauri Shell)"]
+  TAURI --> CORE["crates/weft-core (Domain, CRDT, Projection, Diff, Traits)"]
+  TAURI --> SYNC["crates/weft-sync (LAN SyncTransport + Optional mDNS)"]
+  SYNC -->|"Implements SyncTransport"| CORE
+  EVAL["crates/weft-eval (proptest, criterion, Diff F1)"] -->|"Headless test and bench"| CORE
+  EVAL -.->|"Optional transport fault tests"| SYNC
+  CORE --> AM["automerge 0.12.0"]
+```
+
+*Figure 1: Crate dependency graph enforcing `NFR-008`—arrows point strictly inward toward `weft-core` and `automerge 0.12.0`, with zero desktop, webview, WebSocket, or mDNS crate dependencies permitted inside `crates/weft-core`.*
+
+---
+
+## 2. Crate `weft-core` — UI-Independent Domain & CRDT Core
+
+**Boundary Guarantee (`NFR-008`, `AC-040`):** `crates/weft-core/Cargo.toml` depends exclusively on `automerge` (`0.12.0`), `serde`, `uuid`, `thiserror` (or manual `Display`/`Error`), and `std`. Zero Tauri runtime types, zero webview/DOM types, zero Tokio runtime requirements, and zero WebSocket or mDNS transport crate types appear anywhere in `weft-core` module signatures. Async trait boundaries use standard library `Pin<Box<dyn std::future::Future<...> + Send + 'a>>`.
+
+### 2.1 Core Identifiers, Profile & Review Types
+
+```rust
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::pin::Pin;
+use automerge::{ActorId, ChangeHash};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// Heap-allocated boxed future using only `std` so `SyncTransport` stays
+/// object-safe without pulling Tokio or async runtime crates into `weft-core`.
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Stable unique identifier for a collaborative hierarchical document (`FR-004`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct DocumentId(pub Uuid);
+
+/// Stable immutable identifier for a hierarchical node across renames, edits, moves,
+/// and tombstoning (`FR-005`..`FR-010`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct NodeId(pub Uuid);
+
+/// Persistent installation-scoped local user identifier (`ADR-0006`, `FR-024`),
+/// scoping private `last_seen_heads` checkpoints outside shared CRDT state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct LocalUserId(pub Uuid);
+
+/// Unique identifier for an optional author rationale checkpoint (`FR-026`, `ADR-0004`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct CheckpointId(pub Uuid);
+
+/// Local installation identity pairing `LocalUserId` with a self-asserted `display_name`
+/// and Automerge `ActorId` hex encoding (`FR-015`, `NFR-007`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalProfile {
+    pub local_user_id: LocalUserId,
+    pub actor_id_hex: String,
+    pub display_name: String,
+    pub updated_at_ms: i64,
+}
+
+/// Lifecycle state of a document's personal catch-up review pointer (`FR-024`, `FR-030`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReviewState {
+    /// Local CRDT matches the last reviewed snapshot (`last_seen_heads == current_heads`)
+    /// or all intervening commits are strictly solo local edits (`FR-025`).
+    Reviewed,
+    /// Remote-authored changes or multi-author collisions exist between
+    /// `last_seen_heads` and `current_heads` (`FR-024`, `FR-025`).
+    Unreviewed { unreviewed_change_count: usize },
+    /// Initial document state or newly joined snapshot before edits arrive (`FR-024`).
+    Synced,
+}
+
+/// Summary metadata for workspace document listing (`FR-002`, `FR-004`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentSummary {
+    pub doc_id: DocumentId,
+    pub title: String,
+    pub current_heads: Vec<String>,
+    pub last_seen_heads: Option<Vec<String>>,
+    pub review_state: ReviewState,
+    pub shared_for_session: bool,
+}
+```
+
+### 2.2 Deterministic Tree Projection & Semantic Diff Types
+
+```rust
+/// A single live node inside a deterministic tree projection (`FR-003`, `NFR-002`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectedNode {
+    pub id: NodeId,
+    /// Projected parent in the cycle-free, child-rescued tree (`None` means root).
+    pub parent_id: Option<NodeId>,
+    /// Raw CRDT `parent_id` prior to cycle breaking or deleted-parent rescue.
+    pub raw_parent_id: Option<NodeId>,
+    pub order_key: String,
+    pub title: String,
+    pub body: String,
+    /// Deterministically sorted child `NodeId`s (`(order_key, NodeId)`).
+    pub children: Vec<NodeId>,
+    /// True if projected upward because a CRDT ancestor was tombstoned (`FR-023`).
+    pub rescued: bool,
+    /// True if a concurrent move cycle forced deterministic edge breaking (`FR-022`).
+    pub cycle_broken: bool,
+}
+
+/// Preserved metadata for a tombstoned (`deleted = true`) node (`FR-008`, `FR-029`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TombstoneRecord {
+    pub id: NodeId,
+    pub last_parent_id: Option<NodeId>,
+    pub title: String,
+    pub body: String,
+}
+
+/// Explicit structural anomaly surfaced when concurrent moves or deletes collide (`FR-022`, `FR-023`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProjectionAnomaly {
+    CycleBroken {
+        node_id: NodeId,
+        broken_parent_id: NodeId,
+        reassigned_parent_id: Option<NodeId>,
+    },
+    ChildRescued {
+        child_id: NodeId,
+        deleted_parent_id: NodeId,
+        rescued_parent_id: Option<NodeId>,
+    },
+}
+
+/// Canonical, cycle-free tree materialized from an Automerge snapshot (`FR-003`, `NFR-002`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectedTree {
+    /// Hex-encoded Automerge heads at which this snapshot was projected.
+    pub heads: Vec<String>,
+    pub roots: Vec<NodeId>,
+    pub nodes: BTreeMap<NodeId, ProjectedNode>,
+    pub tombstones: BTreeMap<NodeId, TombstoneRecord>,
+    pub anomalies: Vec<ProjectionAnomaly>,
+}
+
+/// Semantic operation facet detected between `last_seen_heads` and `target_heads` (`FR-027`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SemanticFacet {
+    Add,
+    Delete,
+    Rename { old_title: String, new_title: String },
+    Edit { before_excerpt: String, after_excerpt: String },
+    Move {
+        old_path: Vec<String>,
+        new_path: Vec<String>,
+        old_parent: Option<NodeId>,
+        new_parent: Option<NodeId>,
+    },
+    Rescued {
+        deleted_parent_id: NodeId,
+        rescued_parent_id: Option<NodeId>,
+    },
+    CycleResolved {
+        broken_parent_id: NodeId,
+        reassigned_parent_id: Option<NodeId>,
+    },
+}
+
+/// Honest contributor attribution derived from Automerge history and `actors` (`FR-028`, `NFR-007`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContributorInfo {
+    pub actor_id_hex: String,
+    pub short_id: String,
+    /// Resolved `display_name` (disambiguated on collision) or `"Unknown actor (<short-id>)"`.
+    pub display_label: String,
+    pub is_unknown_actor: bool,
+    pub latest_timestamp_ms: Option<i64>,
+}
+
+/// Explicit rationale note state—never fabricated when absent (`FR-026`, `FR-028`, `NFR-007`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RationaleStatus {
+    Provided {
+        checkpoint_id: CheckpointId,
+        note: String,
+        author: ContributorInfo,
+        created_at_ms: i64,
+    },
+    /// Rendered to users explicitly as `"No rationale note provided"`.
+    NotProvided,
+}
+
+/// Attributed semantic diff entry for a single affected node (`FR-027`..`FR-029`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffEntry {
+    pub node_id: NodeId,
+    pub display_title: String,
+    pub is_tombstoned: bool,
+    pub current_path: Vec<String>,
+    pub facets: Vec<SemanticFacet>,
+    pub contributors: Vec<ContributorInfo>,
+    /// True when multiple operations or multiple authors touch this node (`FR-028`).
+    pub is_compound_or_conflict: bool,
+    pub rationales: Vec<RationaleStatus>,
+}
+
+/// Snapshot-locked attributed review digest between `last_seen_heads` and `target_heads` (`FR-027`..`FR-030`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffDigest {
+    pub doc_id: DocumentId,
+    pub from_heads: Vec<String>,
+    /// Exact snapshot frozen for this digest; passed back into `mark_reviewed` (`FR-030`).
+    pub target_heads: Vec<String>,
+    pub solo_local_nodes_excluded: usize,
+    pub entries: Vec<DiffEntry>,
+}
+```
+
+### 2.3 Sync Metadata, Archive & `WeftError` Definitions
+
+```rust
+/// Lightweight document entry advertised during LAN session catalog exchange (`FR-018`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedDocSummary {
+    pub doc_id: DocumentId,
+    pub title: String,
+    pub head_count: usize,
+}
+
+/// Explicit LAN peer network address (`IP:port` baseline or resolved mDNS target, `FR-016`, `FR-017`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PeerAddress {
+    pub host: String,
+    pub port: u16,
+}
+
+/// Outcome metrics returned after an on-demand Automerge `sync::State` session (`FR-019`, `FR-020`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncSessionOutcome {
+    pub doc_id: DocumentId,
+    pub rounds_completed: usize,
+    pub bytes_sent: usize,
+    pub bytes_received: usize,
+    pub converged: bool,
+    pub new_heads: Vec<String>,
+}
+
+/// Typed error model across `weft-core`, `LocalStore`, and `SyncTransport` (`FR-013`, `FR-014`, `NFR-004`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WeftError {
+    DocumentNotFound(DocumentId),
+    DocumentAlreadyExists(DocumentId),
+    NodeNotFound(NodeId),
+    NodeTombstoned(NodeId),
+    InvalidParent(NodeId),
+    /// Local move rejected because target parent is the node itself or a descendant (`FR-009`).
+    InvalidMoveCycle { node_id: NodeId, target_parent: NodeId },
+    InvalidOperation(String),
+    InvalidHeads { detail: String },
+    EmptyRationaleNote,
+    MissingLocalProfile,
+    CrdtError(String),
+    PersistenceError { operation: String, detail: String },
+    ArchiveDecodeError(String),
+    UnsupportedArchiveVersion { found: u32, supported: u32 },
+    PeerUnreachable { endpoint: String, detail: String },
+    TransportInterrupted {
+        endpoint: String,
+        partial_state_saved: bool,
+        detail: String,
+    },
+    ProtocolError(String),
+}
+```
+
+### 2.4 Core Port Traits (`LocalStore` & `SyncTransport`)
+
+```rust
+/// External local persistence boundary (`ACT-3`) isolating Automerge documents,
+/// per-peer `sync::State`, local user identity, and private `last_seen_heads` (`FR-012`, `FR-014`).
+/// Implementations must flush/commit writes atomically so failed writes never tear prior state (`NFR-004`).
+pub trait LocalStore: Send + Sync {
+    /// Atomically persists raw Automerge document bytes for `doc_id`.
+    fn save_doc_bytes(&self, doc_id: &DocumentId, bytes: &[u8]) -> Result<(), WeftError>;
+
+    /// Loads raw Automerge document bytes for `doc_id`, returning `None` if absent.
+    fn load_doc_bytes(&self, doc_id: &DocumentId) -> Result<Option<Vec<u8>>, WeftError>;
+
+    /// Atomically persists external review frontier `last_seen_heads` strictly outside the CRDT.
+    fn save_last_seen(
+        &self,
+        doc_id: &DocumentId,
+        user_id: &LocalUserId,
+        heads: &[ChangeHash],
+    ) -> Result<(), WeftError>;
+
+    /// Loads external `last_seen_heads` for `(doc_id, user_id)`, returning `None` if uninitialized.
+    fn load_last_seen(
+        &self,
+        doc_id: &DocumentId,
+        user_id: &LocalUserId,
+    ) -> Result<Option<Vec<ChangeHash>>, WeftError>;
+
+    /// Atomically persists encoded `automerge::sync::State` bytes keyed by `(doc_id, peer_key)`.
+    fn save_sync_state(
+        &self,
+        doc_id: &DocumentId,
+        peer_key: &str,
+        encoded_state: &[u8],
+    ) -> Result<(), WeftError>;
+
+    /// Loads encoded `automerge::sync::State` bytes for `(doc_id, peer_key)`.
+    fn load_sync_state(
+        &self,
+        doc_id: &DocumentId,
+        peer_key: &str,
+    ) -> Result<Option<Vec<u8>>, WeftError>;
+
+    /// Atomically persists the installation's local profile (`LocalUserId`, `ActorId`, `display_name`).
+    fn save_local_profile(&self, profile: &LocalProfile) -> Result<(), WeftError>;
+
+    /// Loads the installation's local profile if configured (`FR-015`).
+    fn load_local_profile(&self) -> Result<Option<LocalProfile>, WeftError>;
+
+    /// Lists all `DocumentId` values present in local storage (`FR-002`, `FR-004`).
+    fn list_document_ids(&self) -> Result<Vec<DocumentId>, WeftError>;
+}
+
+/// Callback port passed by `weft-core` into `SyncTransport::exchange_sync_messages` so
+/// transport adapters drive Automerge `sync::State` rounds without touching CRDT internals.
+pub trait SyncRoundHandler: Send {
+    /// Produces the next encoded Automerge `sync::Message` to send, or `None` if locally quiescent.
+    fn generate_next_message(&mut self) -> Result<Option<Vec<u8>>, WeftError>;
+
+    /// Applies an incoming encoded Automerge `sync::Message` and persists incremental progress.
+    fn receive_message(&mut self, msg_bytes: &[u8]) -> Result<(), WeftError>;
+
+    /// Returns true once local `sync::State` reports convergence and no outbound frames remain.
+    fn is_converged(&self) -> bool;
+}
+
+/// Transport-agnostic LAN synchronization port (`ACT-4`, `FR-018`..`FR-020`).
+pub trait SyncTransport: Send + Sync {
+    /// Queries a connected or target peer for documents explicitly marked shared in its session.
+    fn list_shared_docs<'a>(
+        &'a self,
+        peer: &'a PeerAddress,
+    ) -> BoxFuture<'a, Result<Vec<SharedDocSummary>, WeftError>>;
+
+    /// Runs a bidirectional multi-round Automerge `sync::State` exchange for `doc_id` with `peer`,
+    /// returning convergence status or `TransportInterrupted` if disconnected mid-transfer.
+    fn exchange_sync_messages<'a>(
+        &'a self,
+        peer: &'a PeerAddress,
+        doc_id: &'a DocumentId,
+        handler: &'a mut dyn SyncRoundHandler,
+    ) -> BoxFuture<'a, Result<SyncSessionOutcome, WeftError>>;
+}
+```
+
+### 2.5 `WeftDocument` & `WeftService<S: LocalStore>` Public Operations
+
+`WeftDocument` wraps `automerge::AutoCommit` (`[SRC-17]`) and exposes deterministic in-memory structural operations, projection, and semantic diff computation. `WeftService<S: LocalStore>` composes `WeftDocument` instances with `LocalStore` durability, `last_seen_heads` checkpoint state, `.weft` portability, and peer synchronization. Notice that `mark_reviewed` intentionally resides on `WeftService<S>` rather than `WeftDocument` so personal `last_seen_heads` pointers remain strictly outside shared CRDT documents (`FR-012`, `FR-030`).
+
+```rust
+/// In-memory Automerge-backed hierarchical document wrapper (`crates/weft-core`).
+/// Direct unit tests and `weft-eval` benchmarks can invoke `WeftDocument` directly or via `WeftService`.
+pub struct WeftDocument {
+    doc_id: DocumentId,
+    doc: automerge::AutoCommit,
+}
+
+impl WeftDocument {
+    /// Creates an empty `WeftDocument` initialized with root `nodes`, `actors`, and `checkpoints` maps (`FR-001`).
+    pub fn create_document(doc_id: DocumentId, actor_id: ActorId, title: &str) -> Result<Self, WeftError>;
+
+    /// Loads a `WeftDocument` from persisted Automerge binary bytes (`FR-002`).
+    pub fn open_document(doc_id: DocumentId, bytes: &[u8], local_actor: ActorId) -> Result<Self, WeftError>;
+
+    /// Adds a new live node at document root (`parent_id = None`) or beneath a live parent (`FR-005`).
+    pub fn add_node(
+        &mut self,
+        parent_id: Option<NodeId>,
+        title: String,
+        initial_body: String,
+        after_sibling: Option<NodeId>,
+    ) -> Result<NodeId, WeftError>;
+
+    /// Replaces or splices plain-text characters in a live node's Automerge `Text` body (`FR-006`).
+    pub fn edit_node_body(&mut self, node_id: NodeId, new_body: &str) -> Result<(), WeftError>;
+
+    /// Updates a live node's `title` while preserving its immutable `NodeId`, `body`, and subtree (`FR-007`).
+    pub fn rename_node(&mut self, node_id: NodeId, new_title: String) -> Result<(), WeftError>;
+
+    /// Marks `deleted = true` on `node_id`, hiding its subtree while preserving metadata (`FR-008`).
+    pub fn delete_node_subtree(&mut self, node_id: NodeId) -> Result<(), WeftError>;
+
+    /// Reparents a live node under `new_parent` (or root), rejecting local self-descendant cycles (`FR-009`).
+    pub fn move_node(
+        &mut self,
+        node_id: NodeId,
+        new_parent: Option<NodeId>,
+        after_sibling: Option<NodeId>,
+    ) -> Result<(), WeftError>;
+
+    /// Reorders a live sibling under its current parent using fractional `order_key` indexing (`FR-010`).
+    pub fn reorder_node(
+        &mut self,
+        node_id: NodeId,
+        prev_sibling: Option<NodeId>,
+        next_sibling: Option<NodeId>,
+    ) -> Result<(), WeftError>;
+
+    /// Materializes a cycle-free, child-rescued `ProjectedTree` at `at_heads` (or latest if `None`) (`FR-003`, `FR-022`, `FR-023`).
+    pub fn project_tree(&self, at_heads: Option<&[ChangeHash]>) -> Result<ProjectedTree, WeftError>;
+
+    /// Flushes uncommitted Automerge operations via `AutoCommit::commit()` (`FR-011`).
+    pub fn flush_commit(&mut self) -> Result<Vec<ChangeHash>, WeftError>;
+
+    /// Attaches an optional explicit rationale note covering `[start_heads..end_heads]` (`FR-026`, `ADR-0004`).
+    pub fn add_rationale_checkpoint(
+        &mut self,
+        start_heads: &[ChangeHash],
+        end_heads: &[ChangeHash],
+        note: String,
+        created_at_ms: i64,
+    ) -> Result<CheckpointId, WeftError>;
+
+    /// Computes a snapshot-locked hybrid semantic `DiffDigest` between `last_seen_heads` and `target_heads` (`FR-025`, `FR-027`, `FR-028`).
+    pub fn compute_digest(
+        &self,
+        last_seen_heads: &[ChangeHash],
+        target_heads: &[ChangeHash],
+        local_actor_ids: &[ActorId],
+    ) -> Result<DiffDigest, WeftError>;
+
+    /// Serializes the document and metadata into a portable `.weft` archive payload (`FR-031`).
+    pub fn export_weft(&self, last_seen_heads: Option<&[ChangeHash]>) -> Result<Vec<u8>, WeftError>;
+
+    /// Imports a `.weft` archive payload into a validated `WeftDocument` plus optional local checkpoint (`FR-031`).
+    pub fn import_weft(
+        archive_bytes: &[u8],
+        local_actor: ActorId,
+    ) -> Result<(Self, Option<Vec<ChangeHash>>), WeftError>;
+}
+
+/// Stateful application service orchestrating `WeftDocument` operations, `LocalStore`
+/// atomic persistence, `last_seen_heads` checkpoints, and `SyncTransport` execution (`OBJ-2`).
+pub struct WeftService<S: LocalStore> {
+    store: S,
+    active_docs: BTreeMap<DocumentId, WeftDocument>,
+    session_shared: BTreeMap<DocumentId, bool>,
+}
+
+impl<S: LocalStore> WeftService<S> {
+    /// Initializes `WeftService` around a concrete `LocalStore` implementation.
+    pub fn new(store: S) -> Result<Self, WeftError>;
+
+    /// Configures or updates the installation's local identity (`display_name` + `ActorId`) (`FR-015`).
+    pub fn set_local_profile(&mut self, display_name: String) -> Result<LocalProfile, WeftError>;
+
+    /// Returns the persisted local identity profile if configured (`FR-015`).
+    pub fn get_local_profile(&self) -> Result<Option<LocalProfile>, WeftError>;
+
+    /// Lists all isolated documents in local storage along with `ReviewState` (`FR-002`, `FR-004`).
+    pub fn list_documents(&self) -> Result<Vec<DocumentSummary>, WeftError>;
+
+    /// Marks or unmarks `doc_id` as visible in the current LAN session's shared catalog (`FR-018`).
+    pub fn set_doc_shared(&mut self, doc_id: DocumentId, shared: bool) -> Result<(), WeftError>;
+
+    /// Returns summaries of documents currently marked shared for LAN catalog requests (`FR-018`).
+    pub fn shared_doc_summaries(&self) -> Result<Vec<SharedDocSummary>, WeftError>;
+
+    /// Creates a new document, registers the local actor in `actors`, initializes
+    /// `last_seen_heads`, and persists atomically (`FR-001`, `FR-012`).
+    pub fn create_document(&mut self, title: &str) -> Result<DocumentId, WeftError>;
+
+    /// Opens a persisted document by `DocumentId` and restores its `last_seen_heads` (`FR-002`).
+    pub fn open_document(&mut self, doc_id: DocumentId) -> Result<ProjectedTree, WeftError>;
+
+    /// Adds a node to an open document and schedules/commits persistence (`FR-005`).
+    pub fn add_node(
+        &mut self,
+        doc_id: DocumentId,
+        parent_id: Option<NodeId>,
+        title: String,
+        initial_body: String,
+        after_sibling: Option<NodeId>,
+    ) -> Result<NodeId, WeftError>;
+
+    /// Updates a node's plain-text `body` (`FR-006`).
+    pub fn edit_node_body(&mut self, doc_id: DocumentId, node_id: NodeId, new_body: &str) -> Result<(), WeftError>;
+
+    /// Renames a live node's `title` (`FR-007`).
+    pub fn rename_node(&mut self, doc_id: DocumentId, node_id: NodeId, new_title: String) -> Result<(), WeftError>;
+
+    /// Tombstones a live node and hides its subtree (`FR-008`).
+    pub fn delete_node_subtree(&mut self, doc_id: DocumentId, node_id: NodeId) -> Result<(), WeftError>;
+
+    /// Moves a live node beneath a different parent or root (`FR-009`).
+    pub fn move_node(
+        &mut self,
+        doc_id: DocumentId,
+        node_id: NodeId,
+        new_parent: Option<NodeId>,
+        after_sibling: Option<NodeId>,
+    ) -> Result<(), WeftError>;
+
+    /// Reorders a live sibling node via fractional `order_key` (`FR-010`).
+    pub fn reorder_node(
+        &mut self,
+        doc_id: DocumentId,
+        node_id: NodeId,
+        prev_sibling: Option<NodeId>,
+        next_sibling: Option<NodeId>,
+    ) -> Result<(), WeftError>;
+
+    /// Projects the canonical tree for `doc_id` at `at_heads` (or current heads) (`FR-003`).
+    pub fn project_tree(&self, doc_id: DocumentId, at_heads: Option<&[ChangeHash]>) -> Result<ProjectedTree, WeftError>;
+
+    /// Commits pending edits and attaches an optional rationale checkpoint to recent local commits (`FR-011`, `FR-026`).
+    pub fn add_rationale_checkpoint(
+        &mut self,
+        doc_id: DocumentId,
+        start_heads: &[ChangeHash],
+        end_heads: &[ChangeHash],
+        note: String,
+    ) -> Result<CheckpointId, WeftError>;
+
+    /// Computes a snapshot-locked `DiffDigest` from stored `last_seen_heads` up to `target_heads`
+    /// (or current document heads when `None`) (`FR-027`..`FR-030`).
+    pub fn compute_digest(
+        &self,
+        doc_id: DocumentId,
+        target_heads: Option<&[ChangeHash]>,
+    ) -> Result<DiffDigest, WeftError>;
+
+    /// Advances local external `last_seen_heads` solely to the reviewed `target_heads` snapshot (`FR-030`).
+    pub fn mark_reviewed(&mut self, doc_id: DocumentId, target_heads: &[ChangeHash]) -> Result<(), WeftError>;
+
+    /// Exports `doc_id` to `.weft` archive bytes; strips local `last_seen_heads` unless backup flag is set (`FR-031`).
+    pub fn export_weft(&self, doc_id: DocumentId, include_local_last_seen: bool) -> Result<Vec<u8>, WeftError>;
+
+    /// Imports `.weft` archive bytes, persists the document, and initializes `last_seen_heads` (`FR-024`, `FR-031`).
+    pub fn import_weft(&mut self, archive_bytes: &[u8]) -> Result<DocumentId, WeftError>;
+
+    /// Drives an on-demand sync session with `peer` over `transport`, saving incremental `sync::State`
+    /// and initializing `last_seen_heads = current_heads` when pulling a new document (`FR-018`..`FR-020`, `FR-024`).
+    pub async fn sync_with_peer<T: SyncTransport>(
+        &mut self,
+        transport: &T,
+        peer: &PeerAddress,
+        peer_key: &str,
+        doc_id: DocumentId,
+    ) -> Result<SyncSessionOutcome, WeftError>;
+}
+```
+
+---
+
+## 3. Crate `weft-sync` — LAN Peer-to-Peer Sync & Discovery
+
+`crates/weft-sync` adapts `weft-core` transport traits onto direct LAN TCP/WebSocket connections (`tokio-tungstenite 0.30.0`, `[SRC-22]`) and optional mDNS subnet discovery (`mdns-sd 0.22.1`, `[SRC-23]`).
+
+| Type | Responsibility | Key Dependencies | Requirements |
+|---|---|---|---|
+| `LanSyncServer` | Binds local TCP listener (`0.0.0.0:<port>` or chosen interface), serves session-shared catalog queries, accepts peer WebSocket upgrades via `tokio_tungstenite::accept_async`, and coordinates `Automerge` sync message exchange against a thread-safe service handle. | `tokio`, `tokio-tungstenite 0.30.0` | `FR-016`, `FR-018`..`FR-020` |
+| `LanSyncClient` | Implements `weft_core::SyncTransport` (`list_shared_docs`, `exchange_sync_messages`) using `tokio_tungstenite::connect_async` with explicit connection timeouts so unreachable peers fail promptly (`WeftError::PeerUnreachable`). | `tokio`, `tokio-tungstenite 0.30.0` | `FR-013`, `FR-016`, `FR-018`..`FR-020` |
+| `MdnsDiscovery` | Optional adapter wrapping `mdns_sd::ServiceDaemon` to advertise `_weft._tcp.local.` and return discovered `(display_name, PeerAddress)` pairs; silently disabled when user opts out or multicast fails (`ASM-05`). | `mdns-sd 0.22.1` | `FR-017` |
+
+```rust
+use std::sync::Arc;
+use tokio::sync::Mutex;
+use weft_core::{
+    BoxFuture, DocumentId, LocalStore, PeerAddress, SharedDocSummary, SyncRoundHandler,
+    SyncSessionOutcome, SyncTransport, WeftError, WeftService,
+};
+
+/// Discovered LAN peer record surfaced by optional mDNS (`FR-017`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscoveredPeer {
+    pub instance_name: String,
+    pub address: PeerAddress,
+}
+
+/// WebSocket-over-TCP client implementing `SyncTransport` (`ADR-0008`).
+pub struct LanSyncClient {
+    connect_timeout_ms: u64,
+}
+
+impl LanSyncClient {
+    pub fn new(connect_timeout_ms: u64) -> Self;
+}
+
+impl SyncTransport for LanSyncClient {
+    fn list_shared_docs<'a>(
+        &'a self,
+        peer: &'a PeerAddress,
+    ) -> BoxFuture<'a, Result<Vec<SharedDocSummary>, WeftError>> {
+        // Connects via `tokio_tungstenite::connect_async` with timeout and exchanges catalog frame.
+        Box::pin(async move {
+            let _ = peer;
+            Err(WeftError::ProtocolError(String::from("Stage 6 implementation")))
+        })
+    }
+
+    fn exchange_sync_messages<'a>(
+        &'a self,
+        peer: &'a PeerAddress,
+        doc_id: &'a DocumentId,
+        handler: &'a mut dyn SyncRoundHandler,
+    ) -> BoxFuture<'a, Result<SyncSessionOutcome, WeftError>> {
+        // Drives `tokio_tungstenite::WebSocketStream` binary frames with `handler`.
+        Box::pin(async move {
+            let _ = (peer, doc_id, handler);
+            Err(WeftError::ProtocolError(String::from("Stage 6 implementation")))
+        })
+    }
+}
+
+/// Incoming LAN WebSocket listener paired with shared `WeftService` access (`FR-016`).
+pub struct LanSyncServer<S: LocalStore + 'static> {
+    service: Arc<Mutex<WeftService<S>>>,
+    bound_addr: PeerAddress,
+}
+
+impl<S: LocalStore + 'static> LanSyncServer<S> {
+    pub async fn bind(addr: PeerAddress, service: Arc<Mutex<WeftService<S>>>) -> Result<Self, WeftError>;
+    pub fn local_addr(&self) -> &PeerAddress;
+    pub async fn run_accept_loop(&self) -> Result<(), WeftError>;
+}
+
+/// Optional subnet mDNS discovery adapter; never required for manual `IP:port` sync (`FR-017`, `ASM-05`).
+pub struct MdnsDiscovery {
+    daemon: Option<mdns_sd::ServiceDaemon>,
+}
+
+impl MdnsDiscovery {
+    pub fn new_enabled(instance_name: &str, listen_port: u16) -> Result<Self, WeftError>;
+    pub fn new_disabled() -> Self;
+    pub fn snapshot_peers(&self) -> Vec<DiscoveredPeer>;
+    pub fn shutdown(self);
+}
+```
+
+---
+
+## 4. Crate `weft-eval` — Headless Verification & Evaluation Harness
+
+`crates/weft-eval` directly exercises `weft-core` (plus optional `weft-sync` loopback tests) without compiling or running Tauri (`NFR-008`, `FR-032`, `AC-032`, `AC-040`).
+
+| Runner / Module | Crate Dependency | Responsibility | Target Requirements |
+|---|---|---|---|
+| `convergence_proptest` | `proptest 1.12.0` (`[SRC-20]`) | Generates randomized multi-replica operation schedules (`add`, `edit`, `rename`, `delete`, `move`, `reorder`, `checkpoint`, arbitrary pairwise sync order), supports fixed-seed replay (`NFR-011`), and asserts identical `current_heads`, identical `ProjectedTree` equality, zero cycles, valid live parent chains, and canonical sibling ordering. | `NFR-001`, `NFR-002`, `NFR-011`, `FR-021`..`FR-023`, `FR-032` |
+| `scale_benchmarks` | `criterion 0.8.2` (`[SRC-21]`) | Sweeps the graduated 3×3 workload matrix (`50 / 500 / 2,000` nodes × `100 / 1,000 / 10,000` changes) recording projection latency, semantic diff latency, sync round CPU duration, peak RSS memory, and serialized byte sizes with reproducible hardware/version metadata. | `NFR-005`, `NFR-011`, `ASM-01`, `FR-032` |
+| `diff_accuracy_runner` | `weft-core` | Replays labeled ground-truth collaborative edit corpora (single operations, `move + edit`, `move + rename`, cyclic moves, delete-vs-child rescue, unmapped/duplicate actors, missing rationale notes) and computes per-facet & aggregate precision, recall, F1, and conflict-flagging metrics. | `NFR-006`, `NFR-007`, `FR-027`, `FR-028`, `FR-032` |
+
+---
+
+## 5. `apps/desktop` — Thin Tauri v2 & React/TypeScript Shell
+
+### 5.1 Backend IPC Boundary (`apps/desktop/src-tauri`)
+
+The Tauri v2 (`2.13.0`, `[SRC-19]`) backend process acts strictly as a thin adapter: it instantiates `FsLocalStore`, `WeftService`, `LanSyncServer`, `LanSyncClient`, and optional `MdnsDiscovery` inside `tauri::State<AppState>`, manages debounced commit flushing (`FR-011`), and forwards typed commands to React/TypeScript without duplicating CRDT or diff logic (`NFR-008`).
+
+```rust
+use std::sync::Arc;
+use serde::{Deserialize, Serialize};
+use tauri::State;
+use tokio::sync::Mutex;
+use weft_core::{
+    CheckpointId, DiffDigest, DocumentId, DocumentSummary, LocalProfile, NodeId,
+    PeerAddress, ProjectedTree, SharedDocSummary, SyncSessionOutcome,
+};
+use weft_sync::{DiscoveredPeer, LanSyncClient, MdnsDiscovery};
+
+/// Controlled usability-study mode toggle (`FR-031`, `NFR-012`, `AC-031`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StudyMode {
+    /// Treatment condition: attributed semantic review digest panel enabled.
+    Review,
+    /// Conventional baseline: identical editor and on-demand LAN sync with review digest hidden.
+    SilentMerge,
+}
+
+/// Complete workspace UI snapshot emitted/returned to React (`apps/desktop/src`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkspaceSnapshot {
+    pub local_profile: Option<LocalProfile>,
+    pub active_doc_id: Option<DocumentId>,
+    pub projected_tree: Option<ProjectedTree>,
+    pub review_digest: Option<DiffDigest>,
+    pub study_mode: StudyMode,
+    pub local_listen_addr: String,
+    pub mdns_enabled: bool,
+}
+
+/// IPC error payload serialized cleanly to TypeScript without leaking raw internal traces.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IpcError {
+    pub code: String,
+    pub message: String,
+    pub recoverable: bool,
+}
+
+pub struct AppState {
+    pub service: Arc<Mutex<weft_core::WeftService<FsLocalStore>>>,
+    pub sync_client: LanSyncClient,
+    pub mdns: Mutex<MdnsDiscovery>,
+    pub study_mode: Mutex<StudyMode>,
+    pub local_listen_addr: String,
+}
+```
+
+### 5.2 Tauri Command Surface (`#[tauri::command]`)
+
+| IPC Command (`#[tauri::command]`) | Core / Sync Delegation | Purpose & Requirement Mapping |
+|---|---|---|
+| `get_workspace_snapshot(state: State<'_, AppState>)` | `WeftService` + `StudyMode` | Returns active `WorkspaceSnapshot` including `study_mode: Review \| SilentMerge` (`FR-002`, `FR-031`) |
+| `list_documents(state: State<'_, AppState>)` | `WeftService::list_documents` | Lists isolated workspace documents (`DocumentSummary`) with `ReviewState` (`FR-002`, `FR-004`) |
+| `create_document(title: String, state: State<'_, AppState>)` | `WeftService::create_document` | Creates a new hierarchical document and updates `WorkspaceSnapshot` (`FR-001`) |
+| `open_document(doc_id: DocumentId, state: State<'_, AppState>)` | `WeftService::open_document` | Loads persisted Automerge document and restores `last_seen_heads` (`FR-002`) |
+| `add_node(doc_id, parent_id, title, body, after_sibling, state)` | `WeftService::add_node` | Adds root or child node (`FR-005`) |
+| `edit_node_body(doc_id, node_id, body, state)` | `WeftService::edit_node_body` | Updates Automerge `Text` `body` and schedules debounced auto-commit (`FR-006`, `FR-011`) |
+| `rename_node(doc_id, node_id, title, state)` | `WeftService::rename_node` | Updates node `title` (`FR-007`) |
+| `delete_node_subtree(doc_id, node_id, state)` | `WeftService::delete_node_subtree` | Sets `deleted = true` tombstone (`FR-008`) |
+| `move_node(doc_id, node_id, new_parent, after_sibling, state)` | `WeftService::move_node` | Reparents node (`FR-009`) |
+| `reorder_node(doc_id, node_id, prev_sibling, next_sibling, state)` | `WeftService::reorder_node` | Updates fractional `order_key` (`FR-010`) |
+| `set_local_profile(display_name: String, state)` | `WeftService::set_local_profile` | Configures local `display_name` + `ActorId` (`FR-015`) |
+| `add_rationale_checkpoint(doc_id, start_heads, end_heads, note, state)` | `WeftService::add_rationale_checkpoint` | Attaches optional rationale note to recent local commit batch (`FR-026`) |
+| `compute_digest(doc_id, state)` | `WeftService::compute_digest` | Computes snapshot-locked `DiffDigest` relative to `last_seen_heads` (`FR-027`..`FR-029`) |
+| `mark_reviewed(doc_id, target_heads, state)` | `WeftService::mark_reviewed` | Advances local `last_seen_heads` strictly to `target_heads` (`FR-030`) |
+| `set_doc_shared(doc_id, shared: bool, state)` | `WeftService::set_doc_shared` | Marks/unmarks document in LAN session catalog (`FR-018`) |
+| `toggle_mdns(enabled: bool, state)` | `MdnsDiscovery` | Enables or disables optional mDNS peer discovery (`FR-017`) |
+| `list_discovered_peers(state)` | `MdnsDiscovery::snapshot_peers` | Lists mDNS-discovered `DiscoveredPeer` candidates (`FR-017`) |
+| `fetch_peer_catalog(peer: PeerAddress, state)` | `LanSyncClient::list_shared_docs` | Queries remote peer's shared document catalog (`FR-018`) |
+| `sync_with_peer(peer: PeerAddress, doc_id: DocumentId, state)` | `WeftService::sync_with_peer(&state.sync_client, ...)` | Runs on-demand `sync::State` session and refreshes `WorkspaceSnapshot` (`FR-016`, `FR-019`, `FR-020`) |
+| `export_weft_archive(doc_id, path, include_last_seen, state)` | `WeftService::export_weft` | Writes `.weft` archive to user-selected path (`FR-031`) |
+| `import_weft_archive(path, state)` | `WeftService::import_weft` | Imports `.weft` archive into isolated workspace entry (`FR-031`) |
+| `set_study_mode(mode: StudyMode, state)` | `AppState::study_mode` | Toggles `Review` vs. `SilentMerge` study mode (`FR-031`, `NFR-012`) |
+
+### 5.3 Frontend Presentation Shell (`apps/desktop/src`)
+
+The React + TypeScript + Vite frontend strictly consumes `WorkspaceSnapshot`, `ProjectedTree`, and `DiffDigest` DTOs via typed Tauri `invoke` wrappers:
+
+- **`WorkspaceSidebar`:** Document switcher (`DocumentSummary`), local listening `IP:port` display, `LocalProfile` badge, and `.weft` export/import actions.
+- **`DocumentTree` & `NodeEditor`:** Deterministic hierarchical outline rendered from `ProjectedTree`, expand/collapse/selection state, inline `title` + plain-text `body` editing, structural controls (`add`, `delete`, `move`, `reorder`), and optional `"Checkpoint / Add rationale note"` trigger.
+- **`LanSyncModal`:** Manual `IP:port` target input (`FR-016`), optional mDNS peer picker (`FR-017`), peer shared-catalog browser (`FR-018`), and non-blocking unreachable/interrupted sync status banner (`FR-013`, `FR-020`).
+- **`ReviewDigestPanel`:** Conditionally mounted **only when `study_mode === "Review"`** (`FR-031`, `NFR-012`). Displays `DiffEntry` cards with `SemanticFacet` badges, move path diffs, plain-text excerpts, honest `ContributorInfo` labels, `RationaleStatus` (`"No rationale note provided"` fallback), compound conflict/rescue flags, click-to-navigate (or tombstone modal inspection per `FR-029`), and snapshot-locked `"Mark reviewed"` (`FR-030`).
