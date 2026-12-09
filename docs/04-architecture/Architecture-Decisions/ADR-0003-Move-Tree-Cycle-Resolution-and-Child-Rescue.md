@@ -27,7 +27,7 @@ related:
 
 ## Status
 
-`Proposed (Empirically Validated by Move-Tree Spike)` — Resolves `OQ-01` (`[[Open-Questions-and-Assumptions]]`); empirically validated via isolated Rust + `proptest` spike in `spikes/move-tree-spike/` (Stage 3c) ahead of Stage 3d (`Data-Model.md`) and Stage 6 (`crates/weft-core`).
+`Proposed (Empirically Validated by Move-Tree Spike)` — Resolves `OQ-01` ([[Open-Questions-and-Assumptions]]); empirically validated via isolated Rust + `proptest` spike in `spikes/move-tree-spike/` (Stage 3c) ahead of Stage 3d ([[Data-Model]]) and Stage 6 (`crates/weft-core`).
 
 ---
 
@@ -46,9 +46,9 @@ Under [[ADR-0002-Flat-Node-Map-and-Fractional-Indexing]], nodes reside in a flat
 
 ## Decision Drivers
 
-- **Zero Lost Collaborative Work (`FR-022`, `FR-023`, `[[2026-12-09-weft-design]]` §5.6):** Neither cyclic moves nor concurrent delete-vs-child collisions may silently hide live nodes authored by a collaborating peer.
+- **Zero Lost Collaborative Work (`FR-022`, `FR-023`, [[2026-12-09-weft-design]] §5.6):** Neither cyclic moves nor concurrent delete-vs-child collisions may silently hide live nodes authored by a collaborating peer.
 - **Preserved Subtree Deletion (`FR-008`, `AC-008`):** Deleting parent `P` sequentially must hide `P` and `P`'s pre-existing non-concurrent descendants (`C_old`, `G_old`) while preserving their `NodeId`, `title`, `body`, and prior `parent_id` for review inspection (`FR-029`).
-- **Strong Eventual Consistency Without Custom CRDT Reimplementation (`NFR-001`, `NFR-002`, `[[Scope-and-Boundaries]]` §2):** Every replica holding identical Automerge heads—and every historical snapshot `project_tree(Some(&at_heads))`—must materialize the exact same cycle-free `ProjectedTree` purely deterministically, independent of message arrival order.
+- **Strong Eventual Consistency Without Custom CRDT Reimplementation (`NFR-001`, `NFR-002`, [[Scope-and-Boundaries]] §2):** Every replica holding identical Automerge heads—and every historical snapshot `project_tree(Some(&at_heads))`—must materialize the exact same cycle-free `ProjectedTree` purely deterministically, independent of message arrival order.
 - **Explicit Conflict Visibility (`FR-022`, `FR-023`, `FR-028`):** Every broken cycle edge and every rescued child must be surfaced cleanly via `ProjectionAnomaly` and semantic diff facets (`SemanticFacet::CycleResolved`, `SemanticFacet::Rescued`).
 
 ---
@@ -57,7 +57,7 @@ Under [[ADR-0002-Flat-Node-Map-and-Fractional-Indexing]], nodes reside in a flat
 
 ### Option A: In-CRDT Kleppmann et al. (`[SRC-04]`) Undo/Redo Move Operation Log
 - **Description:** Store an explicit event-sourced log of all `Move(op_id, old_parent, new_parent)` records inside an Automerge list and replay undo/redo transformations in total order when cycles occur, reverting the losing move to its previous parent.
-- **Trade-offs:** Preserves prior-parent rollback semantics (`[SRC-04]`), *but* essentially embeds a second event-sourced CRDT log inside Automerge (Approach 3, rejected in `[[2026-12-09-weft-design]]` §4), increases storage/replay overhead on long histories (`NFR-005`), and complicates historical `get_at(&heads)` snapshot reads (`[SRC-17]`).
+- **Trade-offs:** Preserves prior-parent rollback semantics (`[SRC-04]`), *but* essentially embeds a second event-sourced CRDT log inside Automerge (Approach 3, rejected in [[2026-12-09-weft-design]] §4), increases storage/replay overhead on long histories (`NFR-005`), and complicates historical `get_at(&heads)` snapshot reads (`[SRC-17]`).
 
 ### Option B: Naive `P.deleted = true` Only + Heuristic Rescue of All Live Children
 - **Description:** Set `deleted = true` exclusively on `P` in `delete_node_subtree(P)` without cascading tombstones to `P`'s existing subtree, and rescue any `!deleted` child pointing to a `deleted` parent.
@@ -87,7 +87,7 @@ Under [[ADR-0002-Flat-Node-Map-and-Fractional-Indexing]], nodes reside in a flat
 Given an Automerge snapshot at `at_heads` (or latest `current_heads` when `None`), `project_tree` executes deterministically without mutating the CRDT:
 
 1. **Snapshot Materialization:** Read all `NodeRecord` entries at `at_heads` via `ReadDoc::get_at` (`[SRC-17]`). Partition nodes into:
-   - `tombstones`: every node with `deleted == true` -> recorded as `TombstoneRecord { id, last_parent_id: raw_parent_id, title, body }` (`[[Component-Design]]` §2.2).
+   - `tombstones`: every node with `deleted == true` -> recorded as `TombstoneRecord { id, last_parent_id: raw_parent_id, title, body }` ([[Component-Design]] §2.2).
    - `live`: every node with `deleted == false`.
 2. **Phase A — Deleted / Missing Parent Rescue (`FR-023`):**
    For each live node $u \in \text{live}$ (iterated in deterministic `NodeId` order):
@@ -97,7 +97,7 @@ Given an Automerge snapshot at `at_heads` (or latest `current_heads` when `None`
      Walk upward through `nodes[cur].raw_parent_id` maintaining a `visited` set (initialized with $\{u, p\}$) until reaching either:
      - a live ancestor $a \in \text{live}$ ($a \ne u$) $\Rightarrow \text{rescued\_parent} = \text{Some}(a)$; OR
      - `None`, a missing ID, or an already-visited node $\Rightarrow \text{rescued\_parent} = \text{None}$ (document root).
-     Set $\text{candidate\_parent}[u] = \text{rescued\_parent}$, mark $u.\text{rescued} = \text{true}$, and record `ProjectionAnomaly::ChildRescued { child_id: u, deleted_parent_id: p, rescued_parent_id: rescued_parent }` (`[[Component-Design]]` §2.2).
+     Set $\text{candidate\_parent}[u] = \text{rescued\_parent}$, mark $u.\text{rescued} = \text{true}$, and record `ProjectionAnomaly::ChildRescued { child_id: u, deleted_parent_id: p, rescued_parent_id: rescued_parent }` ([[Component-Design]] §2.2).
 3. **Phase B — Total-Order Cycle Breaking (`FR-022`):**
    Sort all $u \in \text{live}$ by **descending** key `(u.move_seq, u.move_actor, u.id)` (`Ord` on `(u64, String, NodeId)`).
    Initialize `effective_parent[u] = None` for all $u \in \text{live}$.
@@ -107,7 +107,7 @@ Given an Automerge snapshot at `at_heads` (or latest `current_heads` when `None`
      Walk upward from $p$ via `effective_parent` until reaching `None` or encountering $u$.
      - If $u$ is **not** reached (no cycle formed): set `effective_parent[u] = Some(p)`.
      - If $u$ **is** reached (edge $u \to p$ closes a cycle with higher-priority accepted edges): **break the edge** by leaving `effective_parent[u] = None` (document root), mark $u.\text{cycle\_broken} = \text{true}$, and record `ProjectionAnomaly::CycleBroken { node_id: u, broken_parent_id: p, reassigned_parent_id: None }`.
-4. **Phase C — Canonical Child Lists & Sorting (`[[ADR-0002-Flat-Node-Map-and-Fractional-Indexing]]`):**
+4. **Phase C — Canonical Child Lists & Sorting ([[ADR-0002-Flat-Node-Map-and-Fractional-Indexing]]):**
    Assemble `roots` (`effective_parent[u] == None`) and each `ProjectedNode::children`, sorting every sibling vector strictly by `(order_key, NodeId)`.
 
 ### 3. Mathematical Guarantees (`NFR-001`, `NFR-002`)
@@ -144,7 +144,7 @@ Given an Automerge snapshot at `at_heads` (or latest `current_heads` when `None`
     - `cargo test --manifest-path spikes/move-tree-spike/Cargo.toml -- --nocapture` -> exit `0`, **`5 passed; 0 failed; 0 ignored`** in `tests/convergence_spike.rs` (including all `256` `proptest` cases; test binary runtime `101.42s`).
   - **API & Algorithm Nuances Discovered (`automerge 0.12.0`):**
     - *Genesis root map initialization:* Creating root `nodes` and `checkpoints` maps in a single initial genesis commit before syncing to peers avoids concurrent `put_object(ROOT, "nodes", ObjType::Map)` calls generating distinct conflicting `ObjId`s on offline peers (`empty_for_sync` peers bootstrap cleanly via `sync::State`).
-    - *`&mut self` vs. `&self` on `AutoCommit`:* `AutoCommit::get_heads(&mut self)` and `sync(&mut self)` require `&mut self` (closing any pending open transaction via `ensure_transaction_closed`), whereas `ReadDoc` methods (`get`, `get_at`, `keys`, `keys_at`, `text`, `text_at`, `get_change_by_hash`) take `&self`, allowing `project_tree(&self, at_heads)` to stay strictly read-only.
+    - *`&mut self` vs. `&self` on `AutoCommit`:* `AutoCommit::get_heads(&mut self)` and `sync(&mut self)` require `&mut self` (and `get_heads` closes any pending open transaction via `ensure_transaction_closed`), whereas `ReadDoc` methods (`get`, `get_at`, `keys`, `keys_at`, `text`, `text_at`, `get_change_by_hash`) and `Transactable::pending_ops(&self)` take `&self`. Accordingly, production `WeftDocument::project_tree(&self, at_heads)` stays strictly **`&self`** without calling `AutoCommit::get_heads(&mut self)`, reading live uncommitted state via `ReadDoc` + `pending_ops(&self)` alongside cached `last_committed_heads` so UI tree reads never silently flush debounced edits ([[Component-Design]] §2.5, [[Data-Model]] §2).
     - *Explicit `ChangeHash` validation before `ReadDoc::*_at`:* `ReadDoc::get_at` delegates to `ChangeGraph::heads_to_nodes`, which silently skips unknown `ChangeHash` entries via `filter_map` rather than returning an error. `project_tree` must validate every hash via `get_change_by_hash` (returning `InvalidHeads`) prior to reading snapshot state.
     - *Deprecated `Value::to_*` helpers:* `Value::to_str`, `to_bool`, `to_u64`, and `to_i64` are deprecated in `automerge 0.12.0`; use `as_str`, `as_bool`, `as_u64`, and `as_i64` for warning-free builds.
 - **Stage 5–7 (`weft-eval`):** Expand to full production `WeftDocument` fixed-seed `proptest` suites and semantic diff `Rescued` / `CycleResolved` accuracy checks (`AC-038`).

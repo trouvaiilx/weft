@@ -38,7 +38,7 @@ flowchart LR
   M0["M0: Stage 0 Baseline (Plan 1, Done)"] --> M1["M1: Stage 1 Research and APIs (Plan 1, Done)"]
   M1 --> M2["M2: Stage 2 Requirements and RTM (Plan 1, Done)"]
   M2 --> M3["M3: Stage 3 Architecture and Spike (Plan 2, Done)"]
-  M3 --> M4["M4: Stage 4 Planning and Stage 5 Protocols (Plan 2)"]
+  M3 --> M4["M4: Stage 4 Planning and Stage 5 Protocols (Plan 2, Done)"]
   M4 --> M5["M5: weft-core and weft-eval Verified (Plan 3)"]
   M5 --> M6["M6: weft-sync LAN and Recovery Verified (Plan 4)"]
   M6 --> M7A["M7a: Desktop UI via impeccable (Plan 5)"]
@@ -59,12 +59,12 @@ flowchart LR
 | **M1** | Plan 1 (Stage 1) | `WBS-1` | `Completed` (2026-12-09) | Source-verified [[Source-Register]] (`SRC-01`–`SRC-28`), [[Literature-Review]], and [[Related-Systems-Review]] Problem-Gap Statement committed. |
 | **M2** | Plan 1 (Stage 2) | `WBS-2` | `Completed` (2026-12-09) | 32 FRs, 12 NFRs, 36 UCs (`>= 30`), 44 ACs, and [[Requirements-Traceability-Matrix]] verified with zero orphans or scope leaks. |
 | **M3** | Plan 2 (Stage 3) | `WBS-3` | `Completed` (2026-12-09) | Stage 3a/3b/3d architecture and ADRs (`ADR-0001`–`ADR-0008`) committed; `spikes/move-tree-spike/` passes deterministic + `>= 256`-case `proptest` convergence checks. |
-| **M4** | Plan 2 (Stages 4 & 5a) | `WBS-4`, `WBS-5.0` | `In Progress` (`Provisional — pending course deadline confirmation`) | Stage 4 planning docs (`WBS-0`..`WBS-7`, `RISK-01`..`RISK-12`, DoR/DoD) and Stage 5 verification protocols (`docs/05-quality-and-evaluation/*`) committed and vault-audited. |
+| **M4** | Plan 2 (Stages 4 & 5a) | `WBS-4`, `WBS-5.0` | `Completed` (2026-12-09) | Stage 4 planning docs (`WBS-0`..`WBS-7`, `RISK-01`..`RISK-12`, DoR/DoD) and Stage 5 verification protocols (`docs/05-quality-and-evaluation/*`) committed and vault-audited. |
 | **M5** | Plan 3 (Stage 6a Core) | `WBS-5.1`, `WBS-5.2`, `WBS-5.4` (core diff/`last_seen`) | `Provisional — pending course deadline confirmation` | Cargo workspace initialized (`OQ-06` locked); `weft-core` + `weft-eval` compile cleanly (`cargo fmt`, `clippy -D warnings`, `cargo test`), `cargo tree -p weft-core` shows zero Tauri/transport crates, and headless `proptest` convergence + core semantic diff suites pass. |
 | **M6** | Plan 4 (Stage 6b LAN Sync) | `WBS-5.3`, `WBS-5.4` (sync integration) | `Provisional — pending course deadline confirmation` | `weft-sync` implements `SyncTransport` with manual `IP:port`, session-shared catalog filtering, framed `sync::State` exchange, interrupted-transfer resume, `.weft` archive portability, and optional mDNS discovery passing integration fault tests. |
 | **M7a** | Plan 5 (Stage 6c Desktop UI) | `WBS-5.5` | `Provisional — pending course deadline confirmation` | `apps/desktop` Tauri v2 + React/TS/Vite shell designed via `impeccable` with explicit user approvals on UI/UX decisions; supports local editing, rationale checkpointing, LAN sync, review digest + jump-to-node/tombstone, and `Review` / `SilentMerge` toggle. |
 | **M7b** | Plan 5 (Stage 7a Evaluation) | `WBS-6.1`–`WBS-6.5` | `Provisional — pending course deadline confirmation` *(Study gated on `OQ-05`)* | Full `proptest` invariants, graduated `criterion` sweeps (`50/500/2,000` × `100/1,000/10,000`), diff-accuracy F1 oracle, cross-OS (Windows/macOS/Linux) matrix, and ethics-approved 8–12 volunteer usability trials executed and logged. |
-| **M7c** | Plan 5 (Stage 7b Report) | `WBS-7.1`, `WBS-7.2` | `Provisional — pending course deadline confirmation` *(Format gated on `OQ-05`)* | `Evaluation-Results.md` populated strictly from observed runs; [[Requirements-Traceability-Matrix]] closed; limitations, trust boundaries (`ASM-02`), and BIT304 final report delivered (`OBJ-7`). |
+| **M7c** | Plan 5 (Stage 7b Report) | `WBS-7.1`, `WBS-7.2` | `Provisional — pending course deadline confirmation` *(Format gated on `OQ-05`)* | [[Evaluation-Results]] populated strictly from observed runs; [[Requirements-Traceability-Matrix]] closed; limitations, trust boundaries (`ASM-02`), and BIT304 final report delivered (`OBJ-7`). |
 
 ---
 

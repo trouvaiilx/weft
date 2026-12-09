@@ -30,13 +30,13 @@ related:
 
 ## Status
 
-`Proposed` — Resolves `OQ-08` (`[[Open-Questions-and-Assumptions]]`); specifies the canonical semantic diff algorithm (`WeftDocument::compute_digest`), multi-peer DAG boundary behavior, and `weft-eval` multi-label scoring protocol for Stage 3d (`Review-and-Semantic-Diff-Design.md`) and Stage 5 (`Diff-Accuracy-Evaluation.md`).
+`Proposed` — Resolves `OQ-08` ([[Open-Questions-and-Assumptions]]); specifies the canonical semantic diff algorithm (`WeftDocument::compute_digest`), multi-peer DAG boundary behavior, and `weft-eval` multi-label scoring protocol for Stage 3d ([[Review-and-Semantic-Diff-Design]]) and Stage 5 ([[Diff-Accuracy-Evaluation]]).
 
 ---
 
 ## Context & Open Question
 
-Weft's central research thesis is that CRDT convergence alone is not reviewability (`[[2026-12-09-weft-design]]` §1.2, `[SRC-13]`). Between a user's local `last_seen_heads` and a snapshot-locked `target_heads`, collaborators may execute overlapping structural and textual edits (`add`, `delete`, `rename`, `edit`, `move`), cyclic moves (`FR-022`), delete-vs-child rescues (`FR-023`), or multi-author concurrent overwrites on the same `NodeId`. **Open Question `OQ-08`** asks:
+Weft's central research thesis is that CRDT convergence alone is not reviewability ([[2026-12-09-weft-design]] §1.2, `[SRC-13]`). Between a user's local `last_seen_heads` and a snapshot-locked `target_heads`, collaborators may execute overlapping structural and textual edits (`add`, `delete`, `rename`, `edit`, `move`), cyclic moves (`FR-022`), delete-vs-child rescues (`FR-023`), or multi-author concurrent overwrites on the same `NodeId`. **Open Question `OQ-08`** asks:
 
 > *When multiple structural/content operations hit the same `NodeId` across `[last_seen_heads..target_heads]` (e.g., `add` + immediate `rename`, or `move` + `rename` + `edit` across multiple authors), what canonical classification and scoring rules ensure unambiguous digest presentation and ground-truth precision/recall/F1 evaluation (`OBJ-5`)?*
 
@@ -61,7 +61,7 @@ In addition, multi-peer asynchronous sync introduces a critical DAG edge case: w
 
 ### Option B: Pure End-State Tree Snapshot Comparison (`T_before` vs. `T_after`)
 - **Description:** Project `T_before = project_tree(last_seen_heads)` and `T_after = project_tree(target_heads)` and classify solely from `T_before` vs. `T_after` field differences per `NodeId`.
-- **Trade-offs:** Clean structural classification for net changes, *but* cannot detect *who* performed edits (`FR-028`), cannot exclude solo self-authored edits (`FR-025`), misses intermediate compound facets (such as `Add` followed by `Rename` in separate commits, or a concurrent remote write overridden by local LWW), and cannot bind rationale `checkpoints` (`[[ADR-0004-Rationale-Batch-Metadata-Schema]]`).
+- **Trade-offs:** Clean structural classification for net changes, *but* cannot detect *who* performed edits (`FR-028`), cannot exclude solo self-authored edits (`FR-025`), misses intermediate compound facets (such as `Add` followed by `Rename` in separate commits, or a concurrent remote write overridden by local LWW), and cannot bind rationale `checkpoints` ([[ADR-0004-Rationale-Batch-Metadata-Schema]]).
 
 ### Option C: Hybrid Snapshot Tree Projection + Causal DAG Delta Traversal (Chosen)
 - **Description:** Combine `T_before = project_tree(Some(last_seen_heads))` and `T_after = project_tree(Some(target_heads))` with exact causal change inspection over $\Delta(H_{\text{seen}}, H_{\text{target}}) = \text{Ancestors}(H_{\text{target}}) \setminus \text{Ancestors}(H_{\text{seen}})$, extracting per-node facets, all touching `ActorId`s, LWW conflicts, and overlapping rationale checkpoints.
@@ -75,7 +75,7 @@ In addition, multi-peer asynchronous sync introduces a critical DAG edge case: w
 
 Given `last_seen_heads` ($H_{\text{seen}}$) and `target_heads` ($H_{\text{target}}$):
 
-1. **Head Validation:** Verify every hash in $H_{\text{seen}}$ and $H_{\text{target}}$ exists in `doc`; otherwise return `Err(WeftError::InvalidHeads { .. })` (`[[Component-Design]]` §2.3).
+1. **Head Validation:** Verify every hash in $H_{\text{seen}}$ and $H_{\text{target}}$ exists in `doc`; otherwise return `Err(WeftError::InvalidHeads { .. })` ([[Component-Design]] §2.3).
 2. **Exact Causal Delta $\Delta(H_{\text{seen}}, H_{\text{target}})$:**
    - Obtain changes in the causal window strictly between $H_{\text{seen}}$ and $H_{\text{target}}$:
      $$\Delta(H_{\text{seen}}, H_{\text{target}}) = \{ c \in \text{Ancestors}(H_{\text{target}}) \mid c \notin \text{Ancestors}(H_{\text{seen}}) \}$$
@@ -94,13 +94,13 @@ Candidate nodes are the union of: (a) all `NodeId`s touched by operations in $\D
 
 For each candidate `node_id` (let `B` be state at $H_{\text{seen}}$ and `A` be state at $H_{\text{target}}$):
 
-| Facet (`[[Component-Design]]` §2.2) | Exact Trigger Rule | Payload & Notes |
+| Facet ([[Component-Design]] §2.2) | Exact Trigger Rule | Payload & Notes |
 |---|---|---|
 | **`Add`** | `node_id` absent from raw `nodes` at $H_{\text{seen}}$ and present in `nodes` at $H_{\text{target}}$ (including if also subsequently tombstoned inside $\Delta$). | Marks newly created node (`T_after` live or tombstoned). |
 | **`Delete`** | `node_id` existed with `deleted == false` at $H_{\text{seen}}$ (or was created with `deleted == false` inside $\Delta$) and has `deleted == true` at $H_{\text{target}}$. | Preserves `is_tombstoned = true`, pre-deletion `title`, `body`, and prior path for `FR-029` inspection. |
 | **`Rename { old_title, new_title }`** | Either (i) `node_id` existed at $H_{\text{seen}}$ with `B.title != A.title`, OR (ii) `node_id` was `Add`ed in $\Delta$ with initial title $T_0$ and a *subsequent* commit in $\Delta$ modified `title` to $T_1 \ne T_0$. | Preserves initial vs. final title across compound `add + rename` (`OQ-08`). |
-| **`Edit { before_excerpt, after_excerpt }`** | Either (i) `node_id` existed at $H_{\text{seen}}$ with `\n`-normalized `B.body != A.body`, OR (ii) `node_id` was `Add`ed in $\Delta$ and a *subsequent* commit in $\Delta$ mutated `body`. | Line endings normalized (`\n`, `[[Architecture-Overview]]` §4.3); generates bounded plain-text diff excerpts around changed spans. |
-| **`Move { old_path, new_path, old_parent, new_parent }`** | `node_id` was live in `T_before` and is live in `T_after`, AND (`B.parent_id != A.parent_id` OR `B.order_key != A.order_key`)—excluding pure automatic rescue/cycle changes already explained solely by `Rescued` / `CycleResolved` when the node's raw `parent_id` did not change, unless a user `move`/`reorder` occurred in $\Delta$. | `old_path` uses ancestor `title`s resolved in `T_before`; `new_path` uses ancestor `title`s resolved in `T_after` (`UC-027` `7a`). |
+| **`Edit { before_excerpt, after_excerpt }`** | Either (i) `node_id` existed at $H_{\text{seen}}$ with `\n`-normalized `B.body != A.body`, OR (ii) `node_id` was `Add`ed in $\Delta$ and a *subsequent* commit in $\Delta$ mutated `body`. | Line endings normalized (`\n`, [[Architecture-Overview]] §4.3); generates bounded plain-text diff excerpts around changed spans. |
+| **`Move { old_path, new_path, old_parent, new_parent }`** | Either (i) `node_id` was live in `T_before` and is live in `T_after`, AND (`B.parent_id != A.parent_id` OR `B.order_key != A.order_key`)—excluding pure automatic rescue/cycle changes already explained solely by `Rescued` / `CycleResolved` when the node's `raw_parent_id` and `order_key` did not change, unless a user `move`/`reorder` occurred in $\Delta$; OR (ii) `node_id` was live at $H_{\text{seen}}$ (or created live in $\Delta$) and received a `move_node` / `reorder_node` (`parent_id` or `order_key`) patch in $\Delta$ before or concurrently with tombstoning in `T_after` (`SC-E03` concurrent delete-subtree vs. move-out boundary). | `old_path` uses ancestor `title`s resolved in `T_before`; `new_path` uses ancestor `title`s resolved in `T_after` (for tombstoned nodes in case (ii), `new_parent = TombstoneRecord.last_parent_id` and `new_path` resolves upward from `last_parent_id` through `T_after`, `UC-027` `7a`). |
 | **`Rescued { deleted_parent_id, rescued_parent_id }`** | `T_after.anomalies` contains `ProjectionAnomaly::ChildRescued` for `node_id` (and was not already in the identical `ChildRescued` state in `T_before`). | Flags `FR-023` delete-vs-child rescue transparently. |
 | **`CycleResolved { broken_parent_id, reassigned_parent_id }`** | `T_after.anomalies` contains `ProjectionAnomaly::CycleBroken` for `node_id` (and was not already identical in `T_before`). | Flags `FR-022` deterministic move-cycle resolution. |
 

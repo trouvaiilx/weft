@@ -31,7 +31,7 @@ related:
 
 > **Status:** `Proposed` (Specifies Weft's post-merge catch-up review state machine, hybrid snapshot-plus-DAG semantic diff engine, checkpoint rationale binding, multi-peer DAG edge cases, and snapshot-locked `"Mark reviewed"` contract per [[ADR-0004-Rationale-Batch-Metadata-Schema]], [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]], and [[Component-Design]].)
 
-Weft's review layer bridges raw Automerge CRDT convergence and human change awareness (*what* changed, *where*, *who* changed it, and *why* when supplied; `[SRC-13]`, `FR-024`..`FR-031`). Rather than blocking merge with pre-commit staging queues (`[[Scope-and-Boundaries]]` §2), Weft merges incoming changes immediately and anchors personal catch-up digests to each user's private external `last_seen_heads` frontier.
+Weft's review layer bridges raw Automerge CRDT convergence and human change awareness (*what* changed, *where*, *who* changed it, and *why* when supplied; `[SRC-13]`, `FR-024`..`FR-031`). Rather than blocking merge with pre-commit staging queues ([[Scope-and-Boundaries]] §2), Weft merges incoming changes immediately and anchors personal catch-up digests to each user's private external `last_seen_heads` frontier.
 
 ---
 
@@ -94,11 +94,11 @@ sequenceDiagram
 
 ## 2. Hybrid Semantic Diff Algorithm (`WeftDocument::compute_digest`)
 
-`WeftDocument::compute_digest(&mut self, last_seen_heads, target_heads, local_actor_ids)` (`[[Component-Design]]` §2.5, [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]]) combines **snapshot tree projection** with **causal DAG change inspection** (taking `&mut self` because `AutoCommit::get_changes(&mut self)`, `fork_at(&mut self)`, and `project_tree(&mut self, ...)` require `&mut AutoCommit` per [[Data-Model]] §2):
+`WeftDocument::compute_digest(&mut self, last_seen_heads, target_heads, local_actor_ids)` ([[Component-Design]] §2.5, [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]]) combines **snapshot tree projection** with **causal DAG change inspection** (taking `&mut self` because `AutoCommit::get_changes(&mut self)` and `fork_at(&mut self)` require `&mut AutoCommit` per [[Data-Model]] §2, while `project_tree(&self, ...)` stays strictly `&self`):
 
 ### 2.1 Semantic Facets & Conflict Flag Mapping
 
-`weft-core` represents per-node change semantics using the seven `SemanticFacet` variants plus the `is_compound_or_conflict` boolean on `DiffEntry` (`[[Component-Design]]` §2.2):
+`weft-core` represents per-node change semantics using the seven `SemanticFacet` variants plus the `is_compound_or_conflict` boolean on `DiffEntry` ([[Component-Design]] §2.2):
 
 | `DiffEntry` Indicator | Exact Trigger Rule (`B = state at H_seen`, `A = state at H_target`) | Payload / User Surface |
 |---|---|---|
@@ -106,7 +106,7 @@ sequenceDiagram
 | `SemanticFacet::Delete` | `node_id` live (`deleted == false`) at $H_{\text{seen}}$ (or created live inside $\Delta$) and `deleted == true` at $H_{\text{target}}$. | `Delete` badge; `is_tombstoned = true`, preserving `title`, `body`, and prior path (`FR-029`). |
 | `SemanticFacet::Rename` | (i) `node_id` existed at $H_{\text{seen}}$ with `B.title != A.title`, OR (ii) `node_id` was `Add`ed in $\Delta$ with initial title $T_0$ and a later commit in $\Delta$ changed `title` to $T_1 \ne T_0$, OR (iii) remote commit in $\Delta$ wrote `title` even if LWW tied/lost (`is_compound_or_conflict = true`). | `{ old_title, new_title }` (`FR-007`, `FR-027`). |
 | `SemanticFacet::Edit` | (i) `node_id` existed at $H_{\text{seen}}$ with `\n`-normalized `B.body != A.body`, OR (ii) `node_id` was `Add`ed in $\Delta$ and a later commit in $\Delta$ edited `body`, OR (iii) remote commit in $\Delta$ spliced `body` with zero net difference. | `{ before_excerpt, after_excerpt }` bounded plain-text diff excerpt (`FR-027`). |
-| `SemanticFacet::Move` | `node_id` live in both `T_before` and `T_after` AND (`B.parent_id != A.parent_id` OR `B.order_key != A.order_key`) due to user `move_node` / `reorder_node` (excluding pure automatic rescue/cycle shifts when `raw_parent_id` and `order_key` were unchanged unless `move`/`reorder` occurred in $\Delta$), OR remote commit wrote `parent_id`/`order_key` overridden by LWW. | `{ old_path, new_path, old_parent, new_parent }` resolved from ancestor `title` chains in `T_before` and `T_after` (`UC-027`). |
+| `SemanticFacet::Move` | (i) `node_id` live in both `T_before` and `T_after` AND (`B.parent_id != A.parent_id` OR `B.order_key != A.order_key`) due to user `move_node` / `reorder_node` (excluding pure automatic rescue/cycle shifts when `raw_parent_id` and `order_key` were unchanged unless `move`/`reorder` occurred in $\Delta$), OR (ii) `node_id` was live at $H_{\text{seen}}$ (or added live in $\Delta$) and received a `move_node` / `reorder_node` (`parent_id` or `order_key`) patch in $\Delta$ before or concurrently with tombstoning in `T_after` (such as `SC-E03` concurrent delete-subtree vs. move of pre-existing `C_old`), OR (iii) remote commit wrote `parent_id`/`order_key` overridden by LWW. | `{ old_path, new_path, old_parent, new_parent }` resolved from ancestor `title` chains in `T_before` and `T_after`; for tombstoned nodes in case (ii), `new_parent = TombstoneRecord.last_parent_id` and `new_path` resolves upward from `last_parent_id` through `T_after` (`UC-027`, [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]]). |
 | `SemanticFacet::Rescued` | `T_after.anomalies` contains `ChildRescued` for `node_id` (not identically present in `T_before.anomalies`). | `{ deleted_parent_id, rescued_parent_id }` (`FR-023`, `AC-023`). |
 | `SemanticFacet::CycleResolved` | `T_after.anomalies` contains `CycleBroken` for `node_id` (not identically present in `T_before.anomalies`). | `{ broken_parent_id, reassigned_parent_id }` (`FR-022`, `AC-022`). |
 | `is_compound_or_conflict: bool` (`CompoundConflict`) | `true` iff `facets.len() > 1`, OR `contributors.len() > 1`, OR `facets` contains `Rescued` / `CycleResolved`, OR Automerge holds conflicting multi-values / LWW-overridden concurrent writes on `node_id` inside $\Delta$. | Highlights multi-operation / multi-author nodes without flattening (`FR-028`, `AC-028`). |
@@ -126,7 +126,7 @@ function compute_digest(
   if same_head_set(last_seen_heads, target_heads):
     return Ok(DiffDigest::empty(doc_id, last_seen_heads, target_heads))
 
-  // 1. Project canonical trees at both endpoints (`ADR-0003`; `&mut AutoCommit` for uniform projection contract)
+  // 1. Project canonical trees at both endpoints (`ADR-0003`; strictly `&self` ReadDoc snapshot reads)
   T_before = project_tree(doc, Some(last_seen_heads))?
   T_after  = project_tree(doc, Some(target_heads))?
 
@@ -184,6 +184,13 @@ function compute_digest(
       || facets.contains(Rescued | CycleResolved)
       || trace.has_lww_override_or_multivalue_conflict()
 
+    is_tombstoned = T_after.tombstones.contains_key(node_id)
+    display_title = if is_tombstoned { T_after.tombstones[node_id].title } else { T_after.nodes[node_id].title }
+    // Live nodes resolve ancestor titles upward in `T_after`.
+    // Tombstoned nodes (`is_tombstoned == true`) resolve prior ancestor path via `TombstoneRecord.last_parent_id`
+    // walking upward through `T_after` (falling back to `T_before` ancestor titles when a parent was also tombstoned).
+    current_path = resolve_entry_path(node_id, is_tombstoned, T_before, T_after)
+
     entries.push(DiffEntry {
       node_id, display_title, is_tombstoned, current_path,
       facets, contributors, is_compound_or_conflict, rationales
@@ -221,10 +228,10 @@ When Peer B opens the review digest between `last_seen_heads = H_A` and `target_
 
 ## 4. Plain-Text Excerpts, Move Paths, Navigation & Study Mode
 
-- **Bounded Plain-Text Diff Excerpts (`Edit`):** Both `B.body` and `A.body` normalize `\r\n` to `\n` before comparison (`[[Architecture-Overview]]` §4.3). When `Edit` fires, `compute_digest` computes a minimal line/character diff span with bounded context characters around the first changed region for `before_excerpt` and `after_excerpt` (falling back to bounded prefix/change summary when an overridden concurrent edit leaves `B.body == A.body`).
-- **Move Path Resolution (`Move`):** `old_path` walks `parent_id` upward in `T_before` collecting ancestor `title`s (from root down to `B.parent_id`); `new_path` walks `parent_id` upward in `T_after` (`UC-027`, `AC-027`).
+- **Bounded Plain-Text Diff Excerpts (`Edit`):** Both `B.body` and `A.body` normalize `\r\n` to `\n` before comparison ([[Architecture-Overview]] §4.3). When `Edit` fires, `compute_digest` computes a minimal line/character diff span with bounded context characters around the first changed region for `before_excerpt` and `after_excerpt` (falling back to bounded prefix/change summary when an overridden concurrent edit leaves `B.body == A.body`).
+- **Move Path Resolution (`Move`):** `old_path` walks `parent_id` upward in `T_before` collecting ancestor `title`s (from root down to `B.parent_id`); `new_path` walks `parent_id` upward in `T_after` for live nodes, or walks `TombstoneRecord.last_parent_id` upward through `T_after` (falling back to `T_before` if an ancestor was also deleted) when a moved node was concurrently tombstoned (`UC-027`, `AC-027`, [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]]).
 - **Digest-to-Node & Tombstone Navigation (`FR-029`, `AC-029`):**
-  - If `is_tombstoned == false`: UI expands `current_path` ancestors in `DocumentTree` and selects/focuses `node_id`.
-  - If `is_tombstoned == true`: UI opens a read-only Tombstone Context Modal displaying `TombstoneRecord` (`title`, `body`, `last_parent_id` path if available) alongside `contributors` and `rationales`.
-- **Controlled Study Mode (`StudyMode::Review` vs. `StudyMode::SilentMerge`, `FR-031`, `NFR-012`):** `WeftService` and `WeftDocument` run the exact same CRDT, tree projection, and `sync_with_peer` pipeline in both modes. Only `apps/desktop/src` conditionally mounts `ReviewDigestPanel` and unreviewed status badges when `study_mode === "Review"`, enabling unbiased empirical comparison in `Usability-Study-Plan.md` (created in Stage 5).
-- **Evaluation Oracle Alignment (`NFR-006`, `AC-038`):** Multi-label `(NodeId, FacetLabel)` micro-averaged Precision/Recall/F1 and `is_compound_or_conflict` binary accuracy are defined in [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]] §4 and operationalized in `Diff-Accuracy-Evaluation.md` (Stage 5).
+  - If `is_tombstoned == false`: `DiffEntry::current_path` contains live ancestor titles in `T_after`; UI expands `current_path` ancestors in `DocumentTree` and selects/focuses `node_id`.
+  - If `is_tombstoned == true`: `DiffEntry::current_path` is populated from the node's prior ancestor path via `TombstoneRecord.last_parent_id` (falling back to `T_before` ancestor titles when intermediate parents were also tombstoned), and the UI opens a read-only Tombstone Context Modal displaying `TombstoneRecord` (`title`, `body`, `current_path` / `last_parent_id`) alongside `contributors` and `rationales`.
+- **Controlled Study Mode (`StudyMode::Review` vs. `StudyMode::SilentMerge`, `FR-031`, `NFR-012`):** `WeftService` and `WeftDocument` run the exact same CRDT, tree projection, and `sync_with_peer` pipeline in both modes. Only `apps/desktop/src` conditionally mounts `ReviewDigestPanel` and unreviewed status badges when `study_mode === "Review"`, enabling unbiased empirical comparison in [[Usability-Study-Plan]].
+- **Evaluation Oracle Alignment (`NFR-006`, `AC-038`):** Multi-label `(NodeId, FacetLabel)` micro-averaged Precision/Recall/F1 and `is_compound_or_conflict` binary accuracy are defined in [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]] §4 and operationalized in [[Diff-Accuracy-Evaluation]].

@@ -42,7 +42,7 @@ Weft's Stage 0–2 deliverables established explicit technical open questions (`
 ## Alternatives Considered
 
 ### Option A: Unstructured Architecture Prose Inside Subsystem Specifications
-- **Description:** Embed design choices directly inside Stage 3d subsystem documents (`Data-Model.md`, `Persistence-and-Transport.md`, etc.) without standalone ADR files.
+- **Description:** Embed design choices directly inside Stage 3d subsystem documents ([[Data-Model]], [[Persistence-and-Transport]], etc.) without standalone ADR files.
 - **Trade-offs:** Reduces file count slightly, *but* buries rejected alternatives, obscures which `OQ-*` question each choice resolves, and prevents tracking spike verification status independently per decision.
 
 ### Option B: Minimalist Nygard-Style ADRs (Context / Decision / Consequences Only)
@@ -134,7 +134,7 @@ related:
 ### Template Usage Rules
 
 1. **No Placeholders:** Committed ADRs must contain zero unfinished-marker abbreviations; open unknowns belong in [[Open-Questions-and-Assumptions]].
-2. **Wikilink Discipline:** Use Obsidian double-bracket wikilinks strictly for vault notes already present under `docs/`; reference future-stage markdown notes (such as Stage 3d specs `Data-Model.md` or Stage 5 evaluation plans) using inline code until those files exist.
+2. **Wikilink Discipline:** Use Obsidian double-bracket wikilinks strictly for vault notes already present under `docs/`; reference future-stage markdown notes (such as uncreated future-stage files like `Future-Note.md`) using inline code until those files exist.
 3. **Immutability of Identifiers:** Once assigned, an `ADR-NNNN` ID is never reused. Superseding an ADR marks the prior file `Superseded` with a cross-link to its successor and logs the update in [[Change-Log]].
 
 ---

@@ -209,7 +209,7 @@ related:
 - [x] Layered core/UI separation documented across [[Architecture-Overview]], [[System-Context]], and [[Component-Design]] (`weft-core` zero Tauri/WebSocket/mDNS boundary enforced by trait ports `LocalStore`, `SyncTransport`, `SyncRoundHandler`).
 - [x] All 8 Architecture Decision Records ([[ADR-0001-Template]]–[[ADR-0008-LAN-Transport-and-Frontend-Stack]]) authored resolving `OQ-01`..`OQ-04`, `OQ-07`, `OQ-08`, and baseline crate selections (`OQ-06`).
 - [x] Empirical technical spike `spikes/move-tree-spike/` compiled cleanly (`clippy -D warnings`) and passed `5/5` tests (including 256-case 3-replica `proptest`), validating `ADR-0003`, `ADR-0004`, and `automerge 0.12.0` API nuances.
-- [x] Five detailed Stage 3d subsystem specifications ([[Data-Model]], [[Synchronization-Design]], [[Review-and-Semantic-Diff-Design]], [[Identity-and-Attribution]], [[Persistence-and-Transport]]) completed with aligned `&mut AutoCommit` contracts and `SyncTurnIdle` mutual-quiescence wire framing.
+- [x] Five detailed Stage 3d subsystem specifications ([[Data-Model]], [[Synchronization-Design]], [[Review-and-Semantic-Diff-Design]], [[Identity-and-Attribution]], [[Persistence-and-Transport]]) completed with aligned `&self` `project_tree` / `&mut AutoCommit` contracts and `SyncTurnIdle` mutual-quiescence wire framing.
 
 ### Stage 4 Exit-Criteria Checklist
 

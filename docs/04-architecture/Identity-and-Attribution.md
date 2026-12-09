@@ -32,7 +32,7 @@ related:
 
 > **Status:** `Proposed` (Defines `LocalUserId` vs. `ActorId` isolation, the shared `actors` CRDT directory, `display_name` normalization and collision disambiguation, solo self-edit exclusion, `automerge 0.12.0` `Author` interop, and unauthenticated LAN trust boundaries per [[ADR-0006-Identity-Attribution-and-Automerge-Author]] and [[Component-Design]].)
 
-Weft purposefully omits user accounts, passwords, centralized directories, and PKI (`[[Scope-and-Boundaries]]` §1) while delivering human-readable contributor attribution (`FR-015`, `FR-025`, `FR-028`) that remains strictly truthful when metadata is missing, colliding, or unauthenticated (`NFR-007`, `[SRC-05]`).
+Weft purposefully omits user accounts, passwords, centralized directories, and PKI ([[Scope-and-Boundaries]] §1) while delivering human-readable contributor attribution (`FR-015`, `FR-025`, `FR-028`) that remains strictly truthful when metadata is missing, colliding, or unauthenticated (`NFR-007`, `[SRC-05]`).
 
 ---
 
@@ -80,14 +80,14 @@ flowchart LR
    - Trim leading and trailing Unicode whitespace (`let trimmed = display_name.trim()`).
    - If `trimmed.is_empty()`, immediately reject with `Err(WeftError::InvalidOperation("display_name cannot be blank".into()))` without overwriting any prior valid `LocalProfile` (`UC-016` `7a`).
    - If no `LocalProfile` exists yet, allocate `LocalUserId(Uuid::new_v4())` and `ActorId::random()`, record `updated_at_ms`, and persist atomically to `local_profile.json`.
-   - If a `LocalProfile` already exists, preserve its existing `LocalUserId` and `ActorId`, update `display_name` to `trimmed` and `updated_at_ms`, persist atomically, and propagate the updated `ActorProfile` into any currently open active documents where this installation has already authored or participates (`first_seen_ms` preserved).
+   - If a `LocalProfile` already exists, preserve its existing `LocalUserId` and `ActorId`, update `display_name` to `trimmed` and `updated_at_ms`, persist atomically to `local_profile.json`, propagate the updated `ActorProfile` (`upsert_actor`) into any currently open `active_docs` where this installation has already authored or participates (`first_seen_ms` preserved), and immediately call `flush_commit()` + `store.save_doc_bytes(doc_id, &doc.save())` on each updated active document so the updated `display_name` is durably persisted on disk.
 2. **Missing-Profile Guard:**
-   - Calling `create_document`, `add_node`, `edit_node_body`, `rename_node`, `delete_node_subtree`, `move_node`, `reorder_node`, or `add_rationale_checkpoint` before `LocalProfile` exists returns `Err(WeftError::MissingLocalProfile)` (`[[Component-Design]]` §2.3).
-   - Opening documents in read-only inspection or syncing via `sync_with_peer` from an existing document works cleanly once an installation profile exists; ephemeral read-only operations do not fabricate profile names.
+   - Calling any operation that writes CRDT commits, assigns a local replica actor, or reads/writes `LocalUserId`-scoped `last_seen_heads`—specifically `create_document`, `add_node`, `edit_node_body`, `rename_node`, `delete_node_subtree`, `move_node`, `reorder_node`, `add_rationale_checkpoint`, `compute_digest`, `mark_reviewed`, `import_weft`, `open_outbound_sync_session`, or `sync_with_peer`—before `LocalProfile` exists returns `Err(WeftError::MissingLocalProfile)` ([[Component-Design]] §2.3).
+   - Purely read-only workspace queries (`list_documents`, `open_document` when no profile exists) never fabricate or persist profile names or `ActorId` entries into CRDT state: `list_documents` falls back to read-only `DocumentSummary` rows (`last_seen_heads: None`, `review_state: ReviewState::Synced`) without computing personal digests, and `open_document` either returns `Err(WeftError::MissingLocalProfile)` or opens a read-only `ProjectedTree` view with an ephemeral non-mutating actor while keeping all edits, reviews, imports, and peer sync guarded by `MissingLocalProfile`.
 
 ### 2.2 `ActorProfile` Upsert Rules (`actors.<actor_id_hex>`)
 
-- **On `create_document`:** Writes `actors[local_actor_hex] = { display_name, first_seen_ms: now_ms, updated_at_ms: now_ms }` directly inside the single genesis commit (`[[Data-Model]]` §2).
+- **On `create_document`:** Writes `actors[local_actor_hex] = { display_name, first_seen_ms: now_ms, updated_at_ms: now_ms }` directly inside the single genesis commit ([[Data-Model]] §2).
 - **On `open_document`, `import_weft`, or initial sync pull:** `WeftService` does **not** synthesize an unrequested CRDT commit on read/join (`ADR-0006` §2), ensuring first-time joiners do not dirty `current_heads` or trigger false peer catch-up notifications before authoring.
 - **On First/Subsequent Local Mutation:** Whenever the local user mutates an open document (`add_node`, `edit_node_body`, `rename_node`, `delete_node_subtree`, `move_node`, `reorder_node`, `add_rationale_checkpoint`), `WeftService` checks `actors[local_actor_hex]` inside the mutation transaction:
   - If absent: inserts `{ display_name, first_seen_ms: now_ms, updated_at_ms: now_ms }`.
