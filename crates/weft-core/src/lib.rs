@@ -1,6 +1,8 @@
 //! UI-independent domain model, Automerge CRDT wrapper, deterministic tree projection,
 //! semantic diffing, and storage/transport port traits for Weft.
 
+pub mod attribution;
+pub mod diff;
 pub mod document;
 pub mod error;
 pub mod memory_store;

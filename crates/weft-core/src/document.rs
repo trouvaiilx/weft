@@ -8,15 +8,18 @@ use automerge::{
     ActorId, AutoCommit, ChangeHash, ObjId, ObjType, ReadDoc, ScalarValue, Value, ROOT,
 };
 
+use crate::attribution::{add_rationale_checkpoint_impl, get_checkpoints_impl};
+use crate::diff::{changes_between_impl, compute_digest_impl};
 use crate::error::WeftError;
 use crate::order_key::{fractional_between, fractional_keys_between};
-use crate::projection::{crdt_err, project_snapshot, root_map_id, NODES_KEY};
+use crate::projection::{
+    crdt_err, ensure_root_map, normalize_line_endings, project_snapshot, root_map_id, ACTORS_KEY,
+    CHECKPOINTS_KEY, NODES_KEY,
+};
 use crate::traits::{DefaultRngJitter, JitterSource};
-use crate::types::{DocumentId, NodeId, ProjectedTree};
+use crate::types::{CheckpointId, CheckpointRecord, DiffDigest, DocumentId, NodeId, ProjectedTree};
 
 const TITLE_KEY: &str = "title";
-const ACTORS_KEY: &str = "actors";
-const CHECKPOINTS_KEY: &str = "checkpoints";
 
 /// In-memory Automerge-backed hierarchical document wrapper (`crates/weft-core`).
 #[derive(Debug, Clone)]
@@ -120,7 +123,7 @@ impl WeftDocument {
         }
 
         let actor_hex = self.actor_id_hex();
-        let actors_obj = self.ensure_root_map(ACTORS_KEY)?;
+        let actors_obj = ensure_root_map(&mut self.doc, ACTORS_KEY)?;
         match self.doc.get(&actors_obj, &actor_hex).map_err(crdt_err)? {
             Some((Value::Object(ObjType::Map), actor_obj)) => {
                 if self
@@ -199,7 +202,7 @@ impl WeftDocument {
         let actor_hex = self.actor_id_hex();
         let normalized_body = normalize_line_endings(&initial_body);
 
-        let nodes_obj = self.ensure_root_map(NODES_KEY)?;
+        let nodes_obj = ensure_root_map(&mut self.doc, NODES_KEY)?;
         self.apply_sibling_order_updates(&placement.sibling_updates)?;
 
         let node_obj = self
@@ -478,6 +481,63 @@ impl WeftDocument {
         Ok(heads)
     }
 
+    /// Attaches an optional explicit rationale note covering `[start_heads..end_heads]` and updates `last_committed_heads` (`FR-026`, `ADR-0004`).
+    pub fn add_rationale_checkpoint(
+        &mut self,
+        start_heads: &[ChangeHash],
+        end_heads: &[ChangeHash],
+        note: String,
+        created_at_ms: i64,
+    ) -> Result<CheckpointId, WeftError> {
+        let cp_id = add_rationale_checkpoint_impl(
+            &mut self.doc,
+            start_heads,
+            end_heads,
+            note,
+            created_at_ms,
+        )?;
+        self.last_committed_heads = self.doc.get_heads();
+        Ok(cp_id)
+    }
+
+    /// Reads persisted `CheckpointRecord` entries at `at_heads` (or latest if `None`) via `&self` `ReadDoc` (`FR-026`, `ADR-0004`).
+    pub fn get_checkpoints(
+        &self,
+        at_heads: Option<&[ChangeHash]>,
+    ) -> Result<Vec<CheckpointRecord>, WeftError> {
+        get_checkpoints_impl(&self.doc, at_heads)
+    }
+
+    /// Returns exact causal `automerge::Change` entries in `Ancestors(end_heads) \ Ancestors(start_heads)` (`ADR-0004`, `ADR-0007`).
+    /// Takes `&mut self` because `AutoCommit::fork_at` and `get_changes` require `&mut AutoCommit`.
+    pub fn changes_between(
+        &mut self,
+        start_heads: &[ChangeHash],
+        end_heads: &[ChangeHash],
+    ) -> Result<Vec<automerge::Change>, WeftError> {
+        let changes = changes_between_impl(&mut self.doc, start_heads, end_heads)?;
+        self.last_committed_heads = self.doc.get_heads();
+        Ok(changes)
+    }
+
+    /// Computes a snapshot-locked hybrid semantic `DiffDigest` between `last_seen_heads` and `target_heads` (`FR-025`, `FR-027`, `FR-028`).
+    /// Takes `&mut self` because `AutoCommit::get_changes` and `fork_at` require `&mut AutoCommit`.
+    pub fn compute_digest(
+        &mut self,
+        last_seen_heads: &[ChangeHash],
+        target_heads: &[ChangeHash],
+        local_actor_ids: &[ActorId],
+    ) -> Result<DiffDigest, WeftError> {
+        compute_digest_impl(
+            self.doc_id,
+            &mut self.doc,
+            &mut self.last_committed_heads,
+            last_seen_heads,
+            target_heads,
+            local_actor_ids,
+        )
+    }
+
     /// Returns cached committed frontier heads without closing open transactions.
     pub fn last_committed_heads(&self) -> &[ChangeHash] {
         &self.last_committed_heads
@@ -521,17 +581,6 @@ impl WeftDocument {
             .map_err(crdt_err)?;
         self.last_committed_heads = self.doc.get_heads();
         Ok(())
-    }
-
-    fn ensure_root_map(&mut self, key: &str) -> Result<ObjId, WeftError> {
-        if let Some((Value::Object(ObjType::Map), id)) =
-            self.doc.get(ROOT, key).map_err(crdt_err)?
-        {
-            return Ok(id);
-        }
-        self.doc
-            .put_object(ROOT, key, ObjType::Map)
-            .map_err(crdt_err)
     }
 
     fn node_obj_id(&self, node_id: NodeId) -> Result<ObjId, WeftError> {
@@ -741,8 +790,4 @@ fn put_parent_id(
             .put(node_obj, "parent_id", pid.to_string())
             .map_err(crdt_err),
     }
-}
-
-fn normalize_line_endings(input: &str) -> String {
-    input.replace("\r\n", "\n")
 }
