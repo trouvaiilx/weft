@@ -1,0 +1,190 @@
+---
+title: Synchronization Design
+status: Proposed
+created: 2026-12-09
+updated: 2026-12-09
+tags:
+  - weft
+  - stage-3
+  - architecture
+  - synchronization
+  - lan
+  - automerge
+related:
+  - "[[00-Home]]"
+  - "[[Architecture-Overview]]"
+  - "[[System-Context]]"
+  - "[[Component-Design]]"
+  - "[[ADR-0005-Local-Persistence-and-Crash-Recovery]]"
+  - "[[ADR-0008-LAN-Transport-and-Frontend-Stack]]"
+  - "[[Functional-Requirements]]"
+  - "[[Non-Functional-Requirements]]"
+  - "[[Acceptance-Criteria]]"
+  - "[[Use-Case-Catalogue]]"
+  - "[[Data-Model]]"
+  - "[[Review-and-Semantic-Diff-Design]]"
+  - "[[Persistence-and-Transport]]"
+---
+
+# Synchronization Design
+
+> **Status:** `Proposed` (Defines Weft's lock-free-over-I/O peer synchronization orchestration, session lifecycle, catalog exchange, interrupted-transfer recovery, and future auto-sync extensibility per [[Component-Design]], [[ADR-0005-Local-Persistence-and-Crash-Recovery]], and [[ADR-0008-LAN-Transport-and-Frontend-Stack]].)
+
+Weft provides **on-demand direct LAN peer-to-peer synchronization** (`FR-016`..`FR-020`) built directly over `automerge::sync::State` (`0.12.0`, `[SRC-17]`) without central servers, relay infrastructure, or pre-merge staging branches (`[[Scope-and-Boundaries]]` §1). Incoming changes converge immediately into the local CRDT document while personal `last_seen_heads` remains strictly untouched until explicit user review (`FR-024`, `FR-030`).
+
+---
+
+## 1. Lock-Free-Over-I/O Session Architecture (`Component-Design`)
+
+To guarantee responsive offline-first authoring (`FR-013`, `AC-013`) and eliminate mutual-sync deadlocks when two peers synchronize simultaneously, `WeftService` and `weft-sync` enforce strict **lock-free-over-I/O** boundaries (`[[Component-Design]]` §2.4–§2.5, §3):
+
+- **Short Synchronous Lock Boundary (`WeftService`):** `AppState::service` wraps `WeftService<FsLocalStore>` in `Arc<std::sync::Mutex<WeftService<FsLocalStore>>>`. All CRDT and `LocalStore` steps execute synchronously inside short lock acquisitions and **always drop `MutexGuard` before returning to async Tokio tasks**.
+- **Session Handle (`ServiceSyncSession<S>`):** Both outbound (`WeftService::open_outbound_sync_session`) and inbound (`WeftService::open_inbound_sync_session`) sessions return a `ServiceSyncSession<S>` implementing `SyncRoundHandler`:
+  - `generate_next_message(&mut self)`: briefly locks `service`, calls `WeftService::step_sync_generate(doc_id, &mut self.sync_state)`, drops the lock, and returns `Option<Vec<u8>>` (setting `local_quiescent = true` when `None`).
+  - `receive_message(&mut self, msg_bytes: &[u8])`: briefly locks `service`, calls `WeftService::step_sync_receive(doc_id, &self.peer_key, &mut self.sync_state, msg_bytes)` (atomically flushing `doc.automerge` then `sync_state` to `LocalStore`), clears `local_quiescent = false`, and drops the lock.
+  - `is_converged(&self)`: returns true once local generation produces `None` and the peer side has reported no pending frames / `SyncEnd { converged: true }`.
+  - `finalize(&mut self, converged: bool)`: briefly locks `service` and calls `WeftService::finish_sync_session(doc_id, &self.peer_key, &self.sync_state, self.is_initial_pull, converged)`.
+- **Inbound Authorization Guard (`FR-018`):** `LanSyncServer` serves `CatalogRequest` frames purely via `WeftService::shared_doc_summaries()`, and validates every `SyncStart { doc_id }` via `WeftService::open_inbound_sync_session`, which checks `WeftService::is_doc_shared(doc_id)`. Unshared workspace documents are never advertised or synchronized (`AC-018`).
+
+---
+
+## 2. End-to-End Session Lifecycle (`discover -> catalog -> sync -> persist`)
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor User as ACT-1 (Local User)
+  participant UI as React UI and Tauri IPC
+  participant SVC as WeftService (Arc Mutex)
+  participant CLI as LanSyncClient (weft-sync)
+  participant SRV as LanSyncServer (Peer ACT-2)
+  participant PSVC as Peer WeftService
+  participant DISK as LocalStore (ACT-3)
+
+  opt Optional mDNS Discovery (FR-017)
+    UI->>CLI: list_discovered_peers()
+    CLI-->>UI: DiscoveredPeer list (display label, IP:port)
+  end
+
+  User->>UI: Select peer or enter IP:port (FR-016)
+  UI->>CLI: fetch_peer_catalog(peer)
+  CLI->>SRV: WS Connect + CatalogRequest (JSON)
+  SRV->>PSVC: Lock briefly -> shared_doc_summaries()
+  PSVC-->>SRV: SharedDocSummary list (Shared Docs Only)
+  SRV-->>CLI: CatalogResponse (JSON)
+  CLI-->>UI: Display peer shared catalog (FR-018)
+
+  User->>UI: Trigger Sync on doc_id (FR-019)
+  UI->>SVC: WeftService::sync_with_peer(&service, &client, peer, peer_key, doc_id)
+  SVC->>SVC: open_outbound_sync_session (flush local commits, load doc or empty_for_sync, load sync_state)
+  Note over SVC: MutexGuard dropped before network I/O
+
+  SVC->>CLI: exchange_sync_messages(peer, doc_id, &mut session)
+  CLI->>SRV: WS Connect + SyncStart (doc_id)
+  SRV->>PSVC: open_inbound_sync_session (check is_doc_shared)
+  PSVC-->>SRV: ServiceSyncSession or Unshared Rejection
+  SRV-->>CLI: SyncAck (accepted: true)
+
+  loop Bidirectional sync::State Rounds (Max 128 Rounds)
+    CLI->>SVC: session.generate_next_message() -> short lock -> step_sync_generate
+    opt Outbound sync::Message bytes present
+      CLI->>SRV: Message::Binary (encoded sync::Message)
+      SRV->>PSVC: session.receive_message() -> step_sync_receive
+      PSVC->>DISK: Flush doc.automerge then sync_state
+    end
+    SRV->>PSVC: session.generate_next_message()
+    opt Peer sync::Message bytes present
+      SRV-->>CLI: Message::Binary (encoded sync::Message)
+      CLI->>SVC: session.receive_message() -> step_sync_receive
+      SVC->>DISK: Flush doc.automerge then sync_state
+    end
+  end
+
+  CLI->>SRV: SyncEnd (converged: true)
+  CLI->>SVC: session.finalize(true) -> finish_sync_session
+  SVC->>DISK: Save final sync_state (+ init last_seen_heads if initial pull)
+  CLI-->>UI: SyncSessionOutcome -> refresh WorkspaceSnapshot
+```
+
+*Figure 1: Complete lock-free-over-I/O synchronization sequence showing optional mDNS discovery, shared-only catalog filtering (`FR-018`), bidirectional `automerge::sync::State` rounds, atomic persistence per round, and initial-pull `last_seen_heads` initialization (`FR-024`).*
+
+### 2.1 Session State Machine
+
+```mermaid
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> DiscoveringOrConnecting : fetch_peer_catalog / sync_with_peer
+  DiscoveringOrConnecting --> PeerUnreachableOrRejected : TCP/WS timeout or refused (FR-013)
+  DiscoveringOrConnecting --> CatalogExchanging : CatalogRequest
+  CatalogExchanging --> Idle : CatalogResponse delivered
+  DiscoveringOrConnecting --> NegotiatingSyncSession : SyncStart (doc_id)
+  NegotiatingSyncSession --> PeerUnreachableOrRejected : SyncAck (accepted false) or ProtocolError
+  NegotiatingSyncSession --> ExchangingRounds : SyncAck (accepted true)
+  ExchangingRounds --> PersistingProgress : Receive Message::Binary
+  PersistingProgress --> ExchangingRounds : Flush doc.automerge -> sync_state OK
+  PersistingProgress --> InterruptedPartialSaved : LocalStore PersistenceError
+  ExchangingRounds --> InterruptedPartialSaved : Socket drop / timeout / max rounds exceeded (FR-020)
+  ExchangingRounds --> Converged : Both sides quiescent + SyncEnd (converged true)
+  Converged --> Idle : finalize(true) persists sync_state (+ init last_seen on first pull)
+  InterruptedPartialSaved --> Idle : finalize(false) keeps partial doc + sync_state, returns TransportInterrupted
+  PeerUnreachableOrRejected --> Idle : Non-blocking error banner, local edits untouched
+```
+
+*Figure 2: Sync session lifecycle state machine highlighting non-blocking unreachable-peer termination (`FR-013`) and incremental partial-progress preservation across mid-stream disconnects (`FR-020`).*
+
+---
+
+## 3. Initial Document Pull vs. Incremental Merge Semantics (`FR-018`, `FR-024`)
+
+`open_outbound_sync_session` handles two distinct starting conditions cleanly:
+
+1. **First-Time Pull (`doc_id` absent from `LocalStore`):**
+   - `WeftService` initializes an in-memory `WeftDocument::empty_for_sync(doc_id, local_actor)` (with empty `AutoCommit` so it creates zero conflicting genesis root `ObjId`s per [[Data-Model]] §2) and starts with a fresh `automerge::sync::State::new()`.
+   - Because `store.load_last_seen(&doc_id, &local_user_id)` is `None`, `is_initial_pull` is set to `true`.
+   - If the connection fails or is rejected *before* any `Message::Binary` payload is received (`step_sync_receive` never ran), `finish_sync_session` leaves no phantom empty document on disk.
+   - Once the initial pull receives frames and reaches convergence (`converged == true`), `finish_sync_session` writes `last_seen_heads = current_heads` as Stage 3 of the atomic flush sequence (`doc.automerge` -> `sync_state` -> `last_seen.json`) per [[ADR-0005-Local-Persistence-and-Crash-Recovery]] §3. Thus the joining user opens the document in `ReviewState::Synced` with zero false historical backlog (`AC-024`), while full document history remains inspectable on demand (`FR-024`).
+   - If an initial pull drops mid-transfer (`converged == false`) after partial changes were saved, `last_seen_heads` stays uninitialized (`None`); on subsequent reconnection and convergence, `store.load_last_seen` is still `None`, so `finish_sync_session` sets `last_seen_heads = current_heads` cleanly upon full initial convergence.
+2. **Subsequent Incremental Sync (`doc_id` already exists locally):**
+   - `WeftService` ensures `doc_id` is loaded in `active_docs`, flushes any pending uncommitted local mutations (`flush_commit()` + `save_doc_bytes`), and loads `sync_states/<peer_key>.bin` if present (decoding with `automerge::sync::State::decode`).
+   - `is_initial_pull` is `false` whenever `load_last_seen` is already `Some(_)`.
+   - Upon completion (whether `converged == true` or interrupted), `last_seen_heads` is **never** modified (`FR-024`, `FR-030`). Remote changes merged into `doc.automerge` immediately transition `ReviewState` to `Unreviewed` when any remote or multi-author change exists between `last_seen_heads` and `current_heads` (`FR-025`).
+
+---
+
+## 4. Interrupted-Transfer Recovery, Convergence Termination & Fault Cases
+
+### 4.1 Per-Round Atomic Checkpoint (`FR-020`, `NFR-004`)
+
+Every inbound `sync::Message` applied inside `step_sync_receive` flushes in strict dependency order (detailed in [[Persistence-and-Transport]] §2):
+
+1. Decode binary frame via `automerge::sync::Message::decode(msg_bytes)` (invalid payloads return `Err(WeftError::ProtocolError(...))` without mutating document state).
+2. Apply to `WeftDocument` via `doc.receive_sync_message(&mut sync_state, decoded)`.
+3. Persist `doc.automerge` via `store.save_doc_bytes(&doc_id, &doc.save())`.
+4. Persist `sync_state` via `store.save_sync_state(&doc_id, peer_key, &sync_state.encode())`.
+
+If a socket drops on round $k > 0$:
+- Rounds $1 \dots k-1$ are already durably committed in `doc.automerge` and `sync_states/<peer_key>.bin`.
+- `LanSyncClient` invokes `handler.finalize(false)` and returns `Err(WeftError::TransportInterrupted { endpoint, partial_state_saved: k > 1, detail })`.
+- On the next sync session with the same `peer_key`, both peers exchange bloom filters / shared heads starting from the persisted `sync::State`, sending only the delta heads still missing (`AC-020`, `AC-036`).
+
+### 4.2 Corrupted `sync::State` Cache Recovery (`UC-014` `7b`)
+
+If `automerge::sync::State::decode(&bytes)` fails when loading `sync_states/<peer_key>.bin` during `open_outbound_sync_session` or `open_inbound_sync_session`:
+- `WeftService` logs a redacted diagnostic (`doc_id`, sanitized `peer_key`, error code — zero document text per `NFR-010`), discards the corrupted cache in memory, and falls back to `automerge::sync::State::new()`.
+- `doc.automerge` and `last_seen.json` remain untouched, and Automerge's content-addressed `sync::State::new()` handshake converges cleanly without duplicating changes.
+
+### 4.3 Convergence Termination & Non-Blocking Timeouts (`FR-013`)
+
+- **Connect Timeout (`LanSyncClient::new(connect_timeout_ms)`):** TCP connect and WebSocket upgrade are wrapped in explicit `tokio::time::timeout`. Refused or unreachable addresses return `Err(WeftError::PeerUnreachable { endpoint, detail })` promptly while local editing continues uninterrupted (`AC-013`).
+- **Round & Frame Bounds:** Each exchange loop enforces an idle frame timeout and a hard round ceiling (`MAX_SYNC_ROUNDS = 128`, verified in `spikes/move-tree-spike/` where 2-peer convergence takes 2–4 messages). Exceeding the bound invokes `finalize(false)` and surfaces `WeftError::TransportInterrupted` rather than spinning indefinitely.
+- **Unshared / Missing Document Rejection:** If the remote server rejects `SyncStart` via `SyncAck { accepted: false, reason }`, `LanSyncClient` returns `Err(WeftError::ProtocolError(reason))` cleanly without modifying local files.
+
+---
+
+## 5. On-Demand Sync Cadence & Future Auto-Sync Extensibility (`FR-019`)
+
+Weft deliberately triggers synchronization **on demand** upon explicit `ACT-1` action (`UC-020`):
+- Eliminates mid-typing merge churn while collaborating locally (`[SRC-15]`, `[[2026-12-09-weft-design]]` §5.3).
+- Ensures identical experimental conditions between `StudyMode::Review` and `StudyMode::SilentMerge` (`FR-031`, `NFR-012`).
+
+**Extensibility Path for Future Automatic Sync:** Because all sync coordination passes through `WeftService::sync_with_peer(&Arc<Mutex<Self>>, &dyn SyncTransport, peer, peer_key, doc_id)` without holding locks across network I/O, a future background scheduler (e.g., periodic timer or mDNS peer-arrival listener in `apps/desktop/src-tauri`) can invoke `sync_with_peer` for session-shared documents **with zero changes to `WeftDocument`, `SyncRoundHandler`, `LocalStore`, or the `last_seen_heads` review state machine**. Because `sync_with_peer` never advances `last_seen_heads` on already-joined documents, even automatic background sync preserves every incoming peer edit inside the user's `Unreviewed` catch-up digest.
