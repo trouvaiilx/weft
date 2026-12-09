@@ -33,6 +33,13 @@ pub(crate) fn normalize_line_endings(input: &str) -> String {
     input.replace("\r\n", "\n")
 }
 
+pub(crate) fn current_epoch_ms() -> i64 {
+    let dur = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    i64::try_from(dur.as_millis()).unwrap_or(i64::MAX)
+}
+
 /// Verifies every `ChangeHash` in `heads` exists in `doc` before historical `ReadDoc::*_at` reads.
 pub(crate) fn validate_heads(doc: &AutoCommit, heads: &[ChangeHash]) -> Result<(), WeftError> {
     for hash in heads {

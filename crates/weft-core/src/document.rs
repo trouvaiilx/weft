@@ -8,13 +8,14 @@ use automerge::{
     ActorId, AutoCommit, ChangeHash, ObjId, ObjType, ReadDoc, ScalarValue, Value, ROOT,
 };
 
+use crate::archive::{decode_weft_archive, encode_weft_archive};
 use crate::attribution::{add_rationale_checkpoint_impl, get_checkpoints_impl};
 use crate::diff::{changes_between_impl, compute_digest_impl};
 use crate::error::WeftError;
 use crate::order_key::{fractional_between, fractional_keys_between};
 use crate::projection::{
-    crdt_err, ensure_root_map, normalize_line_endings, project_snapshot, root_map_id, ACTORS_KEY,
-    CHECKPOINTS_KEY, NODES_KEY,
+    crdt_err, current_epoch_ms, ensure_root_map, normalize_line_endings, project_snapshot,
+    root_map_id, validate_heads, ACTORS_KEY, CHECKPOINTS_KEY, NODES_KEY,
 };
 use crate::traits::{DefaultRngJitter, JitterSource};
 use crate::types::{CheckpointId, CheckpointRecord, DiffDigest, DocumentId, NodeId, ProjectedTree};
@@ -536,6 +537,98 @@ impl WeftDocument {
             target_heads,
             local_actor_ids,
         )
+    }
+
+    /// Serializes the document and metadata into a portable `.weft` archive payload (`FR-031`).
+    pub fn export_weft(
+        &mut self,
+        last_seen_heads: Option<&[ChangeHash]>,
+    ) -> Result<Vec<u8>, WeftError> {
+        let bytes = self.save();
+        if let Some(heads) = last_seen_heads {
+            validate_heads(&self.doc, heads)?;
+        }
+        let title = self.title()?;
+        encode_weft_archive(
+            self.doc_id,
+            title,
+            current_epoch_ms(),
+            &bytes,
+            last_seen_heads,
+        )
+    }
+
+    /// Imports a `.weft` archive payload into a validated `WeftDocument` plus optional local checkpoint (`FR-031`).
+    pub fn import_weft(
+        archive_bytes: &[u8],
+        local_actor: ActorId,
+    ) -> Result<(Self, Option<Vec<ChangeHash>>), WeftError> {
+        let (doc_id, mut doc, last_seen) = decode_weft_archive(archive_bytes, local_actor)?;
+        let last_committed_heads = doc.get_heads();
+        Ok((
+            Self {
+                doc_id,
+                doc,
+                last_committed_heads,
+            },
+            last_seen,
+        ))
+    }
+
+    /// Returns the number of uncommitted operations currently open in Automerge.
+    pub fn pending_ops(&self) -> usize {
+        self.doc.pending_ops()
+    }
+
+    /// Validates that every `ChangeHash` in `heads` exists in this document DAG.
+    pub fn validate_heads(&self, heads: &[ChangeHash]) -> Result<(), WeftError> {
+        validate_heads(&self.doc, heads)
+    }
+
+    /// Updates the Automerge replica actor if it differs from `actor`.
+    pub(crate) fn set_actor(&mut self, actor: ActorId) {
+        if self.doc.get_actor() != &actor {
+            self.doc.set_actor(actor);
+            self.last_committed_heads = self.doc.get_heads();
+        }
+    }
+
+    /// Ensures `root.actors[local_actor_hex]` exists and matches `display_name` (preserving `first_seen_ms`).
+    pub(crate) fn ensure_actor_upserted(
+        &mut self,
+        display_name: &str,
+        now_ms: i64,
+    ) -> Result<(), WeftError> {
+        let trimmed = display_name.trim();
+        let actor_hex = self.actor_id_hex();
+        let needs_upsert = match root_map_id(&self.doc, ACTORS_KEY, None)? {
+            None => true,
+            Some(actors_obj) => match self.doc.get(&actors_obj, &actor_hex).map_err(crdt_err)? {
+                Some((Value::Object(ObjType::Map), actor_obj)) => {
+                    match self.doc.get(&actor_obj, "display_name").map_err(crdt_err)? {
+                        Some((val, _)) => val.as_str() != Some(trimmed),
+                        None => true,
+                    }
+                }
+                _ => true,
+            },
+        };
+        if needs_upsert {
+            self.upsert_actor(trimmed, now_ms)?;
+        }
+        Ok(())
+    }
+
+    /// Returns `true` if `actor` already has an entry in `root.actors`.
+    pub(crate) fn participates_actor(&self, actor: &ActorId) -> Result<bool, WeftError> {
+        let Some(actors_obj) = root_map_id(&self.doc, ACTORS_KEY, None)? else {
+            return Ok(false);
+        };
+        let actor_hex = actor.to_hex_string();
+        Ok(matches!(
+            self.doc.get(&actors_obj, &actor_hex).map_err(crdt_err)?,
+            Some((Value::Object(ObjType::Map), _))
+        ))
     }
 
     /// Returns cached committed frontier heads without closing open transactions.
