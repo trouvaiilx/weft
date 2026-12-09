@@ -39,9 +39,9 @@ This register provides the single canonical bibliography (`SRC-01`–`SRC-28`) c
 | **SRC-09** | Chawathe, Rajaraman, Garcia-Molina, Widom | 1996 | *Change Detection in Hierarchically Structured Information* | ACM SIGMOD '96, pp. 493–504 | `10.1145/233269.233366` | 2026-12-09 | Tier 1 |
 | **SRC-10** | Falleri, Morandat, Blanc, Martinez, Monperrus | 2014 | *Fine-grained and Accurate Source Code Differencing* | ACM/IEEE ASE '14, pp. 313–324 | `10.1145/2642937.2642982` | 2026-12-09 | Tier 1 |
 | **SRC-11** | Dourish, Bellotti | 1992 | *Awareness and Coordination in Shared Workspaces* | ACM CSCW '92, pp. 107–114 | `10.1145/143457.143468` | 2026-12-09 | Tier 1 |
-| **SRC-12** | Gutwin, Greenberg | 2002 | *A Descriptive Framework of Workspace Awareness for Real-Time Groupware* | Computer Supported Cooperative Work (CSCW) | `10.1023/A:1021271517844` | 2026-12-09 | Tier 1 |
+| **SRC-12** | Gutwin, Greenberg | 2002 | *A Descriptive Framework of Workspace Awareness for Real-Time Groupware* | Computer Supported Cooperative Work (CSCW), Vol. 11(3–4), pp. 411–446 | `10.1023/A:1021271517844` | 2026-12-09 | Tier 1 |
 | **SRC-13** | Tam, Greenberg | 2006 | *A framework for asynchronous change awareness in collaborative documents and workspaces* | Int. J. Human-Computer Studies, 64(7), pp. 583–598 | `10.1016/j.ijhcs.2006.02.004` | 2026-12-09 | Tier 1 |
-| **SRC-14** | Claessen, Hughes | 2000 | *QuickCheck: A Lightweight Tool for Random Testing of Haskell Programs* | ACM ICFP '00 | `10.1145/351240.351266` | 2026-12-09 | Tier 1 |
+| **SRC-14** | Claessen, Hughes | 2000 | *QuickCheck: A Lightweight Tool for Random Testing of Haskell Programs* | ACM ICFP '00, pp. 268–279 | `10.1145/351240.351266` | 2026-12-09 | Tier 1 |
 | **SRC-15** | McKelvey, Jenson, Wagner, Cook, Kleppmann | 2023 | *Upwelling: Combining real-time collaboration with version control for writers* | Ink & Switch | https://www.inkandswitch.com/upwelling/ | 2026-12-09 | Tier 3 |
 | **SRC-16** | Wallace, Evan | 2019+ | *How Figma's multiplayer technology works* & *CRDT: Fractional Indexing* | Figma Engineering / MadeByEvan | https://www.figma.com/blog/how-figmas-multiplayer-technology-works / https://madebyevan.com/algos/crdt-fractional-indexing | 2026-12-09 | Tier 3 |
 | **SRC-17** | Automerge Contributors | `v0.12.0` | *`automerge` Rust Crate & API Docs (MIT)* | crates.io / docs.rs / automerge.org | https://crates.io/crates/automerge / https://docs.rs/automerge/0.12.0/automerge/ | 2026-12-09 | Tier 2 |
@@ -85,11 +85,11 @@ This register provides the single canonical bibliography (`SRC-01`–`SRC-28`) c
   - **Relevance:** Demonstrates why line-based text diffs misrepresent structural moves and shows how AST/tree differencing preserves move intent.
 - **SRC-11 — Dourish & Bellotti (1992):** Paul Dourish and Victoria Bellotti. *Awareness and Coordination in Shared Workspaces*. *ACM CSCW '92*, Toronto, Canada, pp. 107–114. DOI: https://doi.org/10.1145/143457.143468 (Accessed `2026-12-09`).
   - **Relevance:** Establishes shared workspace awareness theory and contrasts passive shared feedback against active provider-burdening status reporting (informing Weft's optional rationale policy).
-- **SRC-12 — Gutwin & Greenberg (2002):** Carl Gutwin and Saul Greenberg. *A Descriptive Framework of Workspace Awareness for Real-Time Groupware*. *Computer Supported Cooperative Work (CSCW)*. DOI: https://doi.org/10.1023/A:1021271517844 (Accessed `2026-12-09`).
+- **SRC-12 — Gutwin & Greenberg (2002):** Carl Gutwin and Saul Greenberg. *A Descriptive Framework of Workspace Awareness for Real-Time Groupware*. *Computer Supported Cooperative Work (CSCW)*, Vol. 11(3–4), pp. 411–446. DOI: https://doi.org/10.1023/A:1021271517844 (Accessed `2026-12-09`).
   - **Relevance:** Classifies real-time workspace awareness dimensions (*who, what, where*), contrasting synchronous cursor awareness with Weft's asynchronous catch-up review scope.
 - **SRC-13 — Tam & Greenberg (2006):** James Tam and Saul Greenberg. *A framework for asynchronous change awareness in collaborative documents and workspaces*. *International Journal of Human-Computer Studies*, Vol. 64, Issue 7, pp. 583–598. DOI: https://doi.org/10.1016/j.ijhcs.2006.02.004 (Accessed `2026-12-09`).
   - **Relevance:** Directly frames asynchronous change awareness after absence (*what changed, where, who changed it, when, and how*) and motivates `last_seen`-anchored catch-up digests (`OBJ-4`, `OBJ-6`).
-- **SRC-14 — Claessen & Hughes (2000):** Koen Claessen and John Hughes. *QuickCheck: A Lightweight Tool for Random Testing of Haskell Programs*. *ACM ICFP '00*. DOI: https://doi.org/10.1145/351240.351266 (Accessed `2026-12-09`).
+- **SRC-14 — Claessen & Hughes (2000):** Koen Claessen and John Hughes. *QuickCheck: A Lightweight Tool for Random Testing of Haskell Programs*. *ACM ICFP '00*, pp. 268–279. DOI: https://doi.org/10.1145/351240.351266 (Accessed `2026-12-09`).
   - **Relevance:** Foundational property-based testing and shrinking paradigm informing `weft-eval` randomized offline-edit convergence verification (`OBJ-5`).
 
 ### Group B: Research-Lab Reports & Algorithm Specifications (`SRC-15`..`SRC-16`)
@@ -122,7 +122,7 @@ This register provides the single canonical bibliography (`SRC-01`–`SRC-28`) c
   - **Relevance:** Direct comparison benchmark against Automerge (`v0.12.0`) and Weft's structural move model.
 - **SRC-25 — Git Official Reference Manual:** Git Project. `git-diff` (`-M`/`--find-renames`, `-C`/`--find-copies`) and `git-log` (`--follow`, commit message history). URLs: https://git-scm.com/docs/git-diff | https://git-scm.com/docs/git-log (Accessed `2026-12-09`).
   - **Relevance:** Reference baseline for similarity-heuristic rename detection and explicit commit-time rationale messages.
-- **SRC-26 — Notion Help Center:** Notion Labs, Inc. Official documentation on Page History (timeline snapshots and full-page restore) and Offline Mode (per-page manual/plan-gated offline caching synced to Notion servers). URL: https://www.notion.com/help (Accessed `2026-12-09`).
+- **SRC-26 — Notion Help Center:** Notion Labs, Inc. Official documentation on Page History (timeline snapshots and full-page restore) and Offline Mode (manual per-page offline caching across plans; automatic recent/favorite caching gated to Business/Enterprise plans, synced to Notion servers). URL: https://www.notion.com/help (Accessed `2026-12-09`).
   - **Relevance:** Cloud-centred hierarchical workspace baseline identified in [[Project-Charter]] problem analysis.
 - **SRC-27 — Google Docs Editors Help:** Google LLC. Official documentation on Version History, browser-cache offline editing limits (same-device/profile requirement prior to server sync), and Suggesting Mode. URL: https://support.google.com/docs (Accessed `2026-12-09`).
   - **Relevance:** Real-time cloud editor baseline illustrating offline cache fragility and synchronous-first history limitations.

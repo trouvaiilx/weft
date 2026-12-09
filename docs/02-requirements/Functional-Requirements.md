@@ -21,13 +21,14 @@ related:
   - "[[Requirements-Overview]]"
   - "[[Non-Functional-Requirements]]"
   - "[[Acceptance-Criteria]]"
+  - "[[Use-Case-Catalogue]]"
 ---
 
 # Functional Requirements
 
 > **Status:** `Proposed` (Contains `Approved` requirements directly mandated by [[Project-Charter]] / [[Project-Outline-Reference]] and `[User decision]` rules in [[2026-12-09-weft-design]]—with zero `OQ-*`, `[Agent call]`, or `Proposed` dependencies—alongside `Proposed` requirements whose mechanisms or dependencies rely on `[Agent call]` choices, Stage 3 ADRs `OQ-01`..`OQ-08`, or `Proposed` upstream requirements.)
 
-This specification defines 32 atomic, testable functional requirements (`FR-001`..`FR-032`) organized across seven cohesive groups. Detailed actor-goal flows (`UC-001`..`UC-036`) reside in `Use-Case-Catalogue.md`, and observable verification steps (`AC-001`..`AC-032`) reside in [[Acceptance-Criteria]]. Explicit scope exclusions are documented in [[Requirements-Overview]] and [[Scope-and-Boundaries]].
+This specification defines 32 atomic, testable functional requirements (`FR-001`..`FR-032`) organized across seven cohesive groups. Detailed actor-goal flows (`UC-001`..`UC-036`) reside in [[Use-Case-Catalogue]], and observable verification steps (`AC-001`..`AC-032`) reside in [[Acceptance-Criteria]]. Explicit scope exclusions are documented in [[Requirements-Overview]] and [[Scope-and-Boundaries]].
 
 ---
 
@@ -75,7 +76,7 @@ This specification defines 32 atomic, testable functional requirements (`FR-001`
 
 ### FR-005: Add Node at Root or Beneath Parent
 
-- **Statement:** The system shall allow the local user (`ACT-1`) to create a new node at the document root (`parent_id = None`) or beneath an existing live parent node, initializing a unique UUID `NodeId`, a `title`, an Automerge `Text` `body`, `deleted = false`, and an initial sibling `order_key`.
+- **Statement:** The system shall allow the local user (`ACT-1`) to create a new node at the document root (`parent_id = None`) or beneath an existing live parent node, initializing a unique UUID `NodeId`, a `title`, an Automerge `Text` `body`, `deleted = false`, and an initial sibling position.
 - **Rationale / Source:** Implements the `add`/`create` structural operation on flat-map tree nodes (`OBJ-3`, [[2026-12-09-weft-design]] §5.1, `[SRC-16]`).
 - **MoSCoW Priority:** `Must` — One of the five core operations in [[Project-Charter]] (Release Tier: `MVP`).
 - **Acceptance Criteria:** `AC-005`
@@ -111,7 +112,7 @@ This specification defines 32 atomic, testable functional requirements (`FR-001`
 
 ### FR-009: Move Node to Different Parent
 
-- **Statement:** The system shall allow the local user (`ACT-1`) to reparent a live node by updating its `parent_id` (and target sibling `order_key`) to another live node or the document root while preserving its `NodeId`, `title`, `body`, and attached descendants (`move` operation), and shall reject local move requests that place a node beneath itself or any of its own live descendants.
+- **Statement:** The system shall allow the local user (`ACT-1`) to reparent a live node by updating its `parent_id` (and target sibling position) to another live node or the document root while preserving its `NodeId`, `title`, `body`, and attached descendants (`move` operation), and shall reject local move requests that place a node beneath itself or any of its own live descendants.
 - **Rationale / Source:** Delivers identity-preserving hierarchical reparenting rather than delete-plus-recreate (`OBJ-3`, [[Related-Systems-Review]] §4, `[SRC-04]`, `[SRC-10]`).
 - **MoSCoW Priority:** `Must` — One of the five core operations in [[Project-Charter]] (Release Tier: `MVP`).
 - **Acceptance Criteria:** `AC-009`
@@ -300,7 +301,7 @@ This specification defines 32 atomic, testable functional requirements (`FR-001`
 
 - **Statement:** The system shall generate an attributed change digest from Automerge change history (`get_changes`) that displays each contributor's `display_name` (disambiguated by short `ActorId` suffix when names collide, or `Unknown actor (<short-id>)` when unmapped), shows explicit author rationale notes when recorded or `"No rationale note provided"` when absent, and flags nodes impacted by multiple operations or multiple authors with all contributing facets and authors rather than flattening them.
 - **Rationale / Source:** Prevents fabricated intent, unmapped identity guesswork, and misleading single-label summaries on concurrent compound edits (`OBJ-4`, `OBJ-7`, [[Stakeholders-and-Actors]] §4, `[SRC-05]`, `OQ-07`, `OQ-08`; optionally incorporates rationale metadata produced via `FR-026` when present, falling back to `"No rationale note provided"` when absent).
-- **MoSCoW Priority:** `Must` — Enforces truthful attribution and multi-author visibility (`OBJ-4`, Master Prompt Principles 6–7) (Release Tier: `MVP`).
+- **MoSCoW Priority:** `Must` — Enforces truthful attribution and multi-author visibility (`OBJ-4`, [[Scope-and-Boundaries]], [[Stakeholders-and-Actors]] §4, [[2026-12-09-weft-design]] §5.4–§5.5) (Release Tier: `MVP`).
 - **Acceptance Criteria:** `AC-028`
 - **Dependencies & Related Use Cases:** Dependencies: `FR-015`, `FR-027` | Related UCs: `UC-028`, `UC-029`
 - **Status:** `Proposed`

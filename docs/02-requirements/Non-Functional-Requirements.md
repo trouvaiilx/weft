@@ -13,6 +13,7 @@ related:
   - "[[Project-Charter]]"
   - "[[Scope-and-Boundaries]]"
   - "[[Stakeholders-and-Actors]]"
+  - "[[Documentation-Conventions]]"
   - "[[Open-Questions-and-Assumptions]]"
   - "[[Literature-Review]]"
   - "[[Related-Systems-Review]]"
@@ -24,7 +25,7 @@ related:
 
 # Non-Functional Requirements
 
-> **Status:** `Proposed` (Separates `Approved` baseline project/architectural mandates—with zero `OQ-*` or `[Agent call]` dependencies—from `Proposed` requirements relying on `[Agent call]` mechanisms, `OQ-01`..`OQ-08`, or empirical baseline protocols awaiting Stage 3 ADRs and Stage 5–7 characterization. In strict compliance with Master Prompt §2.3, **zero arbitrary numeric pass/fail thresholds** are invented prior to baseline measurement.)
+> **Status:** `Proposed` (Separates `Approved` baseline project/architectural mandates—with zero `OQ-*` or `[Agent call]` dependencies—from `Proposed` requirements relying on `[Agent call]` mechanisms, `OQ-01`..`OQ-08`, or empirical baseline protocols awaiting Stage 3 ADRs and Stage 5–7 characterization. In strict compliance with [[Documentation-Conventions]] §5, [[Scope-and-Boundaries]] §2, and [[2026-12-09-weft-design]] §6, **zero arbitrary numeric pass/fail thresholds** are invented prior to baseline measurement.)
 
 This specification defines 12 verifiable non-functional requirements (`NFR-001`..`NFR-012`). Observable verification criteria (`AC-033`..`AC-044`) reside in [[Acceptance-Criteria]].
 
@@ -56,7 +57,7 @@ This specification defines 12 verifiable non-functional requirements (`NFR-001`.
 
 - **Category:** Availability & Local-First Autonomy
 - **Statement:** The system shall support complete local document lifecycle operations, tree authoring (`add`, `edit`, `rename`, `delete`, `move`), local persistence, semantic diff inspection over already-synced history, and per-user last-seen review state advancement with zero network interfaces active and zero outbound network calls.
-- **Rationale / Source:** Directly fulfills the local-first primary-copy requirement (`OBJ-3`, `OBJ-4`, `[SRC-01]`, Master Prompt Principle 5).
+- **Rationale / Source:** Directly fulfills the local-first primary-copy requirement (`OBJ-3`, `OBJ-4`, `[SRC-01]`, [[Project-Charter]] §2, [[Scope-and-Boundaries]] §1).
 - **MoSCoW Priority:** `Must` — Defining architectural requirement of Weft's offline-first design (Release Tier: `MVP`).
 - **Verification Method:** Automated integration tests executing full local create/edit/restart/review workflows in an environment with network transport disabled or unreachable, verifying zero network dependencies and zero blocking errors.
 - **Acceptance Criteria:** `AC-035`
@@ -77,7 +78,7 @@ This specification defines 12 verifiable non-functional requirements (`NFR-001`.
 ### NFR-005: Scalability and Graduated Performance Characterization
 
 - **Category:** Performance & Resource Characterization
-- **Statement:** The system shall support empirical characterization of synchronization latency, projection/diff computation time, peak resident memory (RSS), and on-disk storage growth across graduated workload profiles (`50`, `500`, and `2,000` nodes combined with `100`, `1,000`, and `10,000` accumulated Automerge changes), without imposing arbitrary unverified upfront latency cutoffs (Master Prompt §2.3) and testing the working assumption of responsive in-memory rendering under 2,000 nodes (`ASM-01`).
+- **Statement:** The system shall support empirical characterization of synchronization latency, projection/diff computation time, peak resident memory (RSS), and on-disk storage growth across graduated workload profiles (`50`, `500`, and `2,000` nodes combined with `100`, `1,000`, and `10,000` accumulated Automerge changes), without imposing arbitrary unverified upfront latency cutoffs ([[Documentation-Conventions]] §5, [[2026-12-09-weft-design]] §6) and testing the working assumption of responsive in-memory rendering under 2,000 nodes (`ASM-01`).
 - **Rationale / Source:** Directly implements `OBJ-5` performance evaluation while maintaining scientific honesty regarding unmeasured numeric targets (`[[Literature-Review]]` §7, `[SRC-18]`, `[SRC-21]`, `ASM-01`).
 - **MoSCoW Priority:** `Must` — Mandatory empirical evaluation requirement for `OBJ-5` (Release Tier: `Evaluation / Extended`).
 - **Verification Method:** Parameterized `criterion` benchmark suites in `weft-eval` recording median/p95 sync time, diff time, peak RSS memory, and serialized byte size across the 3x3 node-count vs. change-history matrix, documented in Stage 5/7 evaluation reports.
@@ -89,7 +90,7 @@ This specification defines 12 verifiable non-functional requirements (`NFR-001`.
 
 - **Category:** Functional Accuracy & Explainability
 - **Statement:** The system shall classify structural and content changes between `last_seen_heads` and `target_heads` with verifiable accuracy measured via precision, recall, and F1 score against scripted ground-truth operation histories (`add`, `delete`, `rename`, `edit`, `move`), while surfacing compound multi-operation or multi-author ambiguities explicitly rather than fabricating simplified labels.
-- **Rationale / Source:** Operationalizes Master Prompt Principle 4 ("convergence is not reviewability") and `OBJ-5` diff-accuracy evaluation (`[[Literature-Review]]` §5 & §7, `[SRC-10]`, `OQ-08`).
+- **Rationale / Source:** Operationalizes Weft's core premise that CRDT convergence alone is not reviewability ([[Project-Charter]] §2, [[Related-Systems-Review]] §4, [[2026-12-09-weft-design]] §1.2) and `OBJ-5` diff-accuracy evaluation ([[Literature-Review]] §5 & §7, `[SRC-10]`, `OQ-08`).
 - **MoSCoW Priority:** `Must` — Mandatory quality attribute proving the semantic diff layer works beyond raw CRDT merging (Release Tier: `MVP`).
 - **Verification Method:** Ground-truth semantic-diff scoring harness in `weft-eval` replaying labeled edit scenarios (isolated operations, moved+edited nodes, moved+renamed nodes, cyclic moves, delete-vs-child rescues) and computing per-class and aggregate precision, recall, F1, and conflict-flag detection rates.
 - **Acceptance Criteria:** `AC-038`
@@ -100,7 +101,7 @@ This specification defines 12 verifiable non-functional requirements (`NFR-001`.
 
 - **Category:** Trust Transparency & Epistemic Integrity
 - **Statement:** The system shall present only attribution metadata (`ActorId` / mapped `display_name`) and explicit author-supplied rationale notes actually recorded in Automerge history, displaying explicit fallback indicators (`Unknown actor (<short-id>)`, short `ActorId` disambiguation on name collisions, and `"No rationale note provided"`) whenever metadata is absent or ambiguous, and shall never fabricate authors or guess author intent.
-- **Rationale / Source:** Enforces Master Prompt Principles 6–7 and unauthenticated-LAN honesty grounded in `[SRC-05]` and `[SRC-11]` (`OBJ-4`, `OBJ-7`, [[Stakeholders-and-Actors]] §4, `ASM-02`, `OQ-07`).
+- **Rationale / Source:** Enforces truthful attribution, missing-rationale honesty, and unauthenticated-LAN transparency grounded in `[SRC-05]` and `[SRC-11]` (`OBJ-4`, `OBJ-7`, [[Scope-and-Boundaries]] §1–§2, [[Stakeholders-and-Actors]] §4, [[2026-12-09-weft-design]] §5.4–§5.5, `ASM-02`, `OQ-07`).
 - **MoSCoW Priority:** `Must` — Non-negotiable academic and architectural integrity property (Release Tier: `MVP`).
 - **Verification Method:** Automated adversarial unit/integration tests in `weft-core` and UI inspection verifying fallback strings on missing `actors` profiles, duplicate `display_name` collisions, and changes committed without rationale notes, plus Stage 7 trust-boundary documentation review.
 - **Acceptance Criteria:** `AC-039`
@@ -144,7 +145,7 @@ This specification defines 12 verifiable non-functional requirements (`NFR-001`.
 
 - **Category:** Testability & Scientific Reproducibility
 - **Statement:** The system shall ensure reproducible automated evaluation by pinning Rust (`Cargo.lock`) and frontend (`pnpm-lock.yaml`) dependencies, supporting deterministic fixed RNG seeds for `proptest` scenario replay (`weft-eval`), and recording full benchmark environment parameters (OS, CPU, Rust/Automerge versions, workload counts) alongside every evaluation run.
-- **Rationale / Source:** Enforces Master Prompt Principle 11 and academic evaluation rigor (`OBJ-5`, `OBJ-7`, `[SRC-20]`, `[SRC-21]`, `OQ-06`).
+- **Rationale / Source:** Enforces reproducible academic evaluation rigor and zero fabricated evidence (`OBJ-5`, `OBJ-7`, [[Scope-and-Boundaries]] §2, [[Documentation-Conventions]] §5, [[2026-12-09-weft-design]] §2.1, `[SRC-20]`, `[SRC-21]`, `OQ-06`).
 - **MoSCoW Priority:** `Must` — Essential for credible, repeatable verification in Stage 7 (Release Tier: `MVP`).
 - **Verification Method:** Running `weft-eval` twice with identical seed and lockfile configurations and verifying identical counterexample reproduction and structured metadata output (versions, OS, parameters).
 - **Acceptance Criteria:** `AC-043`
