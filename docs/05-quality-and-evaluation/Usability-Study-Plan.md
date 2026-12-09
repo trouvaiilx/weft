@@ -71,35 +71,39 @@ flowchart LR
 
 ## 3. Parallel Task Scenarios (`Set A` and `Set B`) & Worksheet Questions
 
-Both `Set A` (e.g., *Software Architecture Specification Outline*) and `Set B` (e.g., *Research Project Planning Outline*) contain `16–20` live hierarchical nodes at `last_seen_heads = H0` and inject a controlled pre-scripted multi-peer offline delta (`H1`) synced via on-demand LAN sync:
+Both `Set A` (*Software Architecture Specification Outline*) and `Set B` (*Research Project Planning Outline*) contain `16–20` live hierarchical nodes at `last_seen_heads = H0`. Each scenario combines **6 remote peer changes** (`Slots 1–6`, authored offline by simulated collaborators `"Maya"` and `"Liam"` and synced into `H1` via on-demand LAN sync) plus **1 local solo-edit control** (`Slot 7`, committed locally under the participant's `ActorId` prior to sync to evaluate `FR-025` self-edit suppression):
 
-| Controlled Change Slot | `Set A` (16–20 Nodes) | `Set B` (16–20 Nodes) | Target Awareness Dimensions |
+| Controlled Scenario Slot | `Set A` (`16–20` Nodes) | `Set B` (`16–20` Nodes) | Target Awareness Dimensions |
 |---|---|---|---|
-| **1. Node Addition (`Add`)** | Peer `"Maya"` adds 1 new subsection beneath an existing branch | Peer `"Maya"` adds 1 new subsection beneath a parallel branch | `What`, `Where`, `Who` |
-| **2. Subtree Deletion (`Delete`)** | Peer `"Liam"` deletes a 2-node obsolete section | Peer `"Liam"` deletes a 2-node obsolete section | `What`, `Where` (prior path), `Who` |
-| **3. Title Rename (`Rename`)** | Peer `"Maya"` renames 1 existing heading | Peer `"Maya"` renames 1 existing heading | `What` (old vs. new title), `Where`, `Who` |
-| **4. Plain-Text Edit (`Edit`)** | Peer `"Liam"` modifies a specific paragraph inside a nested node | Peer `"Liam"` modifies a specific paragraph inside a nested node | `What` (exact text delta), `Where`, `Who` |
-| **5. Structural Reparent (`Move`)** | Peer `"Maya"` moves a node across top-level sections | Peer `"Maya"` moves a node across top-level sections | `What`, `Where` (old -> new parent path), `Who` |
-| **6. Compound / Conflict + Rationale Mix** | 1 node edited concurrently by `"Liam"` + participant's local baseline (`Move + Edit` or child rescue); 1 edit batch carries an explicit author rationale note (`FR-026`) while other edits carry `"No rationale note provided"` (`FR-028`) | Structurally symmetric multi-author node + 1 explicit author rationale batch + missing-rationale edits | `What`, `Where`, `Who` (both authors), `Why` (supplied note vs. honest `"none provided"`) |
+| **1. Node Addition (`Add`)** | Peer `"Maya"` adds 1 new subsection beneath an existing branch | Peer `"Maya"` adds 1 new subsection beneath a parallel branch | `What`, `Where`, `Who` (`"Maya"`) |
+| **2. Subtree Deletion (`Delete`)** | Peer `"Liam"` deletes a 2-node obsolete section | Peer `"Liam"` deletes a 2-node obsolete section | `What`, `Where` (prior path), `Who` (`"Liam"`) |
+| **3. Title Rename (`Rename`)** | Peer `"Maya"` renames 1 existing heading | Peer `"Maya"` renames 1 existing heading | `What` (old vs. new title), `Where`, `Who` (`"Maya"`) |
+| **4. Plain-Text Edit (`Edit`)** | Peer `"Liam"` modifies a specific paragraph inside a nested node | Peer `"Liam"` modifies a specific paragraph inside a nested node | `What` (exact text delta), `Where`, `Who` (`"Liam"`) |
+| **5. Structural Reparent (`Move`)** | Peer `"Maya"` moves a node across top-level sections | Peer `"Maya"` moves a node across top-level sections | `What`, `Where` (old -> new parent path), `Who` (`"Maya"`) |
+| **6. Compound / Conflict + Rationale Mix** | 1 node edited locally by participant during `H0` familiarization and concurrently modified offline by `"Liam"` (`Move + Edit` or child rescue); 1 remote edit batch carries an explicit author rationale note (`FR-026`) while other remote edits carry `"No rationale note provided"` (`FR-028`) | Structurally symmetric multi-author node (`"Liam"` + local) + 1 explicit author rationale batch + missing-rationale edits | `What`, `Where`, `Who` (`"Liam + local"`), `Why` (supplied note vs. honest `"none provided"`) |
+| **7. Solo-Edit Control (`Local Only`, `FR-025`)** | Designated non-conflicting `Control Node A` receives a scripted 1-line self-authored local edit committed under the participant's local `ActorId` during `H0` familiarization prior to sync, with zero remote peer edits | Structurally parallel `Control Node B` receives a scripted 1-line self-authored local edit under the participant's `ActorId` prior to sync, with zero remote peer edits | **Suppression Control:** Stays visible in tree but suppressed from `Review Mode` incoming digest (`solo_local_nodes_excluded == 1`); must **not** be reported as a peer change |
 
 ### 3.1 Session Procedure (Approx. 30–35 Minutes per Participant)
 
-1. **Consent & Briefing (5 min):** Verify signed consent form, assign anonymous ID (`P01`..`P12`), and explain both modes neutrally without guiding answers.
-2. **Sandbox Warm-Up (5 min):** Participant creates, edits, moves, and syncs a dummy 6-node sample document so basic tree navigation is familiar before timing starts.
-3. **Trial 1 (`Set A` under Assigned First Mode, ~8–10 min):** Participant opens `Set A` (with a copy of baseline state or printed baseline snapshot only in Silent-Merge? *Note:* In both modes participants use the live Weft desktop app after clicking `"Sync"`, inspecting the live document—without extra paper cheatsheets—matching real post-absence catch-up workflow). Timer starts immediately after sync finishes and stops when the participant submits the structured change-identification worksheet.
-4. **Trial 2 (`Set B` under Second Mode, ~8–10 min):** Same procedure on parallel `Set B` under the opposite mode.
-5. **Post-Study SUS & Brief Debrief (5–7 min):** Participant completes the 10-item **System Usability Scale (SUS)** and answers 4 short structured debrief questions.
+1. **Consent & Briefing (5 min):** Verify signed consent form, assign anonymous ID (`P01`..`P12`), and explain both modes neutrally (`"Mode 1"` / `"Mode 2"`) without hinting at expectations.
+2. **Sandbox Warm-Up (4 min):** Participant creates, edits, moves, and syncs a dummy 6-node sample document so basic tree navigation is familiar before timed trials begin.
+3. **Trial 1 (`Set A` under Assigned First Mode, ~9–10 min):**
+   - **Pre-Sync `H0` Baseline Familiarization (2 min, identical in both modes):** Participant opens `Set A` at `last_seen_heads = H0` in the live Weft desktop app alongside a standardized, mode-neutral `H0` baseline outline reference sheet (identical across both modes so memory capacity alone does not confound change detection). During this fixed 2-minute window, the participant inspects the initial tree hierarchy and commits the scripted 1-line local edit on `Control Node A` (`Slot 7`) plus the local baseline edit for `Slot 6` under their local `ActorId` (persisted via auto-commit before sync).
+   - **On-Demand Sync & Timed Identification (~7–8 min):** Participant clicks `"Sync"` to pull `H1` (`Slots 1–6` remote peer edits). The stopwatch starts immediately upon sync completion and stops when the participant submits the structured change-identification worksheet inside the live Weft desktop app (no asymmetric aids across conditions).
+4. **Trial 2 (`Set B` under Assigned Second Mode, ~9–10 min):** Identical 2-minute `H0` baseline familiarization + `Control Node B` (`Slot 7`) and `Slot 6` local commits followed by on-demand sync and timed worksheet submission on parallel `Set B` under the opposite mode.
+5. **Post-Study SUS & Brief Debrief (5–6 min):** Participant completes the 10-item **System Usability Scale (SUS)** and answers 4 short structured debrief questions.
 
 ---
 
 ## 4. Quantitative Metrics & Scoring Rubric (`AC-044`)
 
 1. **Task Completion Time (`seconds`):** Elapsed wall-clock seconds from sync completion to worksheet submission per condition.
-2. **Change-Identification Accuracy Score (`%` and Sub-Scores):** Each of the 6 remote changes + solo-edit control is graded strictly against a pre-defined objective rubric across four awareness axes:
-   - **`What` (Operation Classification):** Correctly identifying add / delete / rename / edit / move / compound conflict.
-   - **`Where` (Location & Path):** Identifying exact affected node and old -> new parent path (or prior parent path for deletions).
-   - **`Who` (Attribution):** Identifying exact collaborator name(s) (`"Maya"`, `"Liam"`, or `"Maya + local"`), scoring `0` if omitted or guessed incorrectly.
+2. **Change-Identification Accuracy Score (`%` and Sub-Scores):** Participants are instructed to report **only incoming peer-authored or multi-author changes** (including `Slot 6` where `"Liam"` modified a locally edited node, while excluding their own `Slot 7` solo edit). Each of the **6 remote change slots (`Slots 1–6`)** is graded strictly against a pre-defined objective rubric across four awareness axes, paired with an explicit **Solo-Edit Control (`Slot 7`) check**:
+   - **`What` (Operation Classification):** Correctly identifying `add` / `delete` / `rename` / `edit` / `move` / compound conflict across `Slots 1–6`.
+   - **`Where` (Location & Path):** Identifying exact affected node and old -> new parent path (or prior parent path for deletions) across `Slots 1–6`.
+   - **`Who` (Attribution):** Identifying exact collaborator name(s) (`"Maya"`, `"Liam"`, or `"Liam + local"`), scoring `0` if omitted or guessed incorrectly.
    - **`Why` (Rationale Honesty):** Accurately reporting the supplied rationale note where provided **and** explicitly stating `"Not provided / unknown"` where absent rather than guessing intent (`NFR-007`).
+   - **`Solo-Edit Control` (`Slot 7`, `FR-025`):** Scored separately as a binary pass/fail control check (`1/1` pass if `Control Node A`/`B` is correctly excluded from reported peer changes; `0/1` false-positive error if mistakenly reported as a remote peer change) and logged as a false-positive rate per condition alongside the `Slots 1–6` accuracy percentage.
 3. **System Usability Scale (SUS, `0–100`):** Standard 10-item 5-point Likert questionnaire scored via Brooke's formula (`2.5 * (sum(odd - 1) + sum(5 - even))`).
 4. **Structured Debrief Themes:** Coded qualitative observations on confusing UI labels, navigation friction, and perceived value of missing-rationale transparency.
 
@@ -118,6 +122,6 @@ Both `Set A` (e.g., *Software Architecture Specification Outline*) and `Set B` (
 - **Paired Analysis Plan:** Because each participant completes both modes (`N = 8–12`), summarize per-condition completion time, overall accuracy, and `what`/`where`/`who`/`why` sub-scores using **median + IQR** (alongside mean + SD). Evaluate within-subjects differences using the **Wilcoxon signed-rank test** ($\alpha = 0.05$, two-sided; paired $t$-test reported only if paired differences pass normality checks), and explicitly check `Group 1` vs. `Group 2` difference scores for residual order/period effects.
 - **Small-Convenience-Sample Limitations (Disclosed in Stage 7):**
   1. **Low Statistical Power ($n = 8\text{–}12$):** Small convenience samples detect large usability shifts reliably but cannot precisely estimate small effect sizes or generalize broadly beyond similar technical/student cohorts.
-  2. **Compressed Simulated Absence:** Syncing a scripted 6-change batch compresses real multi-day collaborative absence into a 10-minute session.
+  2. **Compressed Simulated Absence:** Syncing a scripted 6-remote-change batch (plus 1 solo-edit control) compresses real multi-day collaborative absence into a 10-minute session.
   3. **Learning & Hawthorne Effects:** Repeated interaction with the tree outline can speed up Trial 2 regardless of mode (mitigated via AB/BA counterbalancing and neutral mode naming), and awareness of participating in an FYP study may heighten diligence across both conditions.
   4. **Ethics Contingency (`RISK-04`):** If institutional ethics clearance (`OQ-05`) is delayed past the submission deadline, Stage 7 reports the study cleanly as ethics-blocked rather than conducting unauthorized trials or fabricating participant data.
