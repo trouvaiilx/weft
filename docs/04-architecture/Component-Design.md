@@ -74,6 +74,7 @@ flowchart LR
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::{Arc, Mutex};
 use automerge::{ActorId, ChangeHash};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -375,17 +376,23 @@ pub trait LocalStore: Send + Sync {
     fn list_document_ids(&self) -> Result<Vec<DocumentId>, WeftError>;
 }
 
-/// Callback port passed by `weft-core` into `SyncTransport::exchange_sync_messages` so
-/// transport adapters drive Automerge `sync::State` rounds without touching CRDT internals.
+/// Callback port passed into `SyncTransport::exchange_sync_messages` (and used by
+/// `LanSyncServer` inbound sessions) so transport adapters drive Automerge `sync::State`
+/// rounds without holding `Mutex<WeftService<S>>` locks across network `.await`s (`FR-013`, `FR-019`).
 pub trait SyncRoundHandler: Send {
-    /// Produces the next encoded Automerge `sync::Message` to send, or `None` if locally quiescent.
+    /// Acquires the service lock transiently to produce the next encoded Automerge
+    /// `sync::Message`, releasing the lock before returning `None` or frame bytes.
     fn generate_next_message(&mut self) -> Result<Option<Vec<u8>>, WeftError>;
 
-    /// Applies an incoming encoded Automerge `sync::Message` and persists incremental progress.
+    /// Acquires the service lock transiently to apply an incoming encoded Automerge
+    /// `sync::Message` and persist incremental `doc_bytes` + `sync::State` atomically (`FR-020`).
     fn receive_message(&mut self, msg_bytes: &[u8]) -> Result<(), WeftError>;
 
     /// Returns true once local `sync::State` reports convergence and no outbound frames remain.
     fn is_converged(&self) -> bool;
+
+    /// Persists final `sync::State` (and initializes `last_seen_heads` on converged initial pulls).
+    fn finalize(&mut self, converged: bool) -> Result<(), WeftError>;
 }
 
 /// Transport-agnostic LAN synchronization port (`ACT-4`, `FR-018`..`FR-020`).
@@ -398,6 +405,7 @@ pub trait SyncTransport: Send + Sync {
 
     /// Runs a bidirectional multi-round Automerge `sync::State` exchange for `doc_id` with `peer`,
     /// returning convergence status or `TransportInterrupted` if disconnected mid-transfer.
+    /// Implementations must never require caller locks to be held across socket I/O.
     fn exchange_sync_messages<'a>(
         &'a self,
         peer: &'a PeerAddress,
@@ -491,10 +499,44 @@ impl WeftDocument {
         archive_bytes: &[u8],
         local_actor: ActorId,
     ) -> Result<(Self, Option<Vec<ChangeHash>>), WeftError>;
+
+    /// Returns current Automerge frontier heads (`get_heads`) for snapshot pinning and diffing.
+    pub fn heads(&self) -> Vec<ChangeHash>;
+
+    /// Generates the next Automerge `sync::Message` bytes for a peer `sync::State` (`FR-019`).
+    pub fn generate_sync_message(&mut self, sync_state: &mut automerge::sync::State) -> Option<Vec<u8>>;
+
+    /// Decodes and applies an incoming Automerge `sync::Message` into this document (`FR-019`).
+    pub fn receive_sync_message(
+        &mut self,
+        sync_state: &mut automerge::sync::State,
+        msg_bytes: &[u8],
+    ) -> Result<(), WeftError>;
+}
+
+/// Lock-free-over-I/O sync session handle implementing `SyncRoundHandler` for both outbound
+/// (`SyncTransport`) and inbound (`LanSyncServer`) Automerge sync exchanges (`FR-013`, `FR-019`, `FR-020`).
+/// Locks `Arc<Mutex<WeftService<S>>>` strictly for short synchronous CRDT/store steps and
+/// always drops the `MutexGuard` before returning to async network callers.
+pub struct ServiceSyncSession<S: LocalStore> {
+    service: Arc<Mutex<WeftService<S>>>,
+    doc_id: DocumentId,
+    peer_key: String,
+    sync_state: automerge::sync::State,
+    is_initial_pull: bool,
+    local_quiescent: bool,
+}
+
+impl<S: LocalStore> SyncRoundHandler for ServiceSyncSession<S> {
+    fn generate_next_message(&mut self) -> Result<Option<Vec<u8>>, WeftError>;
+    fn receive_message(&mut self, msg_bytes: &[u8]) -> Result<(), WeftError>;
+    fn is_converged(&self) -> bool;
+    fn finalize(&mut self, converged: bool) -> Result<(), WeftError>;
 }
 
 /// Stateful application service orchestrating `WeftDocument` operations, `LocalStore`
-/// atomic persistence, `last_seen_heads` checkpoints, and `SyncTransport` execution (`OBJ-2`).
+/// atomic persistence, `last_seen_heads` checkpoints, and sync session coordination (`OBJ-2`).
+/// All `&self` / `&mut self` methods are synchronous; network sync never holds `&MutexGuard` across `.await`.
 pub struct WeftService<S: LocalStore> {
     store: S,
     active_docs: BTreeMap<DocumentId, WeftDocument>,
@@ -516,6 +558,9 @@ impl<S: LocalStore> WeftService<S> {
 
     /// Marks or unmarks `doc_id` as visible in the current LAN session's shared catalog (`FR-018`).
     pub fn set_doc_shared(&mut self, doc_id: DocumentId, shared: bool) -> Result<(), WeftError>;
+
+    /// Returns `true` if `doc_id` exists locally and is marked shared for this LAN session (`FR-018`).
+    pub fn is_doc_shared(&self, doc_id: DocumentId) -> bool;
 
     /// Returns summaries of documents currently marked shared for LAN catalog requests (`FR-018`).
     pub fn shared_doc_summaries(&self) -> Result<Vec<SharedDocSummary>, WeftError>;
@@ -593,10 +638,56 @@ impl<S: LocalStore> WeftService<S> {
     /// Imports `.weft` archive bytes, persists the document, and initializes `last_seen_heads` (`FR-024`, `FR-031`).
     pub fn import_weft(&mut self, archive_bytes: &[u8]) -> Result<DocumentId, WeftError>;
 
-    /// Drives an on-demand sync session with `peer` over `transport`, saving incremental `sync::State`
-    /// and initializing `last_seen_heads = current_heads` when pulling a new document (`FR-018`..`FR-020`, `FR-024`).
-    pub async fn sync_with_peer<T: SyncTransport>(
+    /// Prepares an outbound `ServiceSyncSession` by acquiring the service lock briefly to load
+    /// or stage the target `WeftDocument` and persisted `sync::State`, then dropping the lock (`FR-019`).
+    pub fn open_outbound_sync_session(
+        service: Arc<Mutex<Self>>,
+        peer_key: String,
+        doc_id: DocumentId,
+    ) -> Result<ServiceSyncSession<S>, WeftError>;
+
+    /// Validates `is_doc_shared(doc_id)` and prepares a server-side inbound `ServiceSyncSession`
+    /// for `LanSyncServer`, rejecting unshared or missing documents (`FR-018`, `FR-019`).
+    pub fn open_inbound_sync_session(
+        service: Arc<Mutex<Self>>,
+        peer_key: String,
+        doc_id: DocumentId,
+    ) -> Result<ServiceSyncSession<S>, WeftError>;
+
+    /// Synchronous single-step outbound Automerge sync message generator called transiently inside
+    /// `ServiceSyncSession::generate_next_message` while the short service lock is held.
+    pub fn step_sync_generate(
         &mut self,
+        doc_id: DocumentId,
+        sync_state: &mut automerge::sync::State,
+    ) -> Result<Option<Vec<u8>>, WeftError>;
+
+    /// Synchronous single-step inbound Automerge sync message applier called transiently inside
+    /// `ServiceSyncSession::receive_message`; atomically persists `doc_bytes` and `sync::State` (`FR-020`).
+    pub fn step_sync_receive(
+        &mut self,
+        doc_id: DocumentId,
+        peer_key: &str,
+        sync_state: &mut automerge::sync::State,
+        msg_bytes: &[u8],
+    ) -> Result<(), WeftError>;
+
+    /// Synchronous session finalizer saving terminal `sync::State` and setting
+    /// `last_seen_heads = current_heads` upon a completed initial document pull (`FR-020`, `FR-024`).
+    pub fn finish_sync_session(
+        &mut self,
+        doc_id: DocumentId,
+        peer_key: &str,
+        sync_state: &automerge::sync::State,
+        is_initial_pull: bool,
+        converged: bool,
+    ) -> Result<(), WeftError>;
+
+    /// Drives an on-demand sync session with `peer` over `transport` WITHOUT holding the
+    /// `Mutex<WeftService<S>>` guard across network `.await`s—preserving responsive local authoring
+    /// when peers are unreachable or slow and avoiding mutual-sync deadlocks (`FR-013`, `FR-019`, `FR-020`).
+    pub async fn sync_with_peer<T: SyncTransport>(
+        service: &Arc<Mutex<Self>>,
         transport: &T,
         peer: &PeerAddress,
         peer_key: &str,
@@ -613,13 +704,12 @@ impl<S: LocalStore> WeftService<S> {
 
 | Type | Responsibility | Key Dependencies | Requirements |
 |---|---|---|---|
-| `LanSyncServer` | Binds local TCP listener (`0.0.0.0:<port>` or chosen interface), serves session-shared catalog queries, accepts peer WebSocket upgrades via `tokio_tungstenite::accept_async`, and coordinates `Automerge` sync message exchange against a thread-safe service handle. | `tokio`, `tokio-tungstenite 0.30.0` | `FR-016`, `FR-018`..`FR-020` |
+| `LanSyncServer` | Binds local TCP listener (`0.0.0.0:<port>` or chosen interface), acquires short synchronous locks only for `WeftService::shared_doc_summaries` and `WeftService::open_inbound_sync_session` / `SyncRoundHandler` steps (never across `.await`), and accepts peer WebSocket upgrades via `tokio_tungstenite::accept_async`. | `tokio`, `tokio-tungstenite 0.30.0` | `FR-013`, `FR-016`, `FR-018`..`FR-020` |
 | `LanSyncClient` | Implements `weft_core::SyncTransport` (`list_shared_docs`, `exchange_sync_messages`) using `tokio_tungstenite::connect_async` with explicit connection timeouts so unreachable peers fail promptly (`WeftError::PeerUnreachable`). | `tokio`, `tokio-tungstenite 0.30.0` | `FR-013`, `FR-016`, `FR-018`..`FR-020` |
 | `MdnsDiscovery` | Optional adapter wrapping `mdns_sd::ServiceDaemon` to advertise `_weft._tcp.local.` and return discovered `(display_name, PeerAddress)` pairs; silently disabled when user opts out or multicast fails (`ASM-05`). | `mdns-sd 0.22.1` | `FR-017` |
 
 ```rust
-use std::sync::Arc;
-use tokio::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use weft_core::{
     BoxFuture, DocumentId, LocalStore, PeerAddress, SharedDocSummary, SyncRoundHandler,
     SyncSessionOutcome, SyncTransport, WeftError, WeftService,
@@ -667,7 +757,9 @@ impl SyncTransport for LanSyncClient {
     }
 }
 
-/// Incoming LAN WebSocket listener paired with shared `WeftService` access (`FR-016`).
+/// Incoming LAN WebSocket listener paired with shared `WeftService` access (`FR-016`, `FR-018`, `FR-019`).
+/// Uses `std::sync::Mutex` strictly inside short synchronous steps (`shared_doc_summaries`,
+/// `open_inbound_sync_session`, and `SyncRoundHandler` callbacks)—never held across `.await` (`FR-013`).
 pub struct LanSyncServer<S: LocalStore + 'static> {
     service: Arc<Mutex<WeftService<S>>>,
     bound_addr: PeerAddress,
@@ -676,6 +768,8 @@ pub struct LanSyncServer<S: LocalStore + 'static> {
 impl<S: LocalStore + 'static> LanSyncServer<S> {
     pub async fn bind(addr: PeerAddress, service: Arc<Mutex<WeftService<S>>>) -> Result<Self, WeftError>;
     pub fn local_addr(&self) -> &PeerAddress;
+    /// Accepts incoming WebSocket connections, dispatches catalog queries via `shared_doc_summaries()`,
+    /// and drives `WeftService::open_inbound_sync_session` round-trips over `tokio_tungstenite::WebSocketStream`.
     pub async fn run_accept_loop(&self) -> Result<(), WeftError>;
 }
 
@@ -710,13 +804,12 @@ impl MdnsDiscovery {
 
 ### 5.1 Backend IPC Boundary (`apps/desktop/src-tauri`)
 
-The Tauri v2 (`2.13.0`, `[SRC-19]`) backend process acts strictly as a thin adapter: it instantiates `FsLocalStore`, `WeftService`, `LanSyncServer`, `LanSyncClient`, and optional `MdnsDiscovery` inside `tauri::State<AppState>`, manages debounced commit flushing (`FR-011`), and forwards typed commands to React/TypeScript without duplicating CRDT or diff logic (`NFR-008`).
+The Tauri v2 (`2.13.0`, `[SRC-19]`) backend process acts strictly as a thin adapter: it instantiates `FsLocalStore`, `WeftService`, `LanSyncServer`, `LanSyncClient`, and optional `MdnsDiscovery` inside `tauri::State<AppState>`, manages debounced commit flushing (`FR-011`), and forwards typed commands to React/TypeScript without duplicating CRDT or diff logic (`NFR-008`). Because `AppState::service` uses short-lived synchronous `std::sync::Mutex` locks (and `WeftService::sync_with_peer` never holds the lock across network `.await`s), local authoring and review commands never block behind slow or unreachable LAN peers (`FR-013`).
 
 ```rust
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 use tauri::State;
-use tokio::sync::Mutex;
 use weft_core::{
     CheckpointId, DiffDigest, DocumentId, DocumentSummary, LocalProfile, NodeId,
     PeerAddress, ProjectedTree, SharedDocSummary, SyncSessionOutcome,
@@ -783,7 +876,7 @@ pub struct AppState {
 | `toggle_mdns(enabled: bool, state)` | `MdnsDiscovery` | Enables or disables optional mDNS peer discovery (`FR-017`) |
 | `list_discovered_peers(state)` | `MdnsDiscovery::snapshot_peers` | Lists mDNS-discovered `DiscoveredPeer` candidates (`FR-017`) |
 | `fetch_peer_catalog(peer: PeerAddress, state)` | `LanSyncClient::list_shared_docs` | Queries remote peer's shared document catalog (`FR-018`) |
-| `sync_with_peer(peer: PeerAddress, doc_id: DocumentId, state)` | `WeftService::sync_with_peer(&state.sync_client, ...)` | Runs on-demand `sync::State` session and refreshes `WorkspaceSnapshot` (`FR-016`, `FR-019`, `FR-020`) |
+| `sync_with_peer(peer: PeerAddress, doc_id: DocumentId, state)` | `WeftService::sync_with_peer(&state.service, &state.sync_client, ...)` | Runs lock-free-over-I/O on-demand `sync::State` session and refreshes `WorkspaceSnapshot` (`FR-013`, `FR-016`, `FR-019`, `FR-020`) |
 | `export_weft_archive(doc_id, path, include_last_seen, state)` | `WeftService::export_weft` | Writes `.weft` archive to user-selected path (`FR-031`) |
 | `import_weft_archive(path, state)` | `WeftService::import_weft` | Imports `.weft` archive into isolated workspace entry (`FR-031`) |
 | `set_study_mode(mode: StudyMode, state)` | `AppState::study_mode` | Toggles `Review` vs. `SilentMerge` study mode (`FR-031`, `NFR-012`) |
