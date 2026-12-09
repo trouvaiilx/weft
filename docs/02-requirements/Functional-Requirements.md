@@ -1,0 +1,346 @@
+---
+title: Functional Requirements
+status: Proposed
+created: 2026-12-09
+updated: 2026-12-09
+tags:
+  - weft
+  - stage-2
+  - functional-requirements
+  - requirements
+related:
+  - "[[00-Home]]"
+  - "[[Project-Charter]]"
+  - "[[Scope-and-Boundaries]]"
+  - "[[Stakeholders-and-Actors]]"
+  - "[[Project-Glossary]]"
+  - "[[Open-Questions-and-Assumptions]]"
+  - "[[Literature-Review]]"
+  - "[[Related-Systems-Review]]"
+  - "[[2026-12-09-weft-design]]"
+  - "[[Requirements-Overview]]"
+  - "[[Non-Functional-Requirements]]"
+  - "[[Acceptance-Criteria]]"
+---
+
+# Functional Requirements
+
+> **Status:** `Proposed` (Contains `Approved` requirements directly mandated by [[Project-Charter]] / [[Project-Outline-Reference]] and `[User decision]` items in [[2026-12-09-weft-design]], alongside `Proposed` requirements whose concrete mechanisms depend on `[Agent call]` choices or Stage 3 ADRs `OQ-01`..`OQ-08`.)
+
+This specification defines 32 atomic, testable functional requirements (`FR-001`..`FR-032`) organized across seven cohesive groups. Detailed actor-goal flows (`UC-001`..`UC-036`) reside in `Use-Case-Catalogue.md`, and observable verification steps (`AC-001`..`AC-032`) reside in [[Acceptance-Criteria]]. Explicit scope exclusions are documented in [[Requirements-Overview]] and [[Scope-and-Boundaries]].
+
+---
+
+## Group 1: Workspace & Hierarchical Document Lifecycle (`FR-001`..`FR-004`)
+
+### FR-001: Create Local Hierarchical Document
+
+- **Statement:** The system shall allow the local user (`ACT-1`) to create a new local hierarchical document initialized with a unique `DocumentId`, an Automerge document container, a virtual root namespace, and an initial local review checkpoint.
+- **Rationale / Source:** Establishes the local-first Automerge document root required for offline authoring (`OBJ-3`, `OBJ-4`, [[2026-12-09-weft-design]] §5.1–§5.2).
+- **MoSCoW Priority:** `Must` — Foundational prerequisite for all authoring and review tasks (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-001`
+- **Dependencies & Related Use Cases:** Dependencies: None | Related UCs: `UC-001`
+- **Status:** `Approved`
+
+### FR-002: Open Existing Local Document
+
+- **Statement:** The system shall allow the local user (`ACT-1`) to select and open an existing persisted document from the local workspace, loading its Automerge history, materialized node tree, and local `last_seen_heads` state.
+- **Rationale / Source:** Required to resume offline work and inspect catch-up status across sessions (`OBJ-3`, `OBJ-4`, [[2026-12-09-weft-design]] §5.2–§5.3).
+- **MoSCoW Priority:** `Must` — Core workspace retrieval path (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-002`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-001`, `FR-012` | Related UCs: `UC-002`, `UC-011`
+- **Status:** `Approved`
+
+### FR-003: View and Navigate Hierarchical Document Tree
+
+- **Statement:** The system shall render the projected hierarchy of live (non-tombstoned) nodes in deterministic sibling order and allow the local user (`ACT-1`) to expand, collapse, and select nodes to inspect their `title`, plain-text `body`, and parent path.
+- **Rationale / Source:** Provides direct inspection of the single-type hierarchical document model (`OBJ-3`, [[2026-12-09-weft-design]] §5.1, `ASM-03`).
+- **MoSCoW Priority:** `Must` — Required to read and edit hierarchical documents (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-003`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-002` | Related UCs: `UC-003`
+- **Status:** `Approved`
+
+### FR-004: Multi-Document Workspace Isolation by `DocumentId`
+
+- **Statement:** The system shall isolate each document inside the local workspace by its unique `DocumentId` so that edits, Automerge histories, peer sync states, and `last_seen_heads` checkpoints of one document never leak into or overwrite another document.
+- **Rationale / Source:** Enables managing multiple independent documents in one workspace directory without cross-document interference (`OBJ-2`, [[2026-12-09-weft-design]] §5.2).
+- **MoSCoW Priority:** `Should` — Supports practical multi-document collaboration after single-document MVP validation (Release Tier: `Evaluation / Extended`).
+- **Acceptance Criteria:** `AC-004`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-001`, `FR-002` | Related UCs: `UC-001`, `UC-002`, `UC-019`
+- **Status:** `Proposed`
+
+---
+
+## Group 2: Node & Tree Mutations (`FR-005`..`FR-010`)
+
+### FR-005: Add Node at Root or Beneath Parent
+
+- **Statement:** The system shall allow the local user (`ACT-1`) to create a new node at the document root (`parent_id = None`) or beneath an existing live parent node, initializing a unique UUID `NodeId`, a `title`, an Automerge `Text` `body`, `deleted = false`, and a deterministic sibling `order_key`.
+- **Rationale / Source:** Implements the `add`/`create` structural operation on flat-map tree nodes (`OBJ-3`, [[2026-12-09-weft-design]] §5.1, `[SRC-16]`).
+- **MoSCoW Priority:** `Must` — One of the five core operations in [[Project-Charter]] (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-005`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-002`, `FR-003` | Related UCs: `UC-004`
+- **Status:** `Approved`
+
+### FR-006: Edit Node Plain-Text Body via Automerge `Text`
+
+- **Statement:** The system shall allow the local user (`ACT-1`) to insert, replace, and delete plain-text characters within a live node's `body` backed by an Automerge `Text` CRDT object (`edit` operation).
+- **Rationale / Source:** Implements character-level collaborative text editing without interleaving regressions (`OBJ-3`, [[Literature-Review]] §2–§3, `[SRC-08]`, `[SRC-17]`).
+- **MoSCoW Priority:** `Must` — One of the five core operations in [[Project-Charter]] (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-006`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-005` | Related UCs: `UC-005`
+- **Status:** `Approved`
+
+### FR-007: Rename Node Title
+
+- **Statement:** The system shall allow the local user (`ACT-1`) to update a live node's `title` string while preserving its immutable `NodeId`, `body` content, `parent_id`, and child subtree (`rename` operation).
+- **Rationale / Source:** Implements explicit title updates distinct from content edits and structural moves (`OBJ-3`, [[2026-12-09-weft-design]] §5.1).
+- **MoSCoW Priority:** `Must` — One of the five core operations in [[Project-Charter]] (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-007`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-005` | Related UCs: `UC-006`
+- **Status:** `Approved`
+
+### FR-008: Delete Node and Subtree via Tombstone
+
+- **Statement:** The system shall mark a selected node's `deleted` attribute as `true` when deleted by the local user (`ACT-1`), removing the node and its descendant subtree from the live tree projection while retaining its `NodeId`, `title`, `body`, and prior ancestry metadata in Automerge state for review inspection and concurrent conflict resolution (`delete` operation).
+- **Rationale / Source:** Preserves nested-page deletion semantics and reviewable deletion metadata without destroying concurrent peer context (`OBJ-3`, `OBJ-4`, [[2026-12-09-weft-design]] §5.6).
+- **MoSCoW Priority:** `Must` — One of the five core operations in [[Project-Charter]] (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-008`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-005` | Related UCs: `UC-007`
+- **Status:** `Approved`
+
+### FR-009: Move Node to Different Parent
+
+- **Statement:** The system shall allow the local user (`ACT-1`) to reparent a live node by updating its `parent_id` (and target sibling `order_key`) to another live node or the document root while preserving its `NodeId`, `title`, `body`, and attached descendants (`move` operation), and shall reject local move requests that place a node beneath itself or any of its own live descendants.
+- **Rationale / Source:** Delivers identity-preserving hierarchical reparenting rather than delete-plus-recreate (`OBJ-3`, [[Related-Systems-Review]] §4, `[SRC-04]`, `[SRC-10]`).
+- **MoSCoW Priority:** `Must` — One of the five core operations in [[Project-Charter]] (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-009`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-005` | Related UCs: `UC-008`
+- **Status:** `Approved`
+
+### FR-010: Reorder Sibling Nodes via Fractional `order_key`
+
+- **Statement:** The system shall allow the local user (`ACT-1`) to reorder a live node among its siblings sharing the same parent by updating that node's fractional `order_key` (with a deterministic tie-breaker when identical bounds occur concurrently), without rewriting sibling node records.
+- **Rationale / Source:** Enables ordered tree presentation and concurrent sibling insertion without full-list renumbering (`OBJ-3`, [[Literature-Review]] §2, `[SRC-07]`, `[SRC-16]`, `OQ-04`).
+- **MoSCoW Priority:** `Should` — Extends structural `move` semantics to intra-level sibling order while Stage 3 ADR resolves `OQ-04` (Release Tier: `Evaluation / Extended`).
+- **Acceptance Criteria:** `AC-010`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-005`, `FR-009` | Related UCs: `UC-009`
+- **Status:** `Proposed`
+
+---
+
+## Group 3: Offline-First Durability & Crash Recovery (`FR-011`..`FR-014`)
+
+### FR-011: Continuous Debounced Auto-Commit
+
+- **Statement:** The system shall commit local node mutations (`add`, `edit`, `rename`, `delete`, `move`) to the local Automerge document automatically on a debounced commit cadence so that edits persist without manual commit or save actions.
+- **Rationale / Source:** Eliminates author commit burden during continuous editing (`OBJ-3`, [[Literature-Review]] §5, `[SRC-11]`, [[2026-12-09-weft-design]] §5.4).
+- **MoSCoW Priority:** `Must` — Essential for local-first editing ergonomics and crash safety (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-011`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-005`..`FR-009` | Related UCs: `UC-010`, `UC-024`
+- **Status:** `Approved`
+
+### FR-012: Local Persistence Outside Network Dependency
+
+- **Statement:** The system shall persist Automerge document binary state, encoded per-peer `sync::State`, local actor profile metadata, and per-`(DocumentId, LocalUserId)` `last_seen_heads` in local storage (`ACT-3`) without initiating network calls, keeping `last_seen_heads` strictly outside the shared Automerge CRDT state.
+- **Rationale / Source:** Guarantees primary local ownership and prevents one collaborator's review progress from leaking into another peer's CRDT state (`OBJ-3`, `OBJ-4`, [[2026-12-09-weft-design]] §5.3, `[SRC-01]`, `OQ-03`).
+- **MoSCoW Priority:** `Must` — Core architectural rule separating shared CRDT history from private review state (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-012`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-001`, `FR-011` | Related UCs: `UC-010`, `UC-011`
+- **Status:** `Proposed`
+
+### FR-013: Non-Blocking Offline Peer Detection
+
+- **Statement:** The system shall detect unreachable LAN peers or unavailable local-network interfaces during peer discovery or sync initiation and present a clear connection status message without blocking, freezing, or discarding local document authoring or review workflows.
+- **Rationale / Source:** Enforces offline-first independence so network failures never interrupt local work (`OBJ-3`, `[SRC-01]`).
+- **MoSCoW Priority:** `Must` — Required by offline-first reliability principles (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-013`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-012` | Related UCs: `UC-012`, `UC-013`
+- **Status:** `Approved`
+
+### FR-014: Safe Restart Reload and Storage-Error Recovery
+
+- **Statement:** The system shall restore persisted Automerge documents, `sync::State`, and `last_seen_heads` intact across application restarts, and when a local read or write fails (such as permission errors, exhausted storage, or corrupted payloads), shall abort the failing write atomically, leave prior valid persisted state intact, and report an explicit recovery diagnostic.
+- **Rationale / Source:** Protects local-first data durability against unexpected crashes or host filesystem faults (`OBJ-3`, `OBJ-4`, `OQ-03`).
+- **MoSCoW Priority:** `Must` — Prevents silent data loss or torn checkpoints during offline work (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-014`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-012` | Related UCs: `UC-011`, `UC-015`
+- **Status:** `Proposed`
+
+---
+
+## Group 4: Direct LAN P2P Sync & Convergence (`FR-015`..`FR-020`)
+
+### FR-015: Local `display_name` and `ActorId` Identity Configuration
+
+- **Statement:** The system shall allow the local user (`ACT-1`) to configure a local `display_name` associated with their installation's Automerge `ActorId` and record that profile in an in-document `actors` directory upon authoring or joining without requiring registration or centralized identity infrastructure.
+- **Rationale / Source:** Supplies human-readable collaborator names within local-first unauthenticated LAN scope (`OBJ-4`, [[Stakeholders-and-Actors]] §4, `OQ-07`).
+- **MoSCoW Priority:** `Must` — Required for attributed digests (`OBJ-4`) (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-015`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-001`, `FR-012` | Related UCs: `UC-016`, `UC-028`
+- **Status:** `Proposed`
+
+### FR-016: Direct LAN Peer Connection via Manual `IP:port`
+
+- **Statement:** The system shall bind a local LAN transport listener (`ACT-4`), expose the active local listening address and port, and allow the local user (`ACT-1`) to initiate a direct peer-to-peer connection to a collaborating LAN peer (`ACT-2`) by entering a target `IP:port` address.
+- **Rationale / Source:** Ensures reliable LAN peer pairing across Windows, macOS, Linux, VMs, and networks where multicast traffic is blocked (`OBJ-4`, [[2026-12-09-weft-design]] §5.7, `ASM-05`).
+- **MoSCoW Priority:** `Must` — Mandatory baseline transport path for LAN P2P synchronization (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-016`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-013` | Related UCs: `UC-018`
+- **Status:** `Approved`
+
+### FR-017: Optional mDNS LAN Peer Discovery
+
+- **Statement:** The system shall allow the local user (`ACT-1`) to enable optional mDNS service advertisement and discovery (`ACT-4`) on the local subnet to list nearby active Weft peers alongside manual `IP:port` entry, while operating normally if mDNS is disabled or blocked.
+- **Rationale / Source:** Improves local subnet peer selection convenience without compromising reliability in multicast-restricted environments (`OBJ-4`, [[2026-12-09-weft-design]] §5.7, `[SRC-23]`).
+- **MoSCoW Priority:** `Could` — Convenience enhancement backed by mandatory `FR-016` manual connection (Release Tier: `Evaluation / Extended`).
+- **Acceptance Criteria:** `AC-017`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-016` | Related UCs: `UC-017`
+- **Status:** `Proposed`
+
+### FR-018: Session-Shared Document Catalog Exchange and Initial Pull
+
+- **Statement:** The system shall allow connected peers (`ACT-1`, `ACT-2`) to mark selected workspace documents as shared for the current LAN session, exchange a lightweight catalog listing shared `DocumentId` values and document titles, and pull a remote document for first-time collaboration without manual UUID transcription.
+- **Rationale / Source:** Solves initial multi-peer document onboarding over direct LAN sessions without central servers (`OBJ-4`, [[2026-12-09-weft-design]] §5.2).
+- **MoSCoW Priority:** `Should` — Simplifies multi-peer onboarding alongside `.weft` import fallback (Release Tier: `Evaluation / Extended`).
+- **Acceptance Criteria:** `AC-018`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-004`, `FR-016` | Related UCs: `UC-019`
+- **Status:** `Proposed`
+
+### FR-019: On-Demand Automerge `sync::State` Exchange and Convergence
+
+- **Statement:** The system shall execute an on-demand bidirectional synchronization session (`ACT-4`) for a selected document upon explicit user trigger (`ACT-1`), exchanging Automerge `sync::State` messages (`SyncDoc::generate_sync_message` / `receive_sync_message`) with a connected peer (`ACT-2`) until both replicas hold identical `current_heads`, merging incoming remote changes immediately into the local Automerge replica.
+- **Rationale / Source:** Implements discrete catch-up synchronization sessions that avoid mid-typing disruption and preserve study-mode comparability (`OBJ-4`, [[2026-12-09-weft-design]] §5.3 & §5.7, `[SRC-15]`, `[SRC-17]`).
+- **MoSCoW Priority:** `Must` — Core synchronization mechanism required by `OBJ-4` (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-019`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-012`, `FR-016` | Related UCs: `UC-013`, `UC-020`
+- **Status:** `Approved`
+
+### FR-020: Interrupted Sync Transfer Persistence and Incremental Resume
+
+- **Statement:** The system shall persist partially synchronized Automerge document changes and updated per-peer `sync::State` payloads (`encode`/`decode`) when a LAN sync session drops mid-transfer, and resume incremental convergence from the updated heads upon reconnection without duplicating or losing changes.
+- **Rationale / Source:** Ensures resilience against flaky wireless links or closed peer windows during multi-change sync (`OBJ-4`, [[2026-12-09-weft-design]] §5.7, `[SRC-17]`, `OQ-03`).
+- **MoSCoW Priority:** `Should` — Critical reliability property for real-world offline-first synchronization (Release Tier: `Evaluation / Extended`).
+- **Acceptance Criteria:** `AC-020`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-012`, `FR-014`, `FR-019` | Related UCs: `UC-013`, `UC-014`
+- **Status:** `Proposed`
+
+---
+
+## Group 5: Concurrent Structural-Op Projection (`FR-021`..`FR-023`)
+
+### FR-021: Deterministic `Text` and Title Convergence
+
+- **Statement:** The system shall converge concurrent offline `edit` operations on a node's Automerge `Text` `body` and concurrent `rename` updates on its `title` to identical canonical values across all replicas once synchronized, independent of message arrival order.
+- **Rationale / Source:** Delivers Automerge Strong Eventual Consistency for node content and scalar attributes (`OBJ-3`, `OBJ-5`, `[SRC-02]`, `[SRC-08]`, `[SRC-17]`).
+- **MoSCoW Priority:** `Must` — Core correctness invariant verified by `weft-eval` (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-021`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-006`, `FR-007`, `FR-019` | Related UCs: `UC-021`
+- **Status:** `Approved`
+
+### FR-022: Deterministic Move-Cycle Resolution During Projection
+
+- **Statement:** The system shall apply a deterministic total-order cycle-breaking projection rule whenever concurrent `move` operations introduce parent-pointer cycles in the merged Automerge `nodes` map, producing an identical cycle-free tree across all converged replicas and flagging affected moves for review visibility.
+- **Rationale / Source:** Prevents disconnected cycles under concurrent `move` operations without reimplementing a custom CRDT inside Automerge (`OBJ-3`, `OBJ-5`, [[Literature-Review]] §4, `[SRC-04]`, `OQ-01`).
+- **MoSCoW Priority:** `Must` — Essential structural safety guarantee for concurrent `move` operations (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-022`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-009`, `FR-019` | Related UCs: `UC-022`
+- **Status:** `Proposed`
+
+### FR-023: Concurrent Delete and Child Rescue with Conflict Flagging
+
+- **Statement:** The system shall rescue any live (non-tombstoned) child node whose `parent_id` points to a concurrently tombstoned (`deleted = true`) parent by projecting that child deterministically under the nearest surviving non-deleted ancestor (or document root `None`), and shall emit an explicit delete-vs-child conflict marker in the semantic review digest.
+- **Rationale / Source:** Prevents silent hiding of a collaborator's concurrent work beneath a deleted ancestor while preserving subtree deletion semantics (`OBJ-3`, `OBJ-4`, [[2026-12-09-weft-design]] §5.6, `OQ-01`).
+- **MoSCoW Priority:** `Must` — Explicit `[User decision]` protecting concurrent collaborative edits against silent loss (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-023`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-008`, `FR-009`, `FR-019` | Related UCs: `UC-023`, `UC-029`
+- **Status:** `Approved`
+
+---
+
+## Group 6: Review Layer, `last_seen` & Semantic Diff (`FR-024`..`FR-030`)
+
+### FR-024: Local External `last_seen_heads` Tracking and First-Join Initialization
+
+- **Statement:** The system shall track an immutable `last_seen_heads: Vec<ChangeHash>` pointer per `(DocumentId, LocalUserId)` in external local storage (`ACT-3`), initializing `last_seen_heads` to the fetched `current_heads` upon initial receipt or join of an existing document while keeping prior full document history inspectable on demand.
+- **Rationale / Source:** Anchors asynchronous catch-up review to each user's personal review frontier without flooding initial collaborators with historical `add` entries (`OBJ-4`, [[2026-12-09-weft-design]] §5.3, `[SRC-13]`).
+- **MoSCoW Priority:** `Must` — Central requirement of Weft's per-user catch-up state machine (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-024`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-012`, `FR-019` | Related UCs: `UC-019`, `UC-025`, `UC-031`
+- **Status:** `Proposed`
+
+### FR-025: Exclusion of Solo Self-Authored Edits from Catch-Up Backlog
+
+- **Statement:** The system shall exclude purely self-authored local commits from generating an unreviewed remote catch-up backlog for their own author (`ACT-1`), while retaining any node where local edits and remote peer edits intersect concurrently as a multi-author review entry.
+- **Rationale / Source:** Aligns digest relevance with [[Project-Charter]]'s requirement to review *what peers changed* since last review while never hiding concurrent collisions (`OBJ-4`, [[2026-12-09-weft-design]] §5.3).
+- **MoSCoW Priority:** `Must` — Prevents review fatigue from self-generated local commits (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-025`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-015`, `FR-024` | Related UCs: `UC-025`, `UC-029`
+- **Status:** `Approved`
+
+### FR-026: Optional Rationale Note Checkpointing for Local Edit Batches
+
+- **Statement:** The system shall provide an optional "Checkpoint / Add rationale note" action allowing the local user (`ACT-1`) to attach a short explicit rationale string to a recent batch of local edits for peer inspection, without requiring rationale input to continue editing or syncing.
+- **Rationale / Source:** Supports low-burden optional "why" communication grounded in workspace awareness research without author friction (`OBJ-4`, [[Literature-Review]] §5, `[SRC-11]`, `[SRC-17]`, `OQ-02`).
+- **MoSCoW Priority:** `Should` — Strengthens optional rationale transparency while Stage 3 ADR finalizes `OQ-02` batch-metadata storage (Release Tier: `Evaluation / Extended`).
+- **Acceptance Criteria:** `AC-026`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-011`, `FR-015` | Related UCs: `UC-024`, `UC-028`
+- **Status:** `Proposed`
+
+### FR-027: Hybrid Semantic Diff Classification and Move-Path Context
+
+- **Statement:** The system shall compute a semantic diff comparing the materialized trees at `last_seen_heads` and `target_heads` aligned by stable `NodeId`, classifying node deltas into `add`, `delete`, `rename`, `edit`, and `move` categories, and providing both prior and new parent paths for `move` entries plus plain-text diff excerpts for `edit` entries.
+- **Rationale / Source:** Bridges raw Automerge `Patch` streams to user-comprehensible tree semantics (`OBJ-4`, [[Related-Systems-Review]] §4, `[SRC-09]`, `[SRC-10]`, `[SRC-13]`, `OQ-08`).
+- **MoSCoW Priority:** `Must` — Core technical contribution of Weft's review layer (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-027`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-022`, `FR-023`, `FR-024` | Related UCs: `UC-025`, `UC-026`, `UC-027`
+- **Status:** `Approved`
+
+### FR-028: Honest Actor Attribution, Missing-Note Indicators, and Compound Conflict Flagging
+
+- **Statement:** The system shall generate an attributed change digest from Automerge change history (`get_changes`) that displays each contributor's `display_name` (disambiguated by short `ActorId` suffix when names collide, or `Unknown actor (<short-id>)` when unmapped), shows explicit author rationale notes when recorded or `"No rationale note provided"` when absent, and flags nodes impacted by multiple operations or multiple authors with all contributing facets and authors rather than flattening them.
+- **Rationale / Source:** Prevents fabricated intent, unmapped identity guesswork, and misleading single-label summaries on concurrent compound edits (`OBJ-4`, `OBJ-7`, [[Stakeholders-and-Actors]] §4, `[SRC-05]`, `OQ-07`, `OQ-08`).
+- **MoSCoW Priority:** `Must` — Enforces truthful attribution and multi-author visibility (`OBJ-4`, Master Prompt Principles 6–7) (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-028`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-015`, `FR-026`, `FR-027` | Related UCs: `UC-028`, `UC-029`
+- **Status:** `Proposed`
+
+### FR-029: Digest-to-Node Navigation and Tombstoned Context Inspection
+
+- **Statement:** The system shall allow the local user (`ACT-1`) to select any change entry in the review digest to focus and reveal the affected node in the current document tree, or—when the target node is tombstoned (`deleted = true`)—open an inspection view showing preserved pre-deletion `title`, `body`, prior parent path, and deletion metadata.
+- **Rationale / Source:** Connects review awareness directly to document context including deleted subtrees (`OBJ-4`, [[2026-12-09-weft-design]] §5.4 & §5.6, `[SRC-13]`).
+- **MoSCoW Priority:** `Must` — Essential usability link between change digest and document tree (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-029`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-003`, `FR-008`, `FR-027` | Related UCs: `UC-030`
+- **Status:** `Approved`
+
+### FR-030: Snapshot-Locked "Mark Reviewed" Action
+
+- **Statement:** The system shall lock the opened review digest to a specific `target_heads` snapshot and, upon explicit invocation of "Mark reviewed" by the local user (`ACT-1`), advance local `last_seen_heads` solely to `target_heads` so that any newer remote changes synchronized during review remain marked as unreviewed in the subsequent digest.
+- **Rationale / Source:** Prevents mid-review sync arrivals from silently slipping past the reviewer's attention (`OBJ-4`, [[2026-12-09-weft-design]] §5.3).
+- **MoSCoW Priority:** `Must` — Guarantees distinct `Synced`, `Unreviewed`, and `Reviewed` lifecycle states (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-030`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-024`, `FR-027`, `FR-028` | Related UCs: `UC-031`, `UC-032`
+- **Status:** `Proposed`
+
+---
+
+## Group 7: Evaluation & Portability Support (`FR-031`..`FR-032`)
+
+### FR-031: Portable `.weft` Backup Export/Import and Silent-Merge Study Mode Toggle
+
+- **Statement:** The system shall allow the local user (`ACT-1`) to export a workspace document (including its Automerge state and metadata) to a portable local `.weft` archive, restore or import a `.weft` archive into the local workspace, and toggle Silent-Merge Study Mode in the desktop UI so that the review digest panel is hidden while using the identical tree editor and on-demand LAN synchronization workflow.
+- **Rationale / Source:** Supports user-controlled offline data portability (`[SRC-01]`) and controlled within-subjects comparison against a conventional silent-merge baseline without UI confounding (`OBJ-6`, [[2026-12-09-weft-design]] §5.2 & §5.9).
+- **MoSCoW Priority:** `Should` — Essential for controlled `OBJ-6` usability trials and offline document portability (Release Tier: `Evaluation / Extended`).
+- **Acceptance Criteria:** `AC-031`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-001`, `FR-002`, `FR-027` | Related UCs: `UC-033`, `UC-034`, `UC-035`
+- **Status:** `Proposed`
+
+### FR-032: Headless Evaluation and Scenario Runner API in `weft-core` / `weft-eval`
+
+- **Statement:** The system shall expose headless programmatic interfaces in `weft-core` and `weft-eval` allowing an automated test harness (`ACT-5`) to script multi-replica offline edits, drive deterministic synchronization schedules, assert converged tree invariants, measure `criterion` workload metrics, and score semantic diff precision, recall, and F1 against ground-truth edit scripts without instantiating Tauri UI components.
+- **Rationale / Source:** Enables reproducible automated evaluation of correctness, scalability, and diff accuracy independent of desktop UI (`OBJ-2`, `OBJ-5`, [[Literature-Review]] §7, `[SRC-20]`, `[SRC-21]`).
+- **MoSCoW Priority:** `Must` — Mandatory foundation for Stage 5–7 automated verification (`OBJ-5`) (Release Tier: `Evaluation / Extended`).
+- **Acceptance Criteria:** `AC-032`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-021`..`FR-023`, `FR-027` | Related UCs: `UC-036`
+- **Status:** `Approved`

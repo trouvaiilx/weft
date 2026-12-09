@@ -1,0 +1,387 @@
+---
+title: Acceptance Criteria
+status: Proposed
+created: 2026-12-09
+updated: 2026-12-09
+tags:
+  - weft
+  - stage-2
+  - acceptance-criteria
+  - verification
+related:
+  - "[[00-Home]]"
+  - "[[Project-Charter]]"
+  - "[[Scope-and-Boundaries]]"
+  - "[[Stakeholders-and-Actors]]"
+  - "[[Open-Questions-and-Assumptions]]"
+  - "[[2026-12-09-weft-design]]"
+  - "[[Requirements-Overview]]"
+  - "[[Functional-Requirements]]"
+  - "[[Non-Functional-Requirements]]"
+---
+
+# Acceptance Criteria
+
+> **Status:** `Proposed` (Defines concrete `Given / When / Then` observable criteria `AC-001`..`AC-044` covering every requirement in [[Functional-Requirements]] and [[Non-Functional-Requirements]]; specific test cases and evaluation runs bind to these IDs in Stages 5–7.)
+
+`AC-001`..`AC-032` verify `FR-001`..`FR-032` respectively; `AC-033`..`AC-044` verify `NFR-001`..`NFR-012` respectively.
+
+---
+
+## Part A: Functional Acceptance Criteria (`AC-001`..`AC-032`)
+
+### AC-001: Create Local Hierarchical Document
+
+- **Verifies:** `FR-001` (`UC-001`)
+- **Given:** The local user (`ACT-1`) opens the Weft workspace with an initialized local directory (`ACT-3`).
+- **When:** The user creates a new document named `"Architecture Notes"`.
+- **Then:** The system assigns a distinct `DocumentId`, initializes an Automerge document with an empty virtual root node list, records initial `last_seen_heads` equal to the initial empty document heads, and displays the empty document ready for node creation.
+- **Verification Mode:** Automated `weft-core` unit/integration test + desktop UI smoke test.
+
+### AC-002: Open Existing Local Document
+
+- **Verifies:** `FR-002` (`UC-002`, `UC-011`)
+- **Given:** A document with persisted Automerge state and external `last_seen_heads` exists in local storage (`ACT-3`).
+- **When:** The user (`ACT-1`) selects that document from the workspace list or reopens the application.
+- **Then:** The system loads the Automerge document without network access, materializes the current live node tree, restores the document's `last_seen_heads`, and displays any unreviewed status indicator accurately.
+- **Verification Mode:** Automated `weft-core` persistence reload test + desktop integration test.
+
+### AC-003: View and Navigate Hierarchical Document Tree
+
+- **Verifies:** `FR-003` (`UC-003`)
+- **Given:** An open document containing multi-level live nodes alongside at least one tombstoned node.
+- **When:** The user (`ACT-1`) expands/collapses parent nodes and selects a nested node.
+- **Then:** The tree renders only live nodes ordered deterministically by sibling `order_key`, omits tombstoned subtrees, and displays the selected node's `title`, plain-text `body`, and ancestor path.
+- **Verification Mode:** Automated tree-projection test in `weft-core` + desktop UI interaction check.
+
+### AC-004: Multi-Document Workspace Isolation by `DocumentId`
+
+- **Verifies:** `FR-004` (`UC-001`, `UC-002`, `UC-019`)
+- **Given:** Two distinct documents `DocA` and `DocB` stored in the same local workspace.
+- **When:** The user (`ACT-1`) adds nodes to `DocA`, synchronizes `DocA` with a peer (`ACT-2`), and advances `DocA`'s `last_seen_heads`.
+- **Then:** `DocB`'s Automerge heads, node map, peer `sync::State`, and `last_seen_heads` remain completely unchanged.
+- **Verification Mode:** Automated multi-document isolation test in `weft-core` / `weft-sync`.
+
+### AC-005: Add Node at Root or Beneath Parent
+
+- **Verifies:** `FR-005` (`UC-004`)
+- **Given:** An open document with at least one existing live node `ParentA`.
+- **When:** The user (`ACT-1`) adds a root node `R1` and a child node `C1` under `ParentA`.
+- **Then:** Both `R1` (`parent_id = None`) and `C1` (`parent_id = Some(ParentA.id)`) receive distinct immutable UUID `NodeId` values, initialized Automerge `Text` `body` containers, `deleted = false`, and valid sibling `order_key` values, appearing immediately in the live tree.
+- **Verification Mode:** Automated `weft-core` mutation test.
+
+### AC-006: Edit Node Plain-Text Body via Automerge `Text`
+
+- **Verifies:** `FR-006` (`UC-005`)
+- **Given:** An open document containing live node `N1` with plain-text `body`.
+- **When:** The user (`ACT-1`) inserts, modifies, and deletes characters in `N1`'s `body`.
+- **Then:** Every character edit updates `N1`'s Automerge `Text` object while preserving `N1.id`, `N1.title`, and `N1`'s parent/sibling placement.
+- **Verification Mode:** Automated `weft-core` `Text` mutation test.
+
+### AC-007: Rename Node Title
+
+- **Verifies:** `FR-007` (`UC-006`)
+- **Given:** A live node `N1` with title `"Draft"`, non-empty `body`, and two child nodes.
+- **When:** The user (`ACT-1`) renames `N1` to `"Specification"`.
+- **Then:** `N1.title` becomes `"Specification"` while `N1.id`, `N1.body`, `N1.parent_id`, and child nodes remain unchanged.
+- **Verification Mode:** Automated `weft-core` unit test.
+
+### AC-008: Delete Node and Subtree via Tombstone
+
+- **Verifies:** `FR-008` (`UC-007`)
+- **Given:** A live parent node `P` with child `C` and grandchild `G`.
+- **When:** The user (`ACT-1`) deletes `P`.
+- **Then:** `P.deleted` is set to `true`, `P`, `C`, and `G` disappear from the live projected tree, and `P`'s `NodeId`, `title`, `body`, and prior parent reference remain preserved in Automerge storage for review inspection and concurrent conflict handling.
+- **Verification Mode:** Automated `weft-core` tombstone projection test.
+
+### AC-009: Move Node to Different Parent
+
+- **Verifies:** `FR-009` (`UC-008`)
+- **Given:** Live nodes `A` (with child `A1`), `B`, and `X` in the same document.
+- **When:** The user (`ACT-1`) moves `A` under `B`, and separately attempts to move `A` under its own child `A1`.
+- **Then:** The valid move reparents `A` (and attached child `A1`) under `B` while preserving `A.id`, `A.title`, and `A.body`, whereas the self-descendant move (`A` under `A1`) is rejected with zero state mutation.
+- **Verification Mode:** Automated `weft-core` structural move and cycle-prevention test.
+
+### AC-010: Reorder Sibling Nodes via Fractional `order_key`
+
+- **Verifies:** `FR-010` (`UC-009`)
+- **Given:** Three live siblings `[S1, S2, S3]` under the same parent.
+- **When:** The user (`ACT-1`) moves `S3` between `S1` and `S2`.
+- **Then:** Only `S3.order_key` updates to sort lexicographically between `S1.order_key` and `S2.order_key` (`S1 < S3 < S2`), leaving `S1` and `S2` unchanged in the CRDT map.
+- **Verification Mode:** Automated `weft-core` fractional-ordering test.
+
+### AC-011: Continuous Debounced Auto-Commit
+
+- **Verifies:** `FR-011` (`UC-010`, `UC-024`)
+- **Given:** An open local document with auto-commit active.
+- **When:** The user (`ACT-1`) performs structural and plain-text edits and pauses beyond the debounce window without invoking any manual save button.
+- **Then:** The local Automerge document automatically commits the pending changes, advancing local `current_heads` and recording the local installation's identity metadata on those commits.
+- **Verification Mode:** Automated `weft-core` / desktop timer-debounce integration test.
+
+### AC-012: Local Persistence Outside Network Dependency
+
+- **Verifies:** `FR-012` (`UC-010`, `UC-011`)
+- **Given:** A workstation with all network interfaces offline or disabled.
+- **When:** The user (`ACT-1`) commits edits, updates actor profile, and advances `last_seen_heads`.
+- **Then:** `ACT-3` writes Automerge document bytes, peer `sync::State`, local actor metadata, and `last_seen_heads` to local storage with zero network sockets opened, and exporting/inspecting the raw Automerge document confirms `last_seen_heads` is absent from shared CRDT state.
+- **Verification Mode:** Automated offline persistence and raw Automerge schema inspection test.
+
+### AC-013: Non-Blocking Offline Peer Detection
+
+- **Verifies:** `FR-013` (`UC-012`, `UC-013`)
+- **Given:** A user (`ACT-1`) editing an open document while the target peer endpoint is closed or LAN connectivity is down.
+- **When:** The user initiates a peer connection or sync request (`ACT-4`).
+- **Then:** The system surfaces an explicit unreachable-peer status diagnostic within connection handling while the editor and local review panel remain responsive and unsaved edits remain intact.
+- **Verification Mode:** Automated `weft-sync` timeout/refused-connection test + UI responsiveness check.
+
+### AC-014: Safe Restart Reload and Storage-Error Recovery
+
+- **Verifies:** `FR-014` (`UC-011`, `UC-015`)
+- **Given:** A valid persisted document state on disk (`ACT-3`) followed by a simulated storage fault (read-only permission, disk-write failure, or truncated temp file) during a subsequent write.
+- **When:** The system attempts to persist the update and the application restarts.
+- **Then:** The failed write aborts atomically without corrupting the last valid persisted snapshot, surfaces an explicit storage error diagnostic, and reloads the last valid document, `sync::State`, and `last_seen_heads` cleanly on restart.
+- **Verification Mode:** Automated fault-injection persistence test in `weft-core`.
+
+### AC-015: Local `display_name` and `ActorId` Identity Configuration
+
+- **Verifies:** `FR-015` (`UC-016`, `UC-028`)
+- **Given:** A fresh local Weft installation (`ACT-1`).
+- **When:** The user sets `display_name` to `"Alice"` and creates or edits a document.
+- **Then:** The installation pairs `"Alice"` with a stable Automerge `ActorId`, records `"Alice"` in the document's `actors` directory, and tags subsequent local commits with that `ActorId` without external account registration.
+- **Verification Mode:** Automated `weft-core` identity-binding test.
+
+### AC-016: Direct LAN Peer Connection via Manual `IP:port`
+
+- **Verifies:** `FR-016` (`UC-018`)
+- **Given:** Two Weft instances (`ACT-1`, `ACT-2`) running on reachable LAN hosts or loopback ports with mDNS disabled.
+- **When:** Instance A reads Instance B's displayed listening `IP:port` and connects manually using that address (`ACT-4`).
+- **Then:** Both instances establish an active peer-to-peer session channel ready for catalog exchange and `sync::State` synchronization.
+- **Verification Mode:** Automated `weft-sync` loopback/LAN integration test.
+
+### AC-017: Optional mDNS LAN Peer Discovery
+
+- **Verifies:** `FR-017` (`UC-017`)
+- **Given:** Two Weft instances (`ACT-1`, `ACT-2`) on the same LAN subnet with optional mDNS discovery enabled, and a separate control run with mDNS disabled.
+- **When:** Both instances advertise on the subnet, or when mDNS is toggled off.
+- **Then:** When enabled, each instance lists the discovered peer name and `IP:port` for selection; when disabled or blocked, manual `IP:port` connection (`AC-016`) and all local features operate normally without error.
+- **Verification Mode:** Automated/controlled `weft-sync` mDNS toggle test + manual subnet smoke test.
+
+### AC-018: Session-Shared Document Catalog Exchange and Initial Pull
+
+- **Verifies:** `FR-018` (`UC-019`)
+- **Given:** Peer A holds two workspace documents (`DocShared` marked shared for the session, `DocPrivate` unshared) and Peer B connects over LAN (`ACT-4`) without having `DocShared` locally.
+- **When:** Peer B queries Peer A's session catalog and pulls `DocShared`.
+- **Then:** Peer A's catalog exposes `DocShared` (`DocumentId` and title) while omitting `DocPrivate`, and Peer B receives the complete Automerge state of `DocShared` locally.
+- **Verification Mode:** Automated `weft-sync` catalog-filtering and initial-pull test.
+
+### AC-019: On-Demand Automerge `sync::State` Exchange and Convergence
+
+- **Verifies:** `FR-019` (`UC-013`, `UC-020`)
+- **Given:** Peer A and Peer B both hold `Doc1` and each authored distinct offline commits after diverging from a common ancestor.
+- **When:** Peer A triggers an on-demand sync session with connected Peer B (`ACT-4`).
+- **Then:** Both peers exchange Automerge `sync::State` messages until reaching identical `current_heads`, incorporating each other's changes immediately into their local replicas without staging gates.
+- **Verification Mode:** Automated `weft-sync` two-peer divergence and sync test.
+
+### AC-020: Interrupted Sync Transfer Persistence and Incremental Resume
+
+- **Verifies:** `FR-020` (`UC-013`, `UC-014`)
+- **Given:** Peer A and Peer B hold a multi-change divergence and begin exchanging Automerge sync messages (`ACT-4`).
+- **When:** The transport connection drops mid-exchange after partial message delivery, and the peers reconnect later.
+- **Then:** Persisted partial changes and encoded `sync::State` survive on disk across the drop, and reconnection resumes synchronization incrementally until both replicas converge to identical `current_heads` with zero duplicate or lost nodes.
+- **Verification Mode:** Automated `weft-sync` mid-stream disconnect and reconnect convergence test.
+
+### AC-021: Deterministic `Text` and Title Convergence
+
+- **Verifies:** `FR-021` (`UC-021`)
+- **Given:** Two replicas concurrently insert/delete text at overlapping offsets in `N1.body` and concurrently update `N1.title` offline.
+- **When:** Replicas synchronize in `A -> B` order in one run and `B -> A` order in a mirrored run.
+- **Then:** Both synchronization orders converge to byte-identical `N1.body` text and identical resolved `N1.title` values across both replicas.
+- **Verification Mode:** Automated `weft-core` / `weft-eval` convergence test.
+
+### AC-022: Deterministic Move-Cycle Resolution During Projection
+
+- **Verifies:** `FR-022` (`UC-022`)
+- **Given:** Peer A moves live node `X` under live node `Y` while Peer B concurrently moves `Y` under `X` offline.
+- **When:** Both replicas synchronize in arbitrary order and execute tree projection.
+- **Then:** Both replicas materialize the exact same cycle-free tree structure, neither `X` nor `Y` disappears, and the digest indicates the concurrent cyclic move resolution.
+- **Verification Mode:** Automated `weft-core` and `weft-eval` `proptest` cycle-breaking invariant test.
+
+### AC-023: Concurrent Delete and Child Rescue with Conflict Flagging
+
+- **Verifies:** `FR-023` (`UC-023`, `UC-029`)
+- **Given:** Peer A tombstones parent `P` (under surviving ancestor `RootA`) while Peer B concurrently adds a new child `C` (or moves an existing live node `M`) under `P`.
+- **When:** Both replicas synchronize and project the live tree and semantic diff.
+- **Then:** `P` and its non-concurrently-moved children are hidden as deleted, while live `C` / `M` is rescued beneath `RootA` (or document root if no surviving ancestor exists) and the review digest flags the delete-vs-child conflict explicitly.
+- **Verification Mode:** Automated `weft-core` delete-vs-child rescue unit test + diff conflict assertion.
+
+### AC-024: Local External `last_seen_heads` Tracking and First-Join Initialization
+
+- **Verifies:** `FR-024` (`UC-019`, `UC-025`, `UC-031`)
+- **Given:** Peer A creates a document with 20 historical nodes and shares it with joining Peer B (`ACT-1`, `ACT-2`).
+- **When:** Peer B pulls the document for the first time.
+- **Then:** Peer B initializes local external `last_seen_heads` to the fetched `current_heads` so the unreviewed catch-up backlog opens empty (0 false unread adds) while prior history remains inspectable on demand, and Peer A's `last_seen_heads` is unaffected.
+- **Verification Mode:** Automated `weft-core` first-join checkpoint initialization test.
+
+### AC-025: Exclusion of Solo Self-Authored Edits from Catch-Up Backlog
+
+- **Verifies:** `FR-025` (`UC-025`, `UC-029`)
+- **Given:** Local user `ACT-1` edits node `N1` offline (with zero peer commits to `N1`) and also edits `N2` concurrently with Peer B's remote edit to `N2`.
+- **When:** The user synchronizes and opens the review digest since `last_seen_heads`.
+- **Then:** `N1` does not appear in the unreviewed catch-up backlog, whereas `N2` appears with both local and remote author attributions flagged as a multi-author concurrent change.
+- **Verification Mode:** Automated `weft-core` solo-vs-concurrent diff filtering test.
+
+### AC-026: Optional Rationale Note Checkpointing for Local Edit Batches
+
+- **Verifies:** `FR-026` (`UC-024`, `UC-028`)
+- **Given:** Local user `ACT-1` completes a batch of local auto-committed edits across two nodes.
+- **When:** The user invokes "Checkpoint / Add rationale note" with `"Reorganized architecture sections"` in Run 1, and skips adding a note in Run 2.
+- **Then:** In Run 1, synced peers see `"Reorganized architecture sections"` attached to that edit batch in their digest; in Run 2, editing and syncing complete normally without prompting or blocking.
+- **Verification Mode:** Automated `weft-core` rationale-checkpoint test + peer digest round-trip test.
+
+### AC-027: Hybrid Semantic Diff Classification and Move-Path Context
+
+- **Verifies:** `FR-027` (`UC-025`, `UC-026`, `UC-027`)
+- **Given:** Between `last_seen_heads` and `target_heads`, a peer adds `N_add`, tombstones `N_del`, renames `N_ren`, edits text in `N_edit`, and moves `N_mov` from `Section A / Sub 1` to `Section B`.
+- **When:** The system computes the semantic diff between `last_seen_heads` and `target_heads`.
+- **Then:** The digest classifies `N_add` as `add`, `N_del` as `delete`, `N_ren` as `rename` (with old and new titles), `N_edit` as `edit` (with plain-text diff excerpt), and `N_mov` as `move` (displaying both `"Section A / Sub 1"` and `"Section B"` paths rather than `delete + add`).
+- **Verification Mode:** Automated `weft-core` semantic-diff classification test suite.
+
+### AC-028: Honest Actor Attribution, Missing-Note Indicators, and Compound Conflict Flagging
+
+- **Verifies:** `FR-028` (`UC-028`, `UC-029`)
+- **Given:** An unreviewed digest containing: (a) a change from an `ActorId` missing from the `actors` map, (b) two distinct `ActorId`s both named `"Sam"`, (c) a commit with no rationale note, and (d) a node both renamed by Peer A and moved/edited by Peer B.
+- **When:** The digest renders these four cases.
+- **Then:** Case (a) renders `Unknown actor (<short-id>)`; case (b) distinguishes both `"Sam"` entries with their short `ActorId` suffixes; case (c) explicitly renders `"No rationale note provided"`; and case (d) lists all contributing operations, both authors, and an explicit compound/multi-author conflict flag.
+- **Verification Mode:** Automated `weft-core` attribution-edge-case and compound-conflict tests.
+
+### AC-029: Digest-to-Node Navigation and Tombstoned Context Inspection
+
+- **Verifies:** `FR-029` (`UC-030`)
+- **Given:** An open review digest listing an `edit` entry for live node `N_live` and a `delete` entry for tombstoned node `N_dead`.
+- **When:** The user (`ACT-1`) clicks the `N_live` entry and then clicks the `N_dead` entry.
+- **Then:** Clicking `N_live` expands ancestors if needed and focuses `N_live` in the tree editor, while clicking `N_dead` displays preserved pre-deletion `title`, `body`, prior parent path, and deletion attribution without failing on missing live tree state.
+- **Verification Mode:** Desktop UI / `weft-core` navigation state test.
+
+### AC-030: Snapshot-Locked "Mark Reviewed" Action
+
+- **Verifies:** `FR-030` (`UC-031`, `UC-032`)
+- **Given:** User `ACT-1` opens a review digest frozen at `target_heads = H1` while local `last_seen_heads = H0`; before clicking "Mark reviewed", a background/manual sync imports newer remote commits reaching `current_heads = H2`.
+- **When:** The user invokes "Mark reviewed" on the open `H1` digest.
+- **Then:** Local `last_seen_heads` advances exclusively to `H1` (never `H2`), clearing changes in `[H0..H1]` while immediately showing changes in `[H1..H2]` as unreviewed in the next digest.
+- **Verification Mode:** Automated `weft-core` snapshot-locking regression test.
+
+### AC-031: Portable `.weft` Backup Export/Import and Silent-Merge Study Mode Toggle
+
+- **Verifies:** `FR-031` (`UC-033`, `UC-034`, `UC-035`)
+- **Given:** A workspace document with multi-node history and a desktop client configured for evaluation.
+- **When:** (a) The user (`ACT-1`) exports the document to a `.weft` file and imports it into a clean workspace; and (b) the user toggles Silent-Merge Study Mode on and triggers LAN sync.
+- **Then:** (a) The imported document reproduces identical Automerge heads and projected tree state; and (b) Silent-Merge Study Mode hides the review digest panel while preserving identical tree editing and on-demand LAN sync behavior.
+- **Verification Mode:** Automated `.weft` archive round-trip test + desktop UI mode-toggle check.
+
+### AC-032: Headless Evaluation and Scenario Runner API in `weft-core` / `weft-eval`
+
+- **Verifies:** `FR-032` (`UC-036`)
+- **Given:** The Rust workspace built without Tauri desktop packages (`cargo test -p weft-eval`).
+- **When:** `ACT-5` invokes multi-replica scripted scenarios, `proptest` convergence checks, `criterion` scale sweeps, and diff-accuracy scoring.
+- **Then:** All scenarios execute headlessly against `weft-core` and output structured convergence assertions, timing/memory/storage measurements, and precision/recall/F1 metrics.
+- **Verification Mode:** Automated `cargo test -p weft-eval` and `cargo bench -p weft-eval` execution.
+
+---
+
+## Part B: Non-Functional Acceptance Criteria (`AC-033`..`AC-044`)
+
+### AC-033: Arbitrary-Order CRDT Convergence Verification
+
+- **Verifies:** `NFR-001` (`UC-021`, `UC-022`, `UC-023`, `UC-036`)
+- **Given:** A `weft-eval` `proptest` suite configured with randomized multi-peer offline sequences of `add`, `edit`, `rename`, `delete`, and `move` operations.
+- **When:** Replicas synchronize in distinct randomized pairwise orders (including duplicate sync rounds).
+- **Then:** Every test case concludes with identical `current_heads` and byte-identical serialized projected trees across all participating replicas with zero counterexample failures.
+- **Verification Mode:** `proptest` convergence suite in `weft-eval`.
+
+### AC-034: Continuous Tree Structural Invariant Verification
+
+- **Verifies:** `NFR-002` (`UC-003`, `UC-008`, `UC-009`, `UC-022`, `UC-023`, `UC-036`)
+- **Given:** Any post-edit or post-sync Automerge snapshot generated across `proptest` shrinkable operation sequences.
+- **When:** `weft-core` executes tree projection on that snapshot.
+- **Then:** The invariant checker confirms zero cycles, zero dangling `parent_id` pointers among visible nodes, zero un-rescued visible descendants under tombstoned parents, and deterministic sibling sort order.
+- **Verification Mode:** `proptest` structural invariant assertions in `weft-eval`.
+
+### AC-035: Zero-Network Offline Execution Verification
+
+- **Verifies:** `NFR-003` (`UC-001`..`UC-012`, `UC-024`..`UC-032`)
+- **Given:** An execution environment with no active network transport or unreachable peer sockets.
+- **When:** `ACT-1` creates, opens, edits, moves, deletes, restarts, reviews prior synced changes, and advances `last_seen_heads`.
+- **Then:** All local operations complete cleanly without network-induced blocking, crashes, or outbound connection attempts.
+- **Verification Mode:** Automated offline sandbox integration test suite.
+
+### AC-036: Atomic Crash-Safe Persistence and Interrupted-Sync Convergence
+
+- **Verifies:** `NFR-004` (`UC-011`, `UC-013`, `UC-014`, `UC-015`)
+- **Given:** Simulated storage write failures and forced socket terminations during multi-round `sync::State` transfers.
+- **When:** Failed writes roll back or abort and interrupted transfers later reconnect.
+- **Then:** Prior valid local checkpoints remain intact and readable, and reconnected peers converge without lost updates or corrupted `last_seen_heads`.
+- **Verification Mode:** Fault-injection persistence & transport tests in `weft-core` / `weft-sync`.
+
+### AC-037: Graduated Workload Benchmark Matrix Completion
+
+- **Verifies:** `NFR-005` (`UC-036`)
+- **Given:** `weft-eval` `criterion` benchmark fixtures spanning `50`, `500`, and `2,000` nodes paired with `100`, `1,000`, and `10,000` accumulated changes.
+- **When:** `ACT-5` executes the full 3x3 graduated benchmark suite on the target test machine.
+- **Then:** The harness records reproducible sync time, tree-projection/diff time, peak RSS memory, and serialized byte sizes for every cell, validating or qualifying `ASM-01` empirically without invented pass/fail cutoffs.
+- **Verification Mode:** `criterion` benchmark execution and Stage 7 empirical report tables.
+
+### AC-038: Ground-Truth Semantic Diff Precision, Recall, and F1 Reporting
+
+- **Verifies:** `NFR-006` (`UC-026`, `UC-027`, `UC-029`, `UC-036`)
+- **Given:** Labeled ground-truth test corpora covering single `add`/`delete`/`rename`/`edit`/`move` operations, `move + edit`, `move + rename`, cyclic moves, and delete-vs-child rescues.
+- **When:** `ACT-5` runs the `weft-eval` semantic diff oracle against the corpus.
+- **Then:** The oracle outputs per-operation and aggregate precision, recall, F1, and conflict-flagging accuracy scores with explicit breakdown of any compound ambiguities.
+- **Verification Mode:** Automated `weft-eval` diff-accuracy scoring harness.
+
+### AC-039: Epistemic Attribution & Missing-Rationale Fallback Verification
+
+- **Verifies:** `NFR-007` (`UC-016`, `UC-024`, `UC-028`, `UC-029`)
+- **Given:** Synced change histories containing unmapped `ActorId`s, duplicate `display_name`s, and edits committed without rationale notes.
+- **When:** `weft-core` generates the attributed change digest and the desktop UI renders it.
+- **Then:** Output contains `Unknown actor (<short-id>)`, disambiguated short IDs, and `"No rationale note provided"`, with zero fabricated authors or inferred intent strings.
+- **Verification Mode:** Automated unit/UI assertion tests + Stage 7 limitations review.
+
+### AC-040: Zero Tauri Dependency Verification in `weft-core`
+
+- **Verifies:** `NFR-008` (`UC-036`)
+- **Given:** The Cargo workspace dependency graph (`crates/weft-core/Cargo.toml` and `Cargo.lock`).
+- **When:** `ACT-5` runs `cargo tree -p weft-core` and compiles `weft-core` and `weft-eval` headlessly.
+- **Then:** Dependency tree inspection shows zero `tauri`, `wry`, `tao`, or webview packages in `weft-core`, and all core/eval tests pass without desktop runtime targets.
+- **Verification Mode:** CI/local `cargo tree` dependency check and headless `cargo test`.
+
+### AC-041: Cross-Platform Build and Heterogeneous LAN Sync Verification
+
+- **Verifies:** `NFR-009` (`UC-018`, `UC-020`)
+- **Given:** Test builds of Weft deployed across Windows, macOS, and Linux hosts or virtual machines on a shared LAN.
+- **When:** Peers on distinct operating systems connect via `IP:port`, execute `add`/`edit`/`rename`/`delete`/`move`, and synchronize.
+- **Then:** Binaries build and launch on all three platforms and converge bidirectionally with identical semantic review digests across OS pairs.
+- **Verification Mode:** Cross-platform build checklist and multi-OS LAN synchronization test log.
+
+### AC-042: Zero Outbound Telemetry and Safe Log Redaction Verification
+
+- **Verifies:** `NFR-010` (`UC-012`, `UC-015`, `UC-020`)
+- **Given:** Standard application execution with diagnostic logging enabled during editing, offline failures, and LAN sync.
+- **When:** Diagnostic logs and outbound socket connections are inspected.
+- **Then:** Zero network connections occur to non-user-selected external addresses, and default diagnostic logs contain IDs, `ChangeHash` prefixes, and operation counts without printing raw node `title` or `body` text.
+- **Verification Mode:** Automated log-redaction test + network endpoint audit.
+
+### AC-043: Seeded Deterministic Replay and Locked Dependency Verification
+
+- **Verifies:** `NFR-011` (`UC-036`)
+- **Given:** Committed `Cargo.lock`, `pnpm-lock.yaml`, and a fixed RNG seed passed to `weft-eval`.
+- **When:** `ACT-5` runs `weft-eval` convergence and diff-accuracy suites across two separate invocations.
+- **Then:** Both runs execute identical operation traces, emit identical failure counterexamples (if injected) and metrics, and embed OS, toolchain, and Automerge version metadata in the output artifact.
+- **Verification Mode:** Repeat-run determinism check in `weft-eval`.
+
+### AC-044: Ethics-Gated Within-Subjects Usability Study Execution
+
+- **Verifies:** `NFR-012` (`UC-025`, `UC-026`, `UC-028`, `UC-035`)
+- **Given:** Written university/supervisor ethics clearance (`OQ-05`), informed participant consent forms, and counterbalanced task scripts comparing Review Mode vs. Silent-Merge Mode across `~8–12` volunteers.
+- **When:** Participants perform change-identification tasks after simulated offline peer sync in both modes.
+- **Then:** Each participant session records elapsed identification time and structured accuracy scores (`what`, `where`, `who`, and supplied `why`) under both conditions without collecting unauthorized personal data, ready for paired analysis in Stage 7.
+- **Verification Mode:** Ethics-gated Stage 5/7 usability study protocol and raw anonymized study log verification.
