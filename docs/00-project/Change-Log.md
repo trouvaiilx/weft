@@ -2,10 +2,11 @@
 title: Change Log
 status: Active
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-10
 tags:
   - weft
   - stage-0
+  - stage-6a
   - changelog
   - governance
 related:
@@ -25,6 +26,9 @@ related:
   - "[[Requirements-Traceability-Matrix]]"
   - "[[2026-12-09-weft-design]]"
   - "[[2026-12-09-stage-3-to-5-architecture-planning-evaluation]]"
+  - "[[2026-12-10-stage-6a-weft-core-and-eval]]"
+  - "[[Development-Log]]"
+  - "[[Known-Limitations]]"
   - "[[Architecture-Overview]]"
   - "[[System-Context]]"
   - "[[Component-Design]]"
@@ -67,4 +71,6 @@ related:
 | **2026-12-09** | Stage 3d Subsystem Specs | Authored [[Data-Model]], [[Synchronization-Design]], [[Review-and-Semantic-Diff-Design]], [[Identity-and-Attribution]], and [[Persistence-and-Transport]], and aligned `AutoCommit` `&mut self` signatures and `SyncTurnIdle` mutual-quiescence WebSocket framing across Stage 3 specs. | `ac314e9`, `36cdd20` / [[Data-Model]] |
 | **2026-12-09** | Stage 4 Planning & Risk | Authored [[Work-Breakdown-Structure]] (`WBS-0`..`WBS-7`), provisional [[Milestones-and-Roadmap]] (`M0`..`M7c`, zero fabricated deadlines), [[Risk-Register]] (`RISK-01`..`RISK-12`), and [[Definition-of-Done]] quality gates. | `9ac156e` / [[Work-Breakdown-Structure]] |
 | **2026-12-09** | Stage 5 Evaluation Design & Vault Sync | Authored `docs/05-quality-and-evaluation/` ([[Test-Strategy]] with `TEST-001`..`TEST-048`, [[Correctness-Evaluation]], [[Performance-Evaluation]] 3x3 graduated matrix, [[Diff-Accuracy-Evaluation]], [[Usability-Study-Plan]] gated on `OQ-05` with standardized pre-sync `H0` baseline + `Slot 7` solo-edit control, and [[Evaluation-Results]] marked `Pending Stage 7 Execution` with zero fabricated data); synchronized [[00-Home]], [[Documentation-Conventions]], [[Open-Questions-and-Assumptions]], [[Requirements-Traceability-Matrix]], and [[Change-Log]] for Stage 6 handoff. | `e75afd2`, `c4974ab` / [[Test-Strategy]] |
-| **2026-12-09** | Stage 3–5 Final Review Polish | Made `WeftDocument::project_tree(&self)` strictly `&self` via cached `last_committed_heads` + `pending_ops(&self)` without prematurely flushing debounced edits; aligned `SC-E03` tombstoned `Move` facet rule across [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]], [[Review-and-Semantic-Diff-Design]], and [[Diff-Accuracy-Evaluation]]; added `WeftService::checkpoint_baselines`, optional checkpoint bounds, `WorkspaceSnapshot::checkpoint_baseline_heads`, and `src-tauri` hex head parsing; updated `SyncRoundHandler::finalize -> Result<Vec<String>, WeftError>` and pre-payload initial pull cleanup; completed `WeftDocument` helpers, `MdnsDiscovery::shutdown(&mut self)`, and `AppState` fields in [[Component-Design]]; tightened `Data-Model` reorder/move/add guards + tied-run recovery and `Identity-and-Attribution` `MissingLocalProfile` + `set_local_profile` flush rules; refined epistemic wording in [[Synchronization-Design]] and [[ADR-0004-Rationale-Batch-Metadata-Schema]]; updated `M4` status in [[Milestones-and-Roadmap]], `RISK-05` in [[Risk-Register]], Track A/B/C + `Slot 7` placeholders in [[Evaluation-Results]], and unwrapped all backticked wikilinks + Stage 3–5 `.md` references across the vault. | Final Fix Wave / [[Component-Design]] |
+| **2026-12-09** | Stage 3–5 Final Review Polish | Made `WeftDocument::project_tree(&self)` strictly `&self` via cached `last_committed_heads` + `pending_ops(&self)` without prematurely flushing debounced edits; aligned `SC-E03` tombstoned `Move` facet rule across [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]], [[Review-and-Semantic-Diff-Design]], and [[Diff-Accuracy-Evaluation]]; added `WeftService::checkpoint_baselines`, optional checkpoint bounds, `WorkspaceSnapshot::checkpoint_baseline_heads`, and `src-tauri` hex head parsing; updated `SyncRoundHandler::finalize -> Result<Vec<String>, WeftError>` and pre-payload initial pull cleanup; completed `WeftDocument` helpers, `MdnsDiscovery::shutdown(&mut self)`, and `AppState` fields in [[Component-Design]]; tightened `Data-Model` reorder/move/add guards + tied-run recovery and `Identity-and-Attribution` `MissingLocalProfile` + `set_local_profile` flush rules; refined epistemic wording in [[Synchronization-Design]] and [[ADR-0004-Rationale-Batch-Metadata-Schema]]; updated `M4` status in [[Milestones-and-Roadmap]], `RISK-05` in [[Risk-Register]], Track A/B/C + `Slot 7` placeholders in [[Evaluation-Results]], and unwrapped all backticked wikilinks + Stage 3–5 `.md` references across the vault. | `3e421cf` / [[Component-Design]] |
+| **2026-12-10** | Stage 6a `weft-core` (Tasks 1–4) | Implemented root Cargo workspace (`spikes/move-tree-spike/` excluded), `weft-core` public types/errors/port traits/`InMemoryStore`, base-62 fractional `order_key`, `WeftDocument` CRUD + `&self` 3-phase `project_tree`, rationale `checkpoints` + normalized `ActorDirectory` + `changes_between` + hybrid `compute_digest`, `.weft` v1 archive codec, atomic `FsLocalStore`, `WeftService<S>`, and lock-free `ServiceSyncSession<S>` (`37` `weft-core` integration tests passing; zero Tauri/Tokio/WebSocket/mDNS deps). | `2ba453f`, `16f59ff`, `ecd8c5f`, `4b225a2`, `705e224` / [[Development-Log]] |
+| **2026-12-10** | Stage 6a `weft-eval` & Docs (Tasks 5–7) | Implemented `weft-eval` 9-action `proptest 1.12.0` convergence & tree-invariant suite (`9` tests), 24-scenario ground-truth diff-accuracy corpus (`Micro-F1 = 1.0000`, `75/75` auxiliary oracles), deterministic `3x3` fixture generator, `criterion 0.8.2` Track A benchmarks, and isolated Track C `probe` binary; verified all Stage 6a Rust gates, locked Rust `Cargo.lock` pins in [[Open-Questions-and-Assumptions]] (`OQ-06`), authored [[Development-Log]] and [[Known-Limitations]], and synced [[00-Home]] and [[Change-Log]] while preserving [[Evaluation-Results]] as `Pending Stage 7 Execution`. | `0c5f28a`, `fe742a7`, Task 7 commit / [[2026-12-10-stage-6a-weft-core-and-eval]] |

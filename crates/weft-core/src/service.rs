@@ -1,0 +1,915 @@
+//! Stateful `WeftService<S>` orchestrating documents, persistence, checkpoints, and peer sync (`Component-Design.md` §2.5).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::str::FromStr;
+use std::sync::{Arc, Mutex};
+
+use automerge::{ActorId, ChangeHash};
+
+use crate::document::WeftDocument;
+use crate::error::WeftError;
+use crate::fs_store::encode_peer_key_hex;
+use crate::projection::current_epoch_ms;
+use crate::sync_session::{lock_service, ServiceSyncSession};
+use crate::traits::{LocalStore, SyncRoundHandler, SyncTransport};
+use crate::types::{
+    CheckpointId, DiffDigest, DocumentId, DocumentSummary, LocalProfile, LocalUserId, NodeId,
+    PeerAddress, ProjectedTree, ReviewState, SharedDocSummary, SyncSessionOutcome,
+};
+
+/// Stateful application service orchestrating `WeftDocument` operations, `LocalStore`
+/// atomic persistence, `last_seen_heads` checkpoints, and sync session coordination.
+pub struct WeftService<S: LocalStore> {
+    store: S,
+    active_docs: BTreeMap<DocumentId, WeftDocument>,
+    session_shared: BTreeMap<DocumentId, bool>,
+    checkpoint_baselines: BTreeMap<DocumentId, Vec<ChangeHash>>,
+    synced_docs: BTreeSet<DocumentId>,
+}
+
+impl<S: LocalStore> WeftService<S> {
+    /// Initializes `WeftService` around a concrete `LocalStore` implementation.
+    pub fn new(store: S) -> Result<Self, WeftError> {
+        Ok(Self {
+            store,
+            active_docs: BTreeMap::new(),
+            session_shared: BTreeMap::new(),
+            checkpoint_baselines: BTreeMap::new(),
+            synced_docs: BTreeSet::new(),
+        })
+    }
+
+    /// Configures or updates the installation's local identity (`display_name` + `ActorId`) (`FR-015`).
+    pub fn set_local_profile(&mut self, display_name: String) -> Result<LocalProfile, WeftError> {
+        let trimmed = display_name.trim();
+        if trimmed.is_empty() {
+            return Err(WeftError::InvalidOperation(
+                "display_name cannot be blank".into(),
+            ));
+        }
+
+        let now = current_epoch_ms();
+        match self.store.load_local_profile()? {
+            None => {
+                let profile = LocalProfile {
+                    local_user_id: LocalUserId::new(),
+                    actor_id_hex: ActorId::random().to_hex_string(),
+                    display_name: trimmed.to_string(),
+                    updated_at_ms: now,
+                };
+                self.store.save_local_profile(&profile)?;
+                Ok(profile)
+            }
+            Some(existing) => {
+                let actor = parse_actor_id(&existing.actor_id_hex)?;
+                let updated = LocalProfile {
+                    local_user_id: existing.local_user_id,
+                    actor_id_hex: existing.actor_id_hex,
+                    display_name: trimmed.to_string(),
+                    updated_at_ms: now,
+                };
+                self.store.save_local_profile(&updated)?;
+
+                for (&doc_id, doc) in &mut self.active_docs {
+                    if doc.last_committed_heads().is_empty() {
+                        continue;
+                    }
+                    doc.set_actor(actor.clone());
+                    if doc.participates_actor(&actor)? {
+                        doc.upsert_actor(trimmed, now)?;
+                        doc.flush_commit()?;
+                        let bytes = doc.save();
+                        self.store.save_doc_bytes(&doc_id, &bytes)?;
+                    }
+                }
+
+                Ok(updated)
+            }
+        }
+    }
+
+    /// Returns the persisted local identity profile if configured (`FR-015`).
+    pub fn get_local_profile(&self) -> Result<Option<LocalProfile>, WeftError> {
+        self.store.load_local_profile()
+    }
+
+    /// Lists all isolated documents in local storage along with `ReviewState` (`FR-002`, `FR-004`).
+    pub fn list_documents(&mut self) -> Result<Vec<DocumentSummary>, WeftError> {
+        let doc_ids = self.store.list_document_ids()?;
+        let profile_actor = self.optional_local_actor()?;
+        let mut summaries = Vec::with_capacity(doc_ids.len());
+
+        for doc_id in doc_ids {
+            let summary = if let Some(active_doc) = self
+                .active_docs
+                .get(&doc_id)
+                .filter(|d| !d.last_committed_heads().is_empty())
+            {
+                let mut transient = active_doc.clone();
+                self.build_summary_from_doc(doc_id, &mut transient, profile_actor.as_ref())?
+            } else {
+                let bytes = self
+                    .store
+                    .load_doc_bytes(&doc_id)?
+                    .ok_or(WeftError::DocumentNotFound(doc_id))?;
+                let actor = profile_actor
+                    .as_ref()
+                    .map(|(_, a)| a.clone())
+                    .unwrap_or_else(placeholder_actor);
+                let mut doc = WeftDocument::open_document(doc_id, &bytes, actor)?;
+                self.build_summary_from_doc(doc_id, &mut doc, profile_actor.as_ref())?
+            };
+            summaries.push(summary);
+        }
+
+        Ok(summaries)
+    }
+
+    /// Marks or unmarks `doc_id` as visible in the current LAN session's shared catalog (`FR-018`).
+    pub fn set_doc_shared(&mut self, doc_id: DocumentId, shared: bool) -> Result<(), WeftError> {
+        if !self.doc_exists_locally(&doc_id)? {
+            return Err(WeftError::DocumentNotFound(doc_id));
+        }
+        if shared {
+            self.session_shared.insert(doc_id, true);
+        } else {
+            self.session_shared.remove(&doc_id);
+        }
+        Ok(())
+    }
+
+    /// Returns `true` if `doc_id` exists locally and is marked shared for this LAN session (`FR-018`).
+    pub fn is_doc_shared(&self, doc_id: DocumentId) -> bool {
+        self.session_shared.get(&doc_id).copied().unwrap_or(false)
+            && self.doc_exists_locally(&doc_id).unwrap_or(false)
+    }
+
+    /// Returns summaries of documents currently marked shared for LAN catalog requests (`FR-018`).
+    pub fn shared_doc_summaries(&mut self) -> Result<Vec<SharedDocSummary>, WeftError> {
+        let shared_ids: Vec<DocumentId> = self
+            .session_shared
+            .iter()
+            .filter_map(|(&id, &shared)| if shared { Some(id) } else { None })
+            .collect();
+
+        let fallback_actor = self
+            .optional_local_actor()?
+            .map(|(_, a)| a)
+            .unwrap_or_else(placeholder_actor);
+
+        let mut summaries = Vec::new();
+        for doc_id in shared_ids {
+            if let Some(doc) = self
+                .active_docs
+                .get(&doc_id)
+                .filter(|d| !d.last_committed_heads().is_empty())
+            {
+                summaries.push(SharedDocSummary {
+                    doc_id,
+                    title: doc.title()?,
+                    head_count: doc.last_committed_heads().len(),
+                });
+            } else if let Some(bytes) = self.store.load_doc_bytes(&doc_id)? {
+                let doc = WeftDocument::open_document(doc_id, &bytes, fallback_actor.clone())?;
+                summaries.push(SharedDocSummary {
+                    doc_id,
+                    title: doc.title()?,
+                    head_count: doc.last_committed_heads().len(),
+                });
+            }
+        }
+        Ok(summaries)
+    }
+
+    /// Creates a new document, registers the local actor in `actors`, initializes
+    /// `last_seen_heads`, and persists atomically (`FR-001`, `FR-012`).
+    pub fn create_document(&mut self, title: &str) -> Result<DocumentId, WeftError> {
+        let (profile, actor) = self.require_local_profile()?;
+        let doc_id = DocumentId::new();
+        let mut doc = WeftDocument::create_document(doc_id, actor, title)?;
+        doc.upsert_actor(&profile.display_name, current_epoch_ms())?;
+        doc.flush_commit()?;
+
+        let bytes = doc.save();
+        let heads = doc.last_committed_heads().to_vec();
+
+        self.store.save_doc_bytes(&doc_id, &bytes)?;
+        self.store
+            .save_last_seen(&doc_id, &profile.local_user_id, &heads)?;
+
+        self.checkpoint_baselines.insert(doc_id, heads);
+        self.active_docs.insert(doc_id, doc);
+        self.synced_docs.insert(doc_id);
+        Ok(doc_id)
+    }
+
+    /// Opens a persisted document by `DocumentId` and materializes its live `ProjectedTree` (`FR-002`).
+    pub fn open_document(&mut self, doc_id: DocumentId) -> Result<ProjectedTree, WeftError> {
+        let actor = self
+            .optional_local_actor()?
+            .map(|(_, a)| a)
+            .unwrap_or_else(placeholder_actor);
+
+        if let Some(doc) = self
+            .active_docs
+            .get_mut(&doc_id)
+            .filter(|d| !d.last_committed_heads().is_empty())
+        {
+            if doc.pending_ops() == 0 {
+                doc.set_actor(actor);
+            }
+            self.checkpoint_baselines
+                .entry(doc_id)
+                .or_insert_with(|| doc.last_committed_heads().to_vec());
+            return doc.project_tree(None);
+        }
+
+        let bytes = self
+            .store
+            .load_doc_bytes(&doc_id)?
+            .ok_or(WeftError::DocumentNotFound(doc_id))?;
+        let doc = WeftDocument::open_document(doc_id, &bytes, actor)?;
+        let tree = doc.project_tree(None)?;
+        self.checkpoint_baselines
+            .entry(doc_id)
+            .or_insert_with(|| doc.last_committed_heads().to_vec());
+        self.active_docs.insert(doc_id, doc);
+        Ok(tree)
+    }
+
+    /// Adds a node to an open document (`FR-005`).
+    pub fn add_node(
+        &mut self,
+        doc_id: DocumentId,
+        parent_id: Option<NodeId>,
+        title: String,
+        initial_body: String,
+        after_sibling: Option<NodeId>,
+    ) -> Result<NodeId, WeftError> {
+        self.mutate_doc(doc_id, |doc| {
+            doc.add_node(parent_id, title, initial_body, after_sibling)
+        })
+    }
+
+    /// Updates a node's plain-text `body` (`FR-006`).
+    pub fn edit_node_body(
+        &mut self,
+        doc_id: DocumentId,
+        node_id: NodeId,
+        new_body: &str,
+    ) -> Result<(), WeftError> {
+        self.mutate_doc(doc_id, |doc| doc.edit_node_body(node_id, new_body))
+    }
+
+    /// Renames a live node's `title` (`FR-007`).
+    pub fn rename_node(
+        &mut self,
+        doc_id: DocumentId,
+        node_id: NodeId,
+        new_title: String,
+    ) -> Result<(), WeftError> {
+        self.mutate_doc(doc_id, |doc| doc.rename_node(node_id, new_title))
+    }
+
+    /// Tombstones a live node and hides its subtree (`FR-008`).
+    pub fn delete_node_subtree(
+        &mut self,
+        doc_id: DocumentId,
+        node_id: NodeId,
+    ) -> Result<(), WeftError> {
+        self.mutate_doc(doc_id, |doc| doc.delete_node_subtree(node_id))
+    }
+
+    /// Moves a live node beneath a different parent or root (`FR-009`).
+    pub fn move_node(
+        &mut self,
+        doc_id: DocumentId,
+        node_id: NodeId,
+        new_parent: Option<NodeId>,
+        after_sibling: Option<NodeId>,
+    ) -> Result<(), WeftError> {
+        self.mutate_doc(doc_id, |doc| {
+            doc.move_node(node_id, new_parent, after_sibling)
+        })
+    }
+
+    /// Reorders a live sibling node via fractional `order_key` (`FR-010`).
+    pub fn reorder_node(
+        &mut self,
+        doc_id: DocumentId,
+        node_id: NodeId,
+        prev_sibling: Option<NodeId>,
+        next_sibling: Option<NodeId>,
+    ) -> Result<(), WeftError> {
+        self.mutate_doc(doc_id, |doc| {
+            doc.reorder_node(node_id, prev_sibling, next_sibling)
+        })
+    }
+
+    /// Projects the canonical tree for an open `doc_id` at `at_heads` (or latest live view) strictly via `&self`,
+    /// never prematurely closing open debounced `AutoCommit` transactions (`FR-003`, `FR-011`).
+    pub fn project_tree(
+        &self,
+        doc_id: DocumentId,
+        at_heads: Option<&[ChangeHash]>,
+    ) -> Result<ProjectedTree, WeftError> {
+        if let Some(doc) = self
+            .active_docs
+            .get(&doc_id)
+            .filter(|d| !d.last_committed_heads().is_empty())
+        {
+            return doc.project_tree(at_heads);
+        }
+        if let Some(bytes) = self.store.load_doc_bytes(&doc_id)? {
+            let actor = self
+                .optional_local_actor()?
+                .map(|(_, a)| a)
+                .unwrap_or_else(placeholder_actor);
+            let doc = WeftDocument::open_document(doc_id, &bytes, actor)?;
+            return doc.project_tree(at_heads);
+        }
+        Err(WeftError::DocumentNotFound(doc_id))
+    }
+
+    /// Flushes uncommitted Automerge operations for `doc_id` and persists `doc.automerge` atomically (`FR-011`).
+    pub fn flush_document(&mut self, doc_id: DocumentId) -> Result<Vec<ChangeHash>, WeftError> {
+        let (_, actor) = self.require_local_profile()?;
+        let doc = self.ensure_active_doc_mut(doc_id, actor)?;
+        let heads = doc.flush_commit()?;
+        let bytes = doc.save();
+        self.store.save_doc_bytes(&doc_id, &bytes)?;
+        Ok(heads)
+    }
+
+    /// Flushes pending edits and attaches an optional rationale checkpoint covering `[start_heads..end_heads]` (`FR-011`, `FR-026`).
+    pub fn add_rationale_checkpoint(
+        &mut self,
+        doc_id: DocumentId,
+        start_heads: Option<&[ChangeHash]>,
+        end_heads: Option<&[ChangeHash]>,
+        note: String,
+    ) -> Result<CheckpointId, WeftError> {
+        let (profile, actor) = self.require_local_profile()?;
+        if note.trim().is_empty() {
+            return Err(WeftError::EmptyRationaleNote);
+        }
+
+        let start_override = start_heads.map(|h| h.to_vec());
+        let end_override = end_heads.map(|h| h.to_vec());
+
+        let (cp_id, final_end_heads, bytes) = {
+            let now = current_epoch_ms();
+            let _ = self.ensure_active_doc_mut(doc_id, actor.clone())?;
+            let baseline = self.checkpoint_baselines.get(&doc_id).cloned();
+            let doc = self
+                .active_docs
+                .get_mut(&doc_id)
+                .ok_or(WeftError::DocumentNotFound(doc_id))?;
+            doc.ensure_actor_upserted(&profile.display_name, now)?;
+            let flushed_heads = doc.flush_commit()?;
+
+            let start = start_override
+                .unwrap_or_else(|| baseline.unwrap_or_else(|| doc.last_committed_heads().to_vec()));
+            let end = end_override.unwrap_or(flushed_heads);
+            let cp_id = doc.add_rationale_checkpoint(&start, &end, note, now)?;
+            let bytes = doc.save();
+            (cp_id, end, bytes)
+        };
+
+        self.store.save_doc_bytes(&doc_id, &bytes)?;
+        self.checkpoint_baselines.insert(doc_id, final_end_heads);
+        Ok(cp_id)
+    }
+
+    /// Computes a snapshot-locked `DiffDigest` from stored `last_seen_heads` up to `target_heads`
+    /// (or current document heads when `None`) (`FR-027`..`FR-030`).
+    pub fn compute_digest(
+        &mut self,
+        doc_id: DocumentId,
+        target_heads: Option<&[ChangeHash]>,
+    ) -> Result<DiffDigest, WeftError> {
+        let (profile, actor) = self.require_local_profile()?;
+        let target_override = target_heads.map(|h| h.to_vec());
+        let last_seen = self.store.load_last_seen(&doc_id, &profile.local_user_id)?;
+
+        let (target, pending_save) = {
+            let doc = self.ensure_active_doc_mut(doc_id, actor.clone())?;
+            match target_override {
+                Some(h) => (h, None),
+                None => {
+                    let had_pending = doc.pending_ops() > 0;
+                    let heads = doc.heads();
+                    let bytes = if had_pending { Some(doc.save()) } else { None };
+                    (heads, bytes)
+                }
+            }
+        };
+
+        if let Some(bytes) = pending_save {
+            self.store.save_doc_bytes(&doc_id, &bytes)?;
+        }
+
+        let from = last_seen.unwrap_or_else(|| target.clone());
+        let doc = self
+            .active_docs
+            .get_mut(&doc_id)
+            .ok_or(WeftError::DocumentNotFound(doc_id))?;
+        doc.compute_digest(&from, &target, &[actor])
+    }
+
+    /// Advances local external `last_seen_heads` solely to the reviewed `target_heads` snapshot (`FR-030`).
+    pub fn mark_reviewed(
+        &mut self,
+        doc_id: DocumentId,
+        target_heads: &[ChangeHash],
+    ) -> Result<(), WeftError> {
+        let (profile, actor) = self.require_local_profile()?;
+        if target_heads.is_empty() {
+            return Err(WeftError::InvalidHeads {
+                detail: "target_heads cannot be empty".into(),
+            });
+        }
+
+        let maybe_doc_bytes = {
+            let doc = self.ensure_active_doc_mut(doc_id, actor)?;
+            doc.validate_heads(target_heads)?;
+            if doc.pending_ops() == 0 {
+                Some(doc.save())
+            } else {
+                None
+            }
+        };
+
+        // Stage 1 -> Stage 3 ordering: ensure doc.automerge is durable before advancing last_seen.json.
+        if let Some(bytes) = maybe_doc_bytes {
+            self.store.save_doc_bytes(&doc_id, &bytes)?;
+        }
+        self.store
+            .save_last_seen(&doc_id, &profile.local_user_id, target_heads)?;
+        self.synced_docs.remove(&doc_id);
+        Ok(())
+    }
+
+    /// Exports `doc_id` to `.weft` archive bytes; strips local `last_seen_heads` unless backup flag is set (`FR-031`).
+    pub fn export_weft(
+        &mut self,
+        doc_id: DocumentId,
+        include_local_last_seen: bool,
+    ) -> Result<Vec<u8>, WeftError> {
+        let local_profile = if include_local_last_seen {
+            Some(self.require_local_profile()?.0)
+        } else {
+            self.optional_local_actor()?.map(|(p, _)| p)
+        };
+
+        let last_seen = match &local_profile {
+            Some(profile) if include_local_last_seen => {
+                self.store.load_last_seen(&doc_id, &profile.local_user_id)?
+            }
+            _ => None,
+        };
+
+        if let Some(doc) = self
+            .active_docs
+            .get_mut(&doc_id)
+            .filter(|d| !d.last_committed_heads().is_empty())
+        {
+            doc.flush_commit()?;
+            let bytes = doc.save();
+            self.store.save_doc_bytes(&doc_id, &bytes)?;
+            return doc.export_weft(last_seen.as_deref());
+        }
+
+        let bytes = self
+            .store
+            .load_doc_bytes(&doc_id)?
+            .ok_or(WeftError::DocumentNotFound(doc_id))?;
+        let mut doc = WeftDocument::open_document(doc_id, &bytes, placeholder_actor())?;
+        doc.export_weft(last_seen.as_deref())
+    }
+
+    /// Imports `.weft` archive bytes, persists the document, and initializes `last_seen_heads` (`FR-024`, `FR-031`).
+    pub fn import_weft(&mut self, archive_bytes: &[u8]) -> Result<DocumentId, WeftError> {
+        let (profile, actor) = self.require_local_profile()?;
+        let (mut doc, embedded_last_seen) = WeftDocument::import_weft(archive_bytes, actor)?;
+        let doc_id = doc.doc_id();
+
+        if self.doc_exists_locally(&doc_id)? {
+            return Err(WeftError::DocumentAlreadyExists(doc_id));
+        }
+
+        let doc_bytes = doc.save();
+        let current_heads = doc.last_committed_heads().to_vec();
+        let initial_last_seen = embedded_last_seen.unwrap_or_else(|| current_heads.clone());
+
+        // Strict Stage 1 -> Stage 3 persistence order.
+        self.store.save_doc_bytes(&doc_id, &doc_bytes)?;
+        self.store
+            .save_last_seen(&doc_id, &profile.local_user_id, &initial_last_seen)?;
+
+        if same_head_set(&initial_last_seen, &current_heads) {
+            self.synced_docs.insert(doc_id);
+        } else {
+            self.synced_docs.remove(&doc_id);
+        }
+        self.checkpoint_baselines.insert(doc_id, current_heads);
+        self.active_docs.insert(doc_id, doc);
+        Ok(doc_id)
+    }
+
+    /// Prepares an outbound `ServiceSyncSession` by acquiring the service lock briefly to load
+    /// or stage the target `WeftDocument` and persisted `sync::State`, then dropping the lock (`FR-019`).
+    pub fn open_outbound_sync_session(
+        service: Arc<Mutex<Self>>,
+        peer_key: String,
+        doc_id: DocumentId,
+    ) -> Result<ServiceSyncSession<S>, WeftError> {
+        let (sync_state, is_initial_pull) = {
+            let mut guard = lock_service(&service)?;
+            let (profile, actor) = guard.require_local_profile()?;
+
+            if let Some(doc) = guard
+                .active_docs
+                .get_mut(&doc_id)
+                .filter(|d| !d.last_committed_heads().is_empty())
+            {
+                doc.set_actor(actor);
+                doc.flush_commit()?;
+                let bytes = doc.save();
+                guard.store.save_doc_bytes(&doc_id, &bytes)?;
+            } else if !guard.active_docs.contains_key(&doc_id) {
+                match guard.store.load_doc_bytes(&doc_id)? {
+                    Some(bytes) => {
+                        let doc = WeftDocument::open_document(doc_id, &bytes, actor)?;
+                        guard
+                            .checkpoint_baselines
+                            .entry(doc_id)
+                            .or_insert_with(|| doc.last_committed_heads().to_vec());
+                        guard.active_docs.insert(doc_id, doc);
+                    }
+                    None => {
+                        let doc = WeftDocument::empty_for_sync(doc_id, actor);
+                        guard.active_docs.insert(doc_id, doc);
+                    }
+                }
+            }
+
+            let is_initial_pull = guard
+                .store
+                .load_last_seen(&doc_id, &profile.local_user_id)?
+                .is_none();
+            let sync_state = guard.load_or_recover_sync_state(&doc_id, &peer_key)?;
+            (sync_state, is_initial_pull)
+        };
+
+        Ok(ServiceSyncSession::new(
+            service,
+            doc_id,
+            peer_key,
+            sync_state,
+            is_initial_pull,
+        ))
+    }
+
+    /// Validates `is_doc_shared(doc_id)` strictly before opening an inbound `ServiceSyncSession` (`FR-018`, `FR-019`).
+    pub fn open_inbound_sync_session(
+        service: Arc<Mutex<Self>>,
+        peer_key: String,
+        doc_id: DocumentId,
+    ) -> Result<ServiceSyncSession<S>, WeftError> {
+        let sync_state = {
+            let mut guard = lock_service(&service)?;
+            if !guard.is_doc_shared(doc_id) {
+                return Err(WeftError::ProtocolError("document not shared".into()));
+            }
+
+            let actor = guard
+                .optional_local_actor()?
+                .map(|(_, a)| a)
+                .unwrap_or_else(placeholder_actor);
+
+            if let Some(doc) = guard
+                .active_docs
+                .get_mut(&doc_id)
+                .filter(|d| !d.last_committed_heads().is_empty())
+            {
+                doc.flush_commit()?;
+                let bytes = doc.save();
+                guard.store.save_doc_bytes(&doc_id, &bytes)?;
+            } else {
+                let bytes = guard
+                    .store
+                    .load_doc_bytes(&doc_id)?
+                    .ok_or(WeftError::DocumentNotFound(doc_id))?;
+                let doc = WeftDocument::open_document(doc_id, &bytes, actor)?;
+                guard
+                    .checkpoint_baselines
+                    .entry(doc_id)
+                    .or_insert_with(|| doc.last_committed_heads().to_vec());
+                guard.active_docs.insert(doc_id, doc);
+            }
+
+            guard.load_or_recover_sync_state(&doc_id, &peer_key)?
+        };
+
+        Ok(ServiceSyncSession::new(
+            service, doc_id, peer_key, sync_state, false,
+        ))
+    }
+
+    /// Synchronous single-step outbound Automerge sync message generator called transiently inside
+    /// `ServiceSyncSession::generate_next_message`.
+    pub fn step_sync_generate(
+        &mut self,
+        doc_id: DocumentId,
+        sync_state: &mut automerge::sync::State,
+    ) -> Result<Option<Vec<u8>>, WeftError> {
+        let doc = self
+            .active_docs
+            .get_mut(&doc_id)
+            .ok_or(WeftError::DocumentNotFound(doc_id))?;
+        Ok(doc.generate_sync_message(sync_state))
+    }
+
+    /// Synchronous single-step inbound Automerge sync message applier called transiently inside
+    /// `ServiceSyncSession::receive_message`; atomically persists `doc_bytes` then `sync::State` (`FR-020`)
+    /// once committed changes exist (skipping 0-change handshake frames on `empty_for_sync`).
+    pub fn step_sync_receive(
+        &mut self,
+        doc_id: DocumentId,
+        peer_key: &str,
+        sync_state: &mut automerge::sync::State,
+        msg_bytes: &[u8],
+    ) -> Result<(), WeftError> {
+        let maybe_doc_bytes = {
+            let doc = self
+                .active_docs
+                .get_mut(&doc_id)
+                .ok_or(WeftError::DocumentNotFound(doc_id))?;
+            doc.receive_sync_message(sync_state, msg_bytes)?;
+            if doc.last_committed_heads().is_empty() {
+                None
+            } else {
+                Some(doc.save())
+            }
+        };
+
+        // Strict Stage 1 -> Stage 2 flush ordering (`doc.automerge -> sync_state`).
+        if let Some(doc_bytes) = maybe_doc_bytes {
+            self.store.save_doc_bytes(&doc_id, &doc_bytes)?;
+            self.store
+                .save_sync_state(&doc_id, peer_key, &sync_state.encode())?;
+        }
+        Ok(())
+    }
+
+    /// Synchronous session finalizer: evicts staged pre-payload `empty_for_sync` entries without
+    /// writing to disk, or flushes `doc.automerge -> sync_state -> last_seen.json` (`FR-020`, `FR-024`).
+    pub fn finish_sync_session(
+        &mut self,
+        doc_id: DocumentId,
+        peer_key: &str,
+        sync_state: &automerge::sync::State,
+        is_initial_pull: bool,
+        received_any_payload: bool,
+        converged: bool,
+    ) -> Result<Vec<String>, WeftError> {
+        let _ = received_any_payload;
+        let Some(doc) = self.active_docs.get_mut(&doc_id) else {
+            return Ok(Vec::new());
+        };
+        let current_heads = doc.last_committed_heads().to_vec();
+        if current_heads.is_empty() {
+            // Evict any staged pre-payload `empty_for_sync` document without disk writes
+            // (including initial pulls that received only 0-change handshake frames).
+            self.active_docs.remove(&doc_id);
+            return Ok(Vec::new());
+        }
+        let doc_bytes = doc.save();
+
+        // Stage 1: doc.automerge
+        self.store.save_doc_bytes(&doc_id, &doc_bytes)?;
+        // Stage 2: sync_states/<peer_key_hex>.bin
+        self.store
+            .save_sync_state(&doc_id, peer_key, &sync_state.encode())?;
+
+        // Stage 3: last_seen.json strictly on converged initial pull.
+        if is_initial_pull && converged {
+            let (profile, _) = self.require_local_profile()?;
+            self.store
+                .save_last_seen(&doc_id, &profile.local_user_id, &current_heads)?;
+            self.checkpoint_baselines
+                .insert(doc_id, current_heads.clone());
+            self.synced_docs.insert(doc_id);
+        }
+
+        Ok(current_heads.iter().map(ToString::to_string).collect())
+    }
+
+    /// Drives an on-demand sync session with `peer` over `transport` WITHOUT holding the
+    /// `Mutex<WeftService<S>>` guard across network `.await`s (`FR-013`, `FR-019`, `FR-020`).
+    pub async fn sync_with_peer<T: SyncTransport>(
+        service: &Arc<Mutex<Self>>,
+        transport: &T,
+        peer: &PeerAddress,
+        peer_key: &str,
+        doc_id: DocumentId,
+    ) -> Result<SyncSessionOutcome, WeftError> {
+        let mut session =
+            Self::open_outbound_sync_session(Arc::clone(service), peer_key.to_string(), doc_id)?;
+
+        // MutexGuard is never held across this `.await`.
+        let result = transport
+            .exchange_sync_messages(peer, &doc_id, &mut session)
+            .await;
+
+        match result {
+            Ok(mut outcome) => {
+                if !session.is_finalized() {
+                    let heads = session.finalize(outcome.converged)?;
+                    if outcome.new_heads.is_empty() {
+                        outcome.new_heads = heads;
+                    }
+                }
+                Ok(outcome)
+            }
+            Err(err) => {
+                if !session.is_finalized() {
+                    let _ = session.finalize(false);
+                }
+                Err(err)
+            }
+        }
+    }
+
+    fn require_local_profile(&self) -> Result<(LocalProfile, ActorId), WeftError> {
+        let profile = self
+            .store
+            .load_local_profile()?
+            .ok_or(WeftError::MissingLocalProfile)?;
+        let actor = parse_actor_id(&profile.actor_id_hex)?;
+        Ok((profile, actor))
+    }
+
+    fn optional_local_actor(&self) -> Result<Option<(LocalProfile, ActorId)>, WeftError> {
+        let Some(profile) = self.store.load_local_profile()? else {
+            return Ok(None);
+        };
+        let actor = parse_actor_id(&profile.actor_id_hex)?;
+        Ok(Some((profile, actor)))
+    }
+
+    fn doc_exists_locally(&self, doc_id: &DocumentId) -> Result<bool, WeftError> {
+        if self
+            .active_docs
+            .get(doc_id)
+            .is_some_and(|d| !d.last_committed_heads().is_empty())
+        {
+            return Ok(true);
+        }
+        Ok(self.store.load_doc_bytes(doc_id)?.is_some())
+    }
+
+    fn ensure_active_doc_mut(
+        &mut self,
+        doc_id: DocumentId,
+        actor: ActorId,
+    ) -> Result<&mut WeftDocument, WeftError> {
+        if self
+            .active_docs
+            .get(&doc_id)
+            .is_some_and(|d| !d.last_committed_heads().is_empty())
+        {
+            let doc = self
+                .active_docs
+                .get_mut(&doc_id)
+                .expect("checked non-empty active doc");
+            if doc.pending_ops() == 0 {
+                doc.set_actor(actor);
+            }
+            self.checkpoint_baselines
+                .entry(doc_id)
+                .or_insert_with(|| doc.last_committed_heads().to_vec());
+            return Ok(doc);
+        }
+
+        let bytes = self
+            .store
+            .load_doc_bytes(&doc_id)?
+            .ok_or(WeftError::DocumentNotFound(doc_id))?;
+        let doc = WeftDocument::open_document(doc_id, &bytes, actor)?;
+        self.checkpoint_baselines
+            .entry(doc_id)
+            .or_insert_with(|| doc.last_committed_heads().to_vec());
+        self.active_docs.insert(doc_id, doc);
+        Ok(self
+            .active_docs
+            .get_mut(&doc_id)
+            .expect("inserted active doc"))
+    }
+
+    fn mutate_doc<R>(
+        &mut self,
+        doc_id: DocumentId,
+        op: impl FnOnce(&mut WeftDocument) -> Result<R, WeftError>,
+    ) -> Result<R, WeftError> {
+        let (profile, actor) = self.require_local_profile()?;
+        let doc = self.ensure_active_doc_mut(doc_id, actor)?;
+        let out = op(doc)?;
+        doc.ensure_actor_upserted(&profile.display_name, current_epoch_ms())?;
+        Ok(out)
+    }
+
+    fn load_or_recover_sync_state(
+        &self,
+        doc_id: &DocumentId,
+        peer_key: &str,
+    ) -> Result<automerge::sync::State, WeftError> {
+        match self.store.load_sync_state(doc_id, peer_key)? {
+            Some(bytes) => match automerge::sync::State::decode(&bytes) {
+                Ok(state) => Ok(state),
+                Err(err) => {
+                    let prefix: String = encode_peer_key_hex(peer_key).chars().take(12).collect();
+                    eprintln!(
+                        "[weft-core] discarding corrupt sync_state doc_id={doc_id} peer_key_prefix={prefix}: {err}"
+                    );
+                    Ok(automerge::sync::State::new())
+                }
+            },
+            None => Ok(automerge::sync::State::new()),
+        }
+    }
+
+    fn build_summary_from_doc(
+        &mut self,
+        doc_id: DocumentId,
+        doc: &mut WeftDocument,
+        profile_actor: Option<&(LocalProfile, ActorId)>,
+    ) -> Result<DocumentSummary, WeftError> {
+        let title = doc.title()?;
+        let committed_heads = doc.last_committed_heads().to_vec();
+        let current_heads = committed_heads.iter().map(ToString::to_string).collect();
+
+        let (last_seen_heads, review_state) = match profile_actor {
+            None => (None, ReviewState::Synced),
+            Some((profile, local_actor)) => {
+                match self.store.load_last_seen(&doc_id, &profile.local_user_id)? {
+                    None => (None, ReviewState::Synced),
+                    Some(seen) => {
+                        let seen_hex: Vec<String> = seen.iter().map(ToString::to_string).collect();
+                        let state = if same_head_set(&seen, &committed_heads) {
+                            if self.synced_docs.contains(&doc_id) {
+                                ReviewState::Synced
+                            } else {
+                                ReviewState::Reviewed
+                            }
+                        } else {
+                            let digest = doc.compute_digest(
+                                &seen,
+                                &committed_heads,
+                                std::slice::from_ref(local_actor),
+                            )?;
+                            if !digest.entries.is_empty() {
+                                self.synced_docs.remove(&doc_id);
+                                ReviewState::Unreviewed {
+                                    unreviewed_change_count: digest.entries.len(),
+                                }
+                            } else if self.synced_docs.contains(&doc_id) {
+                                ReviewState::Synced
+                            } else {
+                                ReviewState::Reviewed
+                            }
+                        };
+                        (Some(seen_hex), state)
+                    }
+                }
+            }
+        };
+
+        Ok(DocumentSummary {
+            doc_id,
+            title,
+            current_heads,
+            last_seen_heads,
+            review_state,
+            shared_for_session: self.is_doc_shared(doc_id),
+        })
+    }
+}
+
+fn parse_actor_id(hex: &str) -> Result<ActorId, WeftError> {
+    ActorId::from_str(hex).map_err(|e| WeftError::PersistenceError {
+        operation: "load_local_profile".to_string(),
+        detail: format!("invalid actor_id_hex: {e}"),
+    })
+}
+
+fn placeholder_actor() -> ActorId {
+    ActorId::from([0u8; 16])
+}
+
+fn same_head_set(a: &[ChangeHash], b: &[ChangeHash]) -> bool {
+    let sa: BTreeSet<ChangeHash> = a.iter().copied().collect();
+    let sb: BTreeSet<ChangeHash> = b.iter().copied().collect();
+    sa == sb
+}

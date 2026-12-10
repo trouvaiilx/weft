@@ -1,0 +1,357 @@
+//! Atomic filesystem implementation of `LocalStore` (`ADR-0005`, `Persistence-and-Transport.md`).
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write as _};
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+
+use automerge::ChangeHash;
+use uuid::Uuid;
+
+use crate::error::WeftError;
+use crate::traits::LocalStore;
+use crate::types::{DocumentId, LocalProfile, LocalUserId};
+
+static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+const DOCS_DIR: &str = "docs";
+const DOC_FILE: &str = "doc.automerge";
+const LAST_SEEN_FILE: &str = "last_seen.json";
+const SYNC_STATES_DIR: &str = "sync_states";
+const LOCAL_PROFILE_FILE: &str = "local_profile.json";
+
+/// Encodes a `peer_key` deterministically as lowercase UTF-8 hex (`NFR-009`).
+///
+/// Guarantees collision-free, cross-OS valid filenames for endpoints containing
+/// characters forbidden on Windows NTFS such as `:`, `/`, `\`, `?`, and `*`.
+pub fn encode_peer_key_hex(peer_key: &str) -> String {
+    let mut out = String::with_capacity(peer_key.len() * 2);
+    for byte in peer_key.as_bytes() {
+        let _ = write!(&mut out, "{byte:02x}");
+    }
+    out
+}
+
+/// Filesystem-backed `LocalStore` using atomic temp-file writes and isolated per-document directories.
+#[derive(Debug)]
+pub struct FsLocalStore {
+    root_dir: PathBuf,
+    write_lock: Mutex<()>,
+}
+
+impl FsLocalStore {
+    /// Initializes an `FsLocalStore` rooted at `root_dir`, creating directories and sweeping stale `*.tmp.*` files.
+    pub fn new(root_dir: impl Into<PathBuf>) -> Result<Self, WeftError> {
+        let root_dir = root_dir.into();
+        fs::create_dir_all(root_dir.join(DOCS_DIR))
+            .map_err(|e| persistence_err("init_store", e))?;
+        sweep_stale_temps_under(&root_dir);
+        Ok(Self {
+            root_dir,
+            write_lock: Mutex::new(()),
+        })
+    }
+
+    /// Returns the configured store root directory.
+    pub fn root_dir(&self) -> &Path {
+        &self.root_dir
+    }
+
+    fn local_profile_path(&self) -> PathBuf {
+        self.root_dir.join(LOCAL_PROFILE_FILE)
+    }
+
+    fn docs_dir(&self) -> PathBuf {
+        self.root_dir.join(DOCS_DIR)
+    }
+
+    fn doc_dir(&self, doc_id: &DocumentId) -> PathBuf {
+        self.docs_dir().join(doc_id.to_string())
+    }
+
+    fn doc_bytes_path(&self, doc_id: &DocumentId) -> PathBuf {
+        self.doc_dir(doc_id).join(DOC_FILE)
+    }
+
+    fn last_seen_path(&self, doc_id: &DocumentId) -> PathBuf {
+        self.doc_dir(doc_id).join(LAST_SEEN_FILE)
+    }
+
+    fn sync_states_dir(&self, doc_id: &DocumentId) -> PathBuf {
+        self.doc_dir(doc_id).join(SYNC_STATES_DIR)
+    }
+
+    fn sync_state_path(&self, doc_id: &DocumentId, peer_key: &str) -> PathBuf {
+        self.sync_states_dir(doc_id)
+            .join(format!("{}.bin", encode_peer_key_hex(peer_key)))
+    }
+
+    fn lock_writes(&self, operation: &str) -> Result<std::sync::MutexGuard<'_, ()>, WeftError> {
+        self.write_lock
+            .lock()
+            .map_err(|_| WeftError::PersistenceError {
+                operation: operation.to_string(),
+                detail: "filesystem store write mutex poisoned".to_string(),
+            })
+    }
+}
+
+impl LocalStore for FsLocalStore {
+    fn save_doc_bytes(&self, doc_id: &DocumentId, bytes: &[u8]) -> Result<(), WeftError> {
+        let _guard = self.lock_writes("save_doc_bytes")?;
+        atomic_write("save_doc_bytes", &self.doc_bytes_path(doc_id), bytes)
+    }
+
+    fn load_doc_bytes(&self, doc_id: &DocumentId) -> Result<Option<Vec<u8>>, WeftError> {
+        read_optional_bytes("load_doc_bytes", &self.doc_bytes_path(doc_id))
+    }
+
+    fn save_last_seen(
+        &self,
+        doc_id: &DocumentId,
+        user_id: &LocalUserId,
+        heads: &[ChangeHash],
+    ) -> Result<(), WeftError> {
+        let _guard = self.lock_writes("save_last_seen")?;
+        let path = self.last_seen_path(doc_id);
+        let mut map = read_last_seen_map(&path, "save_last_seen")?.unwrap_or_default();
+        let hex_heads: Vec<String> = heads.iter().map(ToString::to_string).collect();
+        map.insert(user_id.to_string(), hex_heads);
+        let payload =
+            serde_json::to_vec_pretty(&map).map_err(|e| persistence_err("save_last_seen", e))?;
+        atomic_write("save_last_seen", &path, &payload)
+    }
+
+    fn load_last_seen(
+        &self,
+        doc_id: &DocumentId,
+        user_id: &LocalUserId,
+    ) -> Result<Option<Vec<ChangeHash>>, WeftError> {
+        let path = self.last_seen_path(doc_id);
+        let Some(map) = read_last_seen_map(&path, "load_last_seen")? else {
+            return Ok(None);
+        };
+        let Some(hex_heads) = map.get(&user_id.to_string()) else {
+            return Ok(None);
+        };
+        let mut parsed = Vec::with_capacity(hex_heads.len());
+        for hex in hex_heads {
+            let hash = ChangeHash::from_str(hex).map_err(|e| {
+                persistence_err("load_last_seen", format!("invalid ChangeHash '{hex}': {e}"))
+            })?;
+            parsed.push(hash);
+        }
+        Ok(Some(parsed))
+    }
+
+    fn save_sync_state(
+        &self,
+        doc_id: &DocumentId,
+        peer_key: &str,
+        encoded_state: &[u8],
+    ) -> Result<(), WeftError> {
+        let _guard = self.lock_writes("save_sync_state")?;
+        atomic_write(
+            "save_sync_state",
+            &self.sync_state_path(doc_id, peer_key),
+            encoded_state,
+        )
+    }
+
+    fn load_sync_state(
+        &self,
+        doc_id: &DocumentId,
+        peer_key: &str,
+    ) -> Result<Option<Vec<u8>>, WeftError> {
+        read_optional_bytes("load_sync_state", &self.sync_state_path(doc_id, peer_key))
+    }
+
+    fn save_local_profile(&self, profile: &LocalProfile) -> Result<(), WeftError> {
+        let _guard = self.lock_writes("save_local_profile")?;
+        let payload = serde_json::to_vec_pretty(profile)
+            .map_err(|e| persistence_err("save_local_profile", e))?;
+        atomic_write("save_local_profile", &self.local_profile_path(), &payload)
+    }
+
+    fn load_local_profile(&self) -> Result<Option<LocalProfile>, WeftError> {
+        let Some(bytes) = read_optional_bytes("load_local_profile", &self.local_profile_path())?
+        else {
+            return Ok(None);
+        };
+        let profile =
+            serde_json::from_slice(&bytes).map_err(|e| persistence_err("load_local_profile", e))?;
+        Ok(Some(profile))
+    }
+
+    fn list_document_ids(&self) -> Result<Vec<DocumentId>, WeftError> {
+        let _guard = self.lock_writes("list_document_ids")?;
+        sweep_stale_temps_under(&self.root_dir);
+
+        let docs_dir = self.docs_dir();
+        let entries = match fs::read_dir(&docs_dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(persistence_err("list_document_ids", e)),
+        };
+
+        let mut doc_ids = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|e| persistence_err("list_document_ids", e))?;
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            let Ok(uuid) = Uuid::parse_str(name) else {
+                continue;
+            };
+            if path.join(DOC_FILE).is_file() {
+                doc_ids.push(DocumentId(uuid));
+            }
+        }
+        doc_ids.sort();
+        Ok(doc_ids)
+    }
+}
+
+fn persistence_err(operation: &str, detail: impl std::fmt::Display) -> WeftError {
+    WeftError::PersistenceError {
+        operation: operation.to_string(),
+        detail: detail.to_string(),
+    }
+}
+
+fn read_optional_bytes(operation: &str, path: &Path) -> Result<Option<Vec<u8>>, WeftError> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(persistence_err(operation, e)),
+    }
+}
+
+fn read_last_seen_map(
+    path: &Path,
+    operation: &str,
+) -> Result<Option<BTreeMap<String, Vec<String>>>, WeftError> {
+    let Some(bytes) = read_optional_bytes(operation, path)? else {
+        return Ok(None);
+    };
+    let map = serde_json::from_slice(&bytes).map_err(|e| persistence_err(operation, e))?;
+    Ok(Some(map))
+}
+
+/// Executes the 8-step atomic write sequence (`Persistence-and-Transport.md` §2.1):
+/// 1. `create_dir_all(parent)`
+/// 2. Create same-directory unique temp file (`create_new(true)`)
+/// 3. `write_all(payload)`
+/// 4. `file.sync_all()` (cleaning up temp file on error)
+/// 5. Explicit `drop(file)` before rename (mandatory on Windows NTFS)
+/// 6. `std::fs::rename` with bounded Windows retry loop on transient `PermissionDenied`
+/// 7. `#[cfg(unix)]` parent directory `sync_all()`
+fn atomic_write(operation: &str, final_path: &Path, payload: &[u8]) -> Result<(), WeftError> {
+    let parent = final_path
+        .parent()
+        .ok_or_else(|| persistence_err(operation, "target path has no parent directory"))?;
+    fs::create_dir_all(parent).map_err(|e| persistence_err(operation, e))?;
+
+    let file_name = final_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| persistence_err(operation, "invalid target filename"))?;
+    let pid = std::process::id();
+
+    let mut create_attempts = 0u32;
+    let (mut tmp_file, tmp_path) = loop {
+        let counter = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!("{file_name}.tmp.{pid}.{counter}"));
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => break (file, candidate),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && create_attempts < 16 => {
+                create_attempts += 1;
+            }
+            Err(e) => return Err(persistence_err(operation, e)),
+        }
+    };
+
+    if let Err(e) = tmp_file
+        .write_all(payload)
+        .and_then(|()| tmp_file.sync_all())
+    {
+        drop(tmp_file);
+        let _ = fs::remove_file(&tmp_path);
+        return Err(persistence_err(operation, e));
+    }
+
+    // Mandatory on Windows NTFS: release open file handle before calling `rename`.
+    drop(tmp_file);
+
+    let backoffs_ms = [5u64, 10, 15, 20, 20];
+    let mut attempt = 0usize;
+    loop {
+        match fs::rename(&tmp_path, final_path) {
+            Ok(()) => break,
+            Err(e)
+                if cfg!(windows)
+                    && e.kind() == io::ErrorKind::PermissionDenied
+                    && attempt < backoffs_ms.len() =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(backoffs_ms[attempt]));
+                attempt += 1;
+            }
+            Err(e) => {
+                let _ = fs::remove_file(&tmp_path);
+                return Err(persistence_err(operation, e));
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    {
+        let dir = fs::File::open(parent).map_err(|e| persistence_err(operation, e))?;
+        dir.sync_all().map_err(|e| persistence_err(operation, e))?;
+    }
+
+    Ok(())
+}
+
+/// Best-effort removal of orphaned `*.tmp.*` files across root, `docs/`, `<doc_id>/`, and `sync_states/`.
+fn sweep_stale_temps_under(root_dir: &Path) {
+    sweep_temps_in_dir(root_dir);
+    let docs_dir = root_dir.join(DOCS_DIR);
+    sweep_temps_in_dir(&docs_dir);
+
+    let Ok(doc_entries) = fs::read_dir(&docs_dir) else {
+        return;
+    };
+    for entry in doc_entries.flatten() {
+        let doc_path = entry.path();
+        if doc_path.is_dir() {
+            sweep_temps_in_dir(&doc_path);
+            sweep_temps_in_dir(&doc_path.join(SYNC_STATES_DIR));
+        }
+    }
+}
+
+fn sweep_temps_in_dir(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if let Ok(ft) = entry.file_type() {
+            if ft.is_file() && entry.file_name().to_string_lossy().contains(".tmp.") {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+}
