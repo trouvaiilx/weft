@@ -3,6 +3,7 @@
 
 pub mod diff_accuracy;
 pub mod invariants;
+pub mod workload;
 
 use automerge::sync::State as SyncState;
 use weft_core::{JitterSource, WeftDocument, WeftError};
@@ -14,6 +15,9 @@ pub use diff_accuracy::{
 pub use invariants::{
     assert_deterministic_projection, assert_forward_mirror_converged, assert_replicas_converged,
     assert_save_reload_roundtrip, assert_valid_projected_tree, sorted_heads,
+};
+pub use workload::{
+    generate_workload, GeneratedWorkload, TailWindow, WorkloadSpec, DEFAULT_WORKLOAD_SEED,
 };
 
 /// Deterministic SplitMix64-backed `JitterSource` for reproducible `weft-eval` testing.
