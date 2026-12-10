@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Download, FileText, Plus, Radio, Upload } from "lucide-react";
+import { getErrorMessage } from "../api/weftClient";
 import type {
   DocumentId,
   DocumentSummary,
@@ -58,6 +59,14 @@ export function WorkspaceSidebar({
   const [addingRoot, setAddingRoot] = useState(false);
   const [rootTitle, setRootTitle] = useState("");
   const [rootError, setRootError] = useState<string | null>(null);
+  const [submittingRoot, setSubmittingRoot] = useState(false);
+
+  useEffect(() => {
+    setAddingRoot(false);
+    setRootTitle("");
+    setRootError(null);
+    setSubmittingRoot(false);
+  }, [activeDocId]);
 
   async function handleCreateDoc(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -73,11 +82,7 @@ export function WorkspaceSidebar({
       setNewDocTitle("");
       setCreatingDoc(false);
     } catch (err) {
-      const msg =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Could not create document.";
-      setDocFormError(msg);
+      setDocFormError(getErrorMessage(err, "Could not create document."));
     } finally {
       setSubmittingDoc(false);
     }
@@ -90,10 +95,17 @@ export function WorkspaceSidebar({
       setRootError("Section title cannot be blank.");
       return;
     }
+    setSubmittingRoot(true);
     setRootError(null);
-    await onAddRootNode(trimmed);
-    setRootTitle("");
-    setAddingRoot(false);
+    try {
+      await onAddRootNode(trimmed);
+      setRootTitle("");
+      setAddingRoot(false);
+    } catch (err) {
+      setRootError(getErrorMessage(err, "Could not add root section."));
+    } finally {
+      setSubmittingRoot(false);
+    }
   }
 
   return (
@@ -270,6 +282,7 @@ export function WorkspaceSidebar({
                 if (rootError) setRootError(null);
               }}
               autoFocus
+              disabled={submittingRoot}
             />
             {rootError && (
               <span className="inline-feedback-err" role="alert">
@@ -280,6 +293,7 @@ export function WorkspaceSidebar({
               <button
                 type="button"
                 className="btn btn-sm"
+                disabled={submittingRoot}
                 onClick={() => {
                   setAddingRoot(false);
                   setRootTitle("");
@@ -288,7 +302,11 @@ export function WorkspaceSidebar({
               >
                 Cancel
               </button>
-              <button type="submit" className="btn btn-primary btn-sm">
+              <button
+                type="submit"
+                className="btn btn-primary btn-sm"
+                disabled={submittingRoot}
+              >
                 Add
               </button>
             </div>

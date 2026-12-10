@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AlertCircle, UserCheck } from "lucide-react";
 
 interface FirstRunProfileModalProps {
@@ -6,9 +6,14 @@ interface FirstRunProfileModalProps {
 }
 
 export function FirstRunProfileModal({ onSaveProfile }: FirstRunProfileModalProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
   const [displayName, setDisplayName] = useState("");
   const [validationError, setValidationError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -54,6 +59,7 @@ export function FirstRunProfileModal({ onSaveProfile }: FirstRunProfileModalProp
             Display name
           </label>
           <input
+            ref={inputRef}
             id="first-run-display-name"
             type="text"
             className="field-input"

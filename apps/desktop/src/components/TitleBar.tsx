@@ -6,9 +6,18 @@ interface TitleBarProps {
   onToggleSettings: () => void;
   onOpenLanSync: () => void;
   isMaximized: boolean;
-  onMinimize: () => void;
-  onToggleMaximize: () => void;
-  onClose: () => void;
+  onMinimize: () => void | Promise<void>;
+  onToggleMaximize: () => void | Promise<void>;
+  onClose: () => void | Promise<void>;
+  inert?: boolean;
+}
+
+function invokeWindowAction(action: () => void | Promise<void>): void {
+  try {
+    void Promise.resolve(action()).catch(() => {});
+  } catch {
+    // Caller handlers surface window errors; prevent unhandled synchronous/async throws.
+  }
 }
 
 export function TitleBar({
@@ -20,9 +29,10 @@ export function TitleBar({
   onMinimize,
   onToggleMaximize,
   onClose,
+  inert = false,
 }: TitleBarProps) {
   return (
-    <header className="titlebar">
+    <header className="titlebar" inert={inert}>
       <div className="titlebar-brand">
         <svg
           width="16"
@@ -84,7 +94,7 @@ export function TitleBar({
           type="button"
           className="window-control-btn"
           aria-label="Minimize window"
-          onClick={onMinimize}
+          onClick={() => invokeWindowAction(onMinimize)}
         >
           <Minus size={14} aria-hidden="true" />
         </button>
@@ -92,7 +102,7 @@ export function TitleBar({
           type="button"
           className="window-control-btn"
           aria-label={isMaximized ? "Restore window" : "Maximize window"}
-          onClick={onToggleMaximize}
+          onClick={() => invokeWindowAction(onToggleMaximize)}
         >
           {isMaximized ? (
             <Copy size={12} aria-hidden="true" />
@@ -104,7 +114,7 @@ export function TitleBar({
           type="button"
           className="window-control-btn window-control-btn--close"
           aria-label="Close window"
-          onClick={onClose}
+          onClick={() => invokeWindowAction(onClose)}
         >
           <X size={14} aria-hidden="true" />
         </button>
