@@ -381,6 +381,13 @@ impl<S: LocalStore> WeftService<S> {
         Ok(cp_id)
     }
 
+    /// Returns the hex-encoded checkpoint baseline frontier tracked for `doc_id`, if loaded (`ADR-0004`, `Component-Design.md` §5.1).
+    pub fn checkpoint_baseline_heads(&self, doc_id: DocumentId) -> Option<Vec<String>> {
+        self.checkpoint_baselines
+            .get(&doc_id)
+            .map(|heads| heads.iter().map(ToString::to_string).collect())
+    }
+
     /// Computes a snapshot-locked `DiffDigest` from stored `last_seen_heads` up to `target_heads`
     /// (or current document heads when `None`) (`FR-027`..`FR-030`).
     pub fn compute_digest(
