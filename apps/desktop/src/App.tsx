@@ -1,18 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, PanelRightClose, PanelRightOpen, X } from "lucide-react";
-import { weftClient } from "./api/weftClient";
+import { AlertCircle, X } from "lucide-react";
+import { isTauriRuntime, weftClient } from "./api/weftClient";
 import { FirstRunProfileModal } from "./components/FirstRunProfileModal";
+import { LanSyncModal } from "./components/LanSyncModal";
 import { NodeEditor } from "./components/NodeEditor";
+import { ReviewDigestPanel } from "./components/ReviewDigestPanel";
 import { SettingsPopover, type ThemeMode } from "./components/SettingsPopover";
 import { TitleBar } from "./components/TitleBar";
+import { TombstoneModal } from "./components/TombstoneModal";
 import { WorkspaceSidebar } from "./components/WorkspaceSidebar";
 import type {
+  DiffEntry,
   DocumentId,
   DocumentSummary,
   IpcError,
   NodeId,
   SemanticFacet,
   StudyMode,
+  TombstoneRecord,
   WorkspaceSnapshot,
 } from "./types/ipc";
 
@@ -53,6 +58,10 @@ export function App() {
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [lanSyncOpen, setLanSyncOpen] = useState(false);
+  const [tombstoneInspect, setTombstoneInspect] = useState<{
+    entry: DiffEntry | null;
+    tombstone: TombstoneRecord | null;
+  } | null>(null);
   const [drawerCollapsed, setDrawerCollapsed] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
   const [errorBanner, setErrorBanner] = useState<IpcError | null>(null);
@@ -64,8 +73,8 @@ export function App() {
   const renameSeqRef = useRef<Map<string, number>>(new Map());
   const reconcileTimerRef = useRef<number | null>(null);
   const reconcileEpochRef = useRef(0);
-  const lanSyncCloseBtnRef = useRef<HTMLButtonElement>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const previewModalAppliedRef = useRef(false);
+  const modalReturnFocusRef = useRef<HTMLElement | null>(null);
 
   const cancelReconcileTimer = useCallback(() => {
     reconcileEpochRef.current += 1;
@@ -222,7 +231,8 @@ export function App() {
   );
 
   const firstRunModalOpen = Boolean(snapshot && snapshot.local_profile === null);
-  const hasBlockingModal = firstRunModalOpen || lanSyncOpen;
+  const hasBlockingModal =
+    firstRunModalOpen || lanSyncOpen || tombstoneInspect !== null;
 
   useEffect(() => {
     if (hasBlockingModal) {
@@ -231,26 +241,38 @@ export function App() {
   }, [hasBlockingModal]);
 
   useEffect(() => {
-    if (!lanSyncOpen) return;
+    if (snapshot?.study_mode !== "Review" && tombstoneInspect !== null) {
+      setTombstoneInspect(null);
+    }
+  }, [snapshot?.study_mode, tombstoneInspect]);
 
-    previousFocusRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    lanSyncCloseBtnRef.current?.focus();
+  useEffect(() => {
+    if (
+      isTauriRuntime() ||
+      previewModalAppliedRef.current ||
+      !snapshot?.local_profile ||
+      typeof window === "undefined"
+    ) {
+      return;
+    }
+    const modalParam = new URLSearchParams(window.location.search).get("modal");
+    if (!modalParam) return;
+    previewModalAppliedRef.current = true;
 
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        setLanSyncOpen(false);
+    if (modalParam === "sync") {
+      setLanSyncOpen(true);
+    } else if (modalParam === "tombstone") {
+      const tombEntry =
+        snapshot.review_digest?.entries.find((e) => e.is_tombstoned) ?? null;
+      const tombMap = snapshot.projected_tree?.tombstones ?? {};
+      const tombRecord = tombEntry
+        ? (tombMap[tombEntry.node_id] ?? null)
+        : (Object.values(tombMap)[0] ?? null);
+      if (tombEntry || tombRecord) {
+        setTombstoneInspect({ entry: tombEntry, tombstone: tombRecord });
       }
     }
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      previousFocusRef.current?.focus();
-      previousFocusRef.current = null;
-    };
-  }, [lanSyncOpen]);
+  }, [snapshot]);
 
   const activeDocSummary = useMemo(
     () => documents.find((d) => d.doc_id === activeDocId) ?? null,
@@ -552,6 +574,63 @@ export function App() {
     await refreshWorkspace();
   }
 
+  const handleSelectNodeFromDigest = useCallback(
+    (nodeId: NodeId) => {
+      setSelectedNodeId(nodeId);
+      const docId = activeDocIdRef.current;
+      const tree = snapshot?.projected_tree;
+      if (!docId || !tree) return;
+
+      const ancestors: NodeId[] = [];
+      let cursor = tree.nodes[nodeId]?.parent_id ?? null;
+      const seen = new Set<NodeId>();
+      while (cursor && !seen.has(cursor)) {
+        seen.add(cursor);
+        ancestors.push(cursor);
+        cursor = tree.nodes[cursor]?.parent_id ?? null;
+      }
+      if (ancestors.length > 0) {
+        setExpandedByDoc((prev) => {
+          const next = new Set(prev[docId] ?? []);
+          for (const id of ancestors) {
+            next.add(id);
+          }
+          return { ...prev, [docId]: next };
+        });
+      }
+    },
+    [snapshot?.projected_tree]
+  );
+
+  const handleInspectTombstone = useCallback(
+    (entry: DiffEntry, tombstone: TombstoneRecord | null) => {
+      modalReturnFocusRef.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+      setTombstoneInspect({ entry, tombstone });
+    },
+    []
+  );
+
+  const handleOpenLanSync = useCallback(() => {
+    modalReturnFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    setLanSyncOpen(true);
+  }, []);
+
+  async function handleMarkReviewed(docId: DocumentId, targetHeads: string[]) {
+    await weftClient.markReviewed(docId, targetHeads);
+    await refreshWorkspace();
+  }
+
+  async function handleRefreshDigest(docId: DocumentId) {
+    await weftClient.computeDigest(docId, null);
+    await refreshWorkspace();
+  }
+
   async function handleExportWeft(includeLastSeen: boolean) {
     if (!activeDocId) return;
     try {
@@ -612,15 +691,13 @@ export function App() {
       : "workspace-grid workspace-grid--with-drawer"
     : "workspace-grid";
 
-  const digestEntryCount = snapshot?.review_digest?.entries.length ?? 0;
-
   return (
     <div className="app-shell">
       <TitleBar
         activeDocTitle={activeDocSummary?.title ?? null}
         settingsOpen={settingsOpen}
         onToggleSettings={() => setSettingsOpen((prev) => !prev)}
-        onOpenLanSync={() => setLanSyncOpen(true)}
+        onOpenLanSync={handleOpenLanSync}
         isMaximized={isMaximized}
         onMinimize={handleMinimizeWindow}
         onToggleMaximize={handleToggleMaximizeWindow}
@@ -696,53 +773,17 @@ export function App() {
         />
 
         {showRightDrawer && (
-          <aside
-            className={`review-drawer${drawerCollapsed ? " review-drawer--collapsed" : ""}`}
-            aria-label="Review digest"
-          >
-            {drawerCollapsed ? (
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label="Expand review digest"
-                onClick={() => setDrawerCollapsed(false)}
-              >
-                <PanelRightOpen size={15} aria-hidden="true" />
-              </button>
-            ) : (
-              <>
-                <div className="review-drawer-header">
-                  <h2 className="review-drawer-title">Review Digest</h2>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    aria-label="Collapse review digest"
-                    onClick={() => setDrawerCollapsed(true)}
-                  >
-                    <PanelRightClose size={15} aria-hidden="true" />
-                  </button>
-                </div>
-                <div className="review-drawer-body">
-                  {digestEntryCount > 0 ? (
-                    <>
-                      <span className="review-drawer-summary-pill">
-                        {digestEntryCount} unreviewed{" "}
-                        {digestEntryCount === 1 ? "node" : "nodes"}
-                      </span>
-                      <p style={{ margin: 0 }}>
-                        Remote and multi-author changes awaiting catch-up review in this
-                        document are highlighted along the outline provenance thread.
-                      </p>
-                    </>
-                  ) : (
-                    <p style={{ margin: 0 }}>
-                      All changes in this document are reviewed up to the current snapshot.
-                    </p>
-                  )}
-                </div>
-              </>
-            )}
-          </aside>
+          <ReviewDigestPanel
+            docId={activeDocId}
+            digest={snapshot?.review_digest ?? null}
+            tree={snapshot?.projected_tree ?? null}
+            collapsed={drawerCollapsed}
+            onToggleCollapsed={() => setDrawerCollapsed((prev) => !prev)}
+            onSelectNode={handleSelectNodeFromDigest}
+            onInspectTombstone={handleInspectTombstone}
+            onMarkReviewed={handleMarkReviewed}
+            onRefreshDigest={handleRefreshDigest}
+          />
         )}
       </div>
 
@@ -751,42 +792,25 @@ export function App() {
       )}
 
       {lanSyncOpen && (
-        <div
-          className="modal-backdrop"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setLanSyncOpen(false);
-            }
-          }}
-        >
-          <div
-            className="modal-panel"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="lan-sync-placeholder-title"
-          >
-            <h2 id="lan-sync-placeholder-title" className="modal-title">
-              LAN Sync
-            </h2>
-            <p className="modal-description">
-              Local endpoint listening at{" "}
-              <code className="mono-tabular">
-                {snapshot?.local_listen_addr ?? "0.0.0.0:0"}
-              </code>
-              . Peer catalog discovery and on-demand sync controls will mount here.
-            </p>
-            <div className="modal-footer">
-              <button
-                ref={lanSyncCloseBtnRef}
-                type="button"
-                className="btn btn-primary"
-                onClick={() => setLanSyncOpen(false)}
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
+        <LanSyncModal
+          onClose={() => setLanSyncOpen(false)}
+          documents={documents}
+          localListenAddr={snapshot?.local_listen_addr ?? "0.0.0.0:0"}
+          mdnsEnabled={snapshot?.mdns_enabled ?? false}
+          onWorkspaceChanged={refreshWorkspace}
+          onOpenDocument={handleOpenDocument}
+          returnFocusTo={modalReturnFocusRef.current}
+        />
+      )}
+
+      {tombstoneInspect && (
+        <TombstoneModal
+          entry={tombstoneInspect.entry}
+          tombstone={tombstoneInspect.tombstone}
+          tree={snapshot?.projected_tree ?? null}
+          onClose={() => setTombstoneInspect(null)}
+          returnFocusTo={modalReturnFocusRef.current}
+        />
       )}
     </div>
   );

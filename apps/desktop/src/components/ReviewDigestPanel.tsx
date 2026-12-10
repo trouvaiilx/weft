@@ -1,0 +1,574 @@
+import { useMemo, useState } from "react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowRight,
+  CheckCheck,
+  FileText,
+  GitCommitHorizontal,
+  HelpCircle,
+  PanelRightClose,
+  PanelRightOpen,
+  RefreshCw,
+  Trash2,
+  User,
+} from "lucide-react";
+import { getErrorMessage } from "../api/weftClient";
+import type {
+  ContributorInfo,
+  DiffDigest,
+  DiffEntry,
+  DocumentId,
+  NodeId,
+  ProjectedTree,
+  RationaleStatus,
+  SemanticFacet,
+  TombstoneRecord,
+} from "../types/ipc";
+import { getFacetMeta, uniqueFacetSegments } from "./DocumentTree";
+
+export type DigestFilter =
+  | "All"
+  | "Add"
+  | "Edit"
+  | "Rename"
+  | "Move"
+  | "Delete"
+  | "Conflict";
+
+const DIGEST_FILTERS: DigestFilter[] = [
+  "All",
+  "Add",
+  "Edit",
+  "Rename",
+  "Move",
+  "Delete",
+  "Conflict",
+];
+
+interface ReviewDigestPanelProps {
+  docId: DocumentId | null;
+  digest: DiffDigest | null;
+  tree: ProjectedTree | null;
+  collapsed: boolean;
+  onToggleCollapsed: () => void;
+  onSelectNode: (nodeId: NodeId) => void;
+  onInspectTombstone: (
+    entry: DiffEntry,
+    tombstone: TombstoneRecord | null
+  ) => void;
+  onMarkReviewed: (docId: DocumentId, targetHeads: string[]) => Promise<void>;
+  onRefreshDigest?: (docId: DocumentId) => Promise<void>;
+}
+
+function matchesDigestFilter(entry: DiffEntry, filter: DigestFilter): boolean {
+  if (filter === "All") return true;
+  if (filter === "Add") return entry.facets.some((f) => f === "Add");
+  if (filter === "Delete") return entry.facets.some((f) => f === "Delete");
+  if (filter === "Edit") {
+    return entry.facets.some((f) => typeof f === "object" && "Edit" in f);
+  }
+  if (filter === "Rename") {
+    return entry.facets.some((f) => typeof f === "object" && "Rename" in f);
+  }
+  if (filter === "Move") {
+    return entry.facets.some((f) => typeof f === "object" && "Move" in f);
+  }
+  return (
+    entry.is_compound_or_conflict ||
+    entry.facets.some(
+      (f) => typeof f === "object" && ("Rescued" in f || "CycleResolved" in f)
+    )
+  );
+}
+
+function resolveNodeTitle(
+  tree: ProjectedTree | null,
+  nodeId: NodeId | null
+): string {
+  if (!nodeId) return "Root";
+  return (
+    tree?.nodes[nodeId]?.title ??
+    tree?.tombstones[nodeId]?.title ??
+    nodeId.slice(0, 8)
+  );
+}
+
+export function DigestBadgeRow({
+  facets,
+  isCompoundOrConflict,
+}: {
+  facets: SemanticFacet[];
+  isCompoundOrConflict: boolean;
+}) {
+  const uniqueMeta = uniqueFacetSegments(facets);
+  return (
+    <div className="digest-badge-row">
+      {uniqueMeta.map((meta) => (
+        <span key={meta.key} className={`facet-badge facet-badge--${meta.key}`}>
+          {meta.label}
+        </span>
+      ))}
+      {isCompoundOrConflict && (
+        <span className="conflict-badge">
+          <AlertTriangle size={11} aria-hidden="true" />
+          <span>Compound / Conflict</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function DigestContributorList({
+  contributors,
+}: {
+  contributors: ContributorInfo[];
+}) {
+  if (contributors.length === 0) return null;
+  return (
+    <div className="digest-contributors">
+      {contributors.map((contributor) => (
+        <span
+          key={contributor.actor_id_hex}
+          className={`contributor-chip${contributor.is_unknown_actor ? " contributor-chip--unknown" : ""}`}
+          title={`Actor ID ${contributor.actor_id_hex}`}
+        >
+          {contributor.is_unknown_actor ? (
+            <HelpCircle size={12} aria-hidden="true" />
+          ) : (
+            <User size={12} aria-hidden="true" />
+          )}
+          <span>{contributor.display_label}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+export function DigestRationaleList({
+  rationales,
+}: {
+  rationales: RationaleStatus[];
+}) {
+  const provided = rationales.filter(
+    (
+      item
+    ): item is Extract<RationaleStatus, { Provided: unknown }> =>
+      typeof item === "object" && item !== null && "Provided" in item
+  );
+
+  if (provided.length === 0) {
+    return (
+      <div className="digest-rationale digest-rationale--empty">
+        No rationale note provided
+      </div>
+    );
+  }
+
+  return (
+    <div className="digest-rationale-list">
+      {provided.map((item) => (
+        <div key={item.Provided.checkpoint_id} className="digest-rationale">
+          <div className="digest-rationale-header">
+            <GitCommitHorizontal size={12} aria-hidden="true" />
+            <span className="digest-rationale-author">
+              {item.Provided.author.display_label}
+            </span>
+          </div>
+          <p className="digest-rationale-note">{item.Provided.note}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function FacetDetailBlock({
+  facet,
+  tree,
+}: {
+  facet: SemanticFacet;
+  tree: ProjectedTree | null;
+}) {
+  if (facet === "Add" || facet === "Delete") {
+    return null;
+  }
+
+  if ("Rename" in facet) {
+    return (
+      <div className="digest-detail-row">
+        <span className="digest-detail-label">Renamed</span>
+        <span className="digest-trail">
+          <span>{facet.Rename.old_title}</span>
+          <ArrowRight size={12} aria-hidden="true" />
+          <span>{facet.Rename.new_title}</span>
+        </span>
+      </div>
+    );
+  }
+
+  if ("Move" in facet) {
+    const oldTrail =
+      facet.Move.old_path.length > 0 ? facet.Move.old_path.join(" / ") : "Root";
+    const newTrail =
+      facet.Move.new_path.length > 0 ? facet.Move.new_path.join(" / ") : "Root";
+    return (
+      <div className="digest-detail-row">
+        <span className="digest-detail-label">Moved</span>
+        <span className="digest-trail">
+          <span className="mono-tabular">{oldTrail}</span>
+          <ArrowRight size={12} aria-hidden="true" />
+          <span className="mono-tabular">{newTrail}</span>
+        </span>
+      </div>
+    );
+  }
+
+  if ("Edit" in facet) {
+    return (
+      <div className="digest-excerpts">
+        <div className="digest-excerpt digest-excerpt--before">
+          <span className="digest-excerpt-tag">Before</span>
+          <p className="digest-excerpt-text">
+            {facet.Edit.before_excerpt || "(empty)"}
+          </p>
+        </div>
+        <div className="digest-excerpt digest-excerpt--after">
+          <span className="digest-excerpt-tag">After</span>
+          <p className="digest-excerpt-text">
+            {facet.Edit.after_excerpt || "(empty)"}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if ("Rescued" in facet) {
+    const deletedName = resolveNodeTitle(tree, facet.Rescued.deleted_parent_id);
+    const rescuedName = resolveNodeTitle(tree, facet.Rescued.rescued_parent_id);
+    return (
+      <div className="digest-anomaly-note">
+        Rescued from deleted parent &ldquo;{deletedName}&rdquo; to{" "}
+        <span className="mono-tabular">{rescuedName}</span>
+      </div>
+    );
+  }
+
+  const brokenName = resolveNodeTitle(
+    tree,
+    facet.CycleResolved.broken_parent_id
+  );
+  const reassignedName = resolveNodeTitle(
+    tree,
+    facet.CycleResolved.reassigned_parent_id
+  );
+  return (
+    <div className="digest-anomaly-note">
+      Cycle resolved: detached from &ldquo;{brokenName}&rdquo; to{" "}
+      <span className="mono-tabular">{reassignedName}</span>
+    </div>
+  );
+}
+
+export function ReviewDigestPanel({
+  docId,
+  digest,
+  tree,
+  collapsed,
+  onToggleCollapsed,
+  onSelectNode,
+  onInspectTombstone,
+  onMarkReviewed,
+  onRefreshDigest,
+}: ReviewDigestPanelProps) {
+  const [prevDocId, setPrevDocId] = useState<DocumentId | null>(docId);
+  const [activeFilter, setActiveFilter] = useState<DigestFilter>("All");
+  const [marking, setMarking] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  if (docId !== prevDocId) {
+    setPrevDocId(docId);
+    if (prevDocId !== null) {
+      setActiveFilter("All");
+    }
+    setActionError(null);
+  }
+
+  const entries = useMemo(() => digest?.entries ?? [], [digest]);
+  const filteredEntries = useMemo(
+    () => entries.filter((entry) => matchesDigestFilter(entry, activeFilter)),
+    [entries, activeFilter]
+  );
+
+  const canMarkReviewed = Boolean(
+    docId && digest && digest.target_heads.length > 0 && entries.length > 0
+  );
+
+  async function handleMarkReviewed() {
+    if (!docId || !digest || digest.target_heads.length === 0 || marking) return;
+    setMarking(true);
+    setActionError(null);
+    try {
+      await onMarkReviewed(docId, [...digest.target_heads]);
+    } catch (err) {
+      setActionError(getErrorMessage(err, "Could not mark snapshot reviewed."));
+    } finally {
+      setMarking(false);
+    }
+  }
+
+  async function handleRefresh() {
+    if (!docId || !onRefreshDigest || refreshing) return;
+    setRefreshing(true);
+    setActionError(null);
+    try {
+      await onRefreshDigest(docId);
+    } catch (err) {
+      setActionError(getErrorMessage(err, "Could not refresh digest."));
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  if (collapsed) {
+    return (
+      <aside
+        className="review-drawer review-drawer--collapsed"
+        aria-label="Review digest"
+      >
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Expand review digest"
+          onClick={onToggleCollapsed}
+        >
+          <PanelRightOpen size={15} aria-hidden="true" />
+        </button>
+        {entries.length > 0 && (
+          <span
+            className="digest-collapsed-count tabular-nums"
+            title={`${entries.length} unreviewed nodes`}
+          >
+            {entries.length}
+          </span>
+        )}
+      </aside>
+    );
+  }
+
+  const snapshotShort =
+    digest && digest.target_heads.length > 0
+      ? digest.target_heads.map((h) => h.slice(0, 8)).join(", ")
+      : "initial";
+
+  return (
+    <aside className="review-drawer" aria-label="Review digest">
+      <div className="review-drawer-header">
+        <h2 className="review-drawer-title">Review Digest</h2>
+        <div className="review-drawer-header-actions">
+          {docId && onRefreshDigest && (
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Refresh digest"
+              disabled={refreshing}
+              onClick={() => void handleRefresh()}
+            >
+              <RefreshCw size={14} aria-hidden="true" />
+            </button>
+          )}
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Collapse review digest"
+            onClick={onToggleCollapsed}
+          >
+            <PanelRightClose size={15} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      <div className="review-drawer-body">
+        {!docId || !digest ? (
+          <div className="digest-empty-state">
+            Open or create a document to inspect remote and multi-author changes.
+          </div>
+        ) : (
+          <>
+            <div className="digest-summary-strip">
+              {entries.length > 0 ? (
+                <span className="review-drawer-summary-pill">
+                  {entries.length} unreviewed{" "}
+                  {entries.length === 1 ? "node" : "nodes"}
+                </span>
+              ) : (
+                <span className="digest-reviewed-pill">
+                  <CheckCheck size={13} aria-hidden="true" />
+                  <span>All changes reviewed</span>
+                </span>
+              )}
+
+              <span className="digest-snapshot-meta mono-tabular">
+                Snapshot: {snapshotShort}
+              </span>
+
+              {digest.solo_local_nodes_excluded > 0 && (
+                <span className="digest-solo-excluded tabular-nums">
+                  {digest.solo_local_nodes_excluded} solo local{" "}
+                  {digest.solo_local_nodes_excluded === 1 ? "node" : "nodes"}{" "}
+                  excluded
+                </span>
+              )}
+            </div>
+
+            {entries.length > 0 && (
+              <div
+                className="digest-filter-bar"
+                role="group"
+                aria-label="Filter changes by facet"
+              >
+                {DIGEST_FILTERS.map((filter) => (
+                  <button
+                    key={filter}
+                    type="button"
+                    className="digest-filter-chip"
+                    aria-pressed={activeFilter === filter}
+                    onClick={() => setActiveFilter(filter)}
+                  >
+                    {filter}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {actionError && (
+              <div className="digest-error-banner" role="alert">
+                <AlertCircle size={14} aria-hidden="true" />
+                <span>{actionError}</span>
+              </div>
+            )}
+
+            {entries.length === 0 ? (
+              <div className="digest-empty-state">
+                All changes in this document are reviewed up to the current
+                snapshot.
+              </div>
+            ) : filteredEntries.length === 0 ? (
+              <div className="digest-empty-state">
+                <p style={{ margin: 0 }}>
+                  No changes match the {activeFilter} filter.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setActiveFilter("All")}
+                >
+                  Show all
+                </button>
+              </div>
+            ) : (
+              <div className="digest-card-list">
+                {filteredEntries.map((entry) => {
+                  const segments = uniqueFacetSegments(entry.facets);
+                  const tombstone = tree?.tombstones[entry.node_id] ?? null;
+                  const isTombstoned =
+                    entry.is_tombstoned ||
+                    (!tree?.nodes[entry.node_id] && tombstone !== null);
+
+                  return (
+                    <article
+                      key={entry.node_id}
+                      className="digest-card"
+                      data-digest-node={entry.node_id}
+                    >
+                      <div className="digest-thread-rail" aria-hidden="true">
+                        {segments.map((seg) => (
+                          <span
+                            key={seg.key}
+                            className={`digest-thread-seg provenance-seg--${seg.key}`}
+                          />
+                        ))}
+                      </div>
+
+                      <div className="digest-card-content">
+                        <div className="digest-card-header">
+                          <button
+                            type="button"
+                            className="digest-node-trigger"
+                            onClick={() => {
+                              if (isTombstoned) {
+                                onInspectTombstone(entry, tombstone);
+                              } else {
+                                onSelectNode(entry.node_id);
+                              }
+                            }}
+                          >
+                            {isTombstoned ? (
+                              <Trash2 size={13} aria-hidden="true" />
+                            ) : (
+                              <FileText size={13} aria-hidden="true" />
+                            )}
+                            <span className="digest-node-title">
+                              {entry.display_title}
+                            </span>
+                            {isTombstoned && (
+                              <span className="digest-tombstone-tag">
+                                Tombstoned
+                              </span>
+                            )}
+                          </button>
+
+                          <div className="digest-node-path">
+                            {entry.current_path.length > 0
+                              ? entry.current_path.join(" / ")
+                              : "Root"}
+                          </div>
+                        </div>
+
+                        <DigestBadgeRow
+                          facets={entry.facets}
+                          isCompoundOrConflict={entry.is_compound_or_conflict}
+                        />
+
+                        {entry.facets.map((facet, idx) => {
+                          const meta = getFacetMeta(facet);
+                          return (
+                            <FacetDetailBlock
+                              key={`${meta.key}-${idx}`}
+                              facet={facet}
+                              tree={tree}
+                            />
+                          );
+                        })}
+
+                        <DigestContributorList
+                          contributors={entry.contributors}
+                        />
+
+                        <DigestRationaleList rationales={entry.rationales} />
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {docId && digest && (
+        <div className="review-drawer-footer">
+          <button
+            type="button"
+            className="btn btn-primary review-mark-btn"
+            disabled={!canMarkReviewed || marking}
+            onClick={() => void handleMarkReviewed()}
+          >
+            <CheckCheck size={14} aria-hidden="true" />
+            <span>{marking ? "Marking reviewed..." : "Mark reviewed"}</span>
+          </button>
+        </div>
+      )}
+    </aside>
+  );
+}
