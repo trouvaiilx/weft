@@ -268,7 +268,7 @@ function createDefaultPreviewState(): PreviewState {
                   latest_timestamp_ms: 1733801600000,
                 },
               ],
-              is_compound_or_conflict: true,
+              is_compound_or_conflict: false,
               rationales: ["NotProvided"],
             },
             {
@@ -319,7 +319,7 @@ function createDefaultPreviewState(): PreviewState {
                   latest_timestamp_ms: 1733801900000,
                 },
               ],
-              is_compound_or_conflict: true,
+              is_compound_or_conflict: false,
               rationales: ["NotProvided"],
             },
           ],

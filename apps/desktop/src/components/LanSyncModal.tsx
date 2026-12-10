@@ -45,38 +45,91 @@ function formatPeerEndpoint(peer: PeerAddress): string {
   return bare.includes(":") ? `[${bare}]:${peer.port}` : `${bare}:${peer.port}`;
 }
 
+function parsePort(raw: string): number | null {
+  if (!/^\d+$/.test(raw)) {
+    return null;
+  }
+  const port = Number(raw);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    return null;
+  }
+  return port;
+}
+
+function countColons(value: string): number {
+  let count = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    if (value[i] === ":") count += 1;
+  }
+  return count;
+}
+
+function isValidStandaloneHost(host: string): boolean {
+  if (!host || /\s/.test(host) || host.includes("[") || host.includes("]")) {
+    return false;
+  }
+  const colons = countColons(host);
+  if (colons === 1) {
+    return false;
+  }
+  if (
+    colons >= 2 &&
+    !/^[0-9a-fA-F:]+(\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})?(%[^\s[\]]+)?$/.test(
+      host
+    )
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function parsePeerTarget(rawHost: string, rawPort: string): PeerAddress | null {
   const trimmedHost = rawHost.trim();
   const trimmedPort = rawPort.trim();
 
-  if (trimmedHost && !trimmedPort) {
-    const bracketedMatch = /^\[([^\]]+)\]:(\d+)$/.exec(trimmedHost);
+  if (!trimmedHost) {
+    return null;
+  }
+
+  if (!trimmedPort) {
+    const bracketedMatch = /^\[([^\]]+)\]:(.*)$/.exec(trimmedHost);
     if (bracketedMatch) {
       const host = bracketedMatch[1].trim();
-      const port = Number(bracketedMatch[2]);
-      if (host && Number.isInteger(port) && port >= 1 && port <= 65535) {
-        return { host, port };
+      const port = parsePort(bracketedMatch[2].trim());
+      if (
+        !host ||
+        !host.includes(":") ||
+        !isValidStandaloneHost(host) ||
+        port === null
+      ) {
+        return null;
       }
-      return null;
+      return { host, port };
     }
 
-    const ipv4OrNameMatch = /^([^:\s]+):(\d+)$/.exec(trimmedHost);
+    const ipv4OrNameMatch = /^([^:\s]+):(.*)$/.exec(trimmedHost);
     if (ipv4OrNameMatch) {
       const host = ipv4OrNameMatch[1].trim();
-      const port = Number(ipv4OrNameMatch[2]);
-      if (host && Number.isInteger(port) && port >= 1 && port <= 65535) {
-        return { host, port };
+      const port = parsePort(ipv4OrNameMatch[2].trim());
+      if (!isValidStandaloneHost(host) || port === null) {
+        return null;
       }
-      return null;
+      return { host, port };
     }
+
+    return null;
+  }
+
+  const port = parsePort(trimmedPort);
+  if (port === null) {
+    return null;
   }
 
   const host = normalizeHost(trimmedHost);
-  if (!host || /\s/.test(host)) {
+  if (!isValidStandaloneHost(host)) {
     return null;
   }
-  const port = Number(trimmedPort);
-  if (!trimmedPort || !Number.isInteger(port) || port < 1 || port > 65535) {
+  if (trimmedHost.startsWith("[") && !host.includes(":")) {
     return null;
   }
   return { host, port };
@@ -116,13 +169,24 @@ export function LanSyncModal({
   const [catalog, setCatalog] = useState<SharedDocSummary[] | null>(null);
 
   const [syncingDocId, setSyncingDocId] = useState<DocumentId | null>(null);
+  const [openingDoc, setOpeningDoc] = useState(false);
   const [syncOutcome, setSyncOutcome] = useState<SyncSessionOutcome | null>(
     null
   );
   const [syncError, setSyncError] = useState<IpcError | null>(null);
 
+  const mdnsActiveRef = useRef(mdnsActive);
+  const peerScanSeqRef = useRef(0);
+  const mdnsToggleSeqRef = useRef(0);
+
   useEffect(() => {
+    mdnsActiveRef.current = mdnsEnabled;
     setMdnsActive(mdnsEnabled);
+    if (!mdnsEnabled) {
+      peerScanSeqRef.current += 1;
+      setPeers([]);
+      setPeersLoading(false);
+    }
   }, [mdnsEnabled]);
 
   useEffect(() => {
@@ -153,27 +217,47 @@ export function LanSyncModal({
   }, [returnFocusTo]);
 
   const loadDiscoveredPeers = useCallback(async () => {
+    if (!mdnsActiveRef.current) {
+      return;
+    }
+    const seq = ++peerScanSeqRef.current;
     setPeersLoading(true);
     try {
       const nextPeers = await weftClient.listDiscoveredPeers();
-      if (mountedRef.current) {
+      if (
+        mountedRef.current &&
+        mdnsActiveRef.current &&
+        peerScanSeqRef.current === seq
+      ) {
         setPeers(nextPeers);
       }
     } catch (err) {
-      if (mountedRef.current) {
+      if (
+        mountedRef.current &&
+        mdnsActiveRef.current &&
+        peerScanSeqRef.current === seq
+      ) {
         setSyncError(normalizeIpcError(err));
       }
     } finally {
-      if (mountedRef.current) {
+      if (mountedRef.current && peerScanSeqRef.current === seq) {
         setPeersLoading(false);
       }
     }
   }, []);
 
   useEffect(() => {
+    mdnsActiveRef.current = mdnsActive;
     if (mdnsActive) {
       void loadDiscoveredPeers();
+    } else {
+      peerScanSeqRef.current += 1;
+      setPeers([]);
+      setPeersLoading(false);
     }
+    return () => {
+      peerScanSeqRef.current += 1;
+    };
   }, [mdnsActive, loadDiscoveredPeers]);
 
   async function handleCopyListenAddr() {
@@ -208,22 +292,32 @@ export function LanSyncModal({
   }
 
   async function handleToggleMdns(enabled: boolean) {
+    const toggleSeq = ++mdnsToggleSeqRef.current;
+    if (!enabled) {
+      peerScanSeqRef.current += 1;
+      mdnsActiveRef.current = false;
+      setPeersLoading(false);
+    }
     setMdnsBusy(true);
     setSyncError(null);
     try {
       const active = await weftClient.toggleMdns(enabled);
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || mdnsToggleSeqRef.current !== toggleSeq) return;
+      mdnsActiveRef.current = active;
       setMdnsActive(active);
       if (!active) {
+        peerScanSeqRef.current += 1;
         setPeers([]);
+        setPeersLoading(false);
       }
       await onWorkspaceChanged();
     } catch (err) {
-      if (mountedRef.current) {
+      if (mountedRef.current && mdnsToggleSeqRef.current === toggleSeq) {
+        mdnsActiveRef.current = mdnsActive;
         setSyncError(normalizeIpcError(err));
       }
     } finally {
-      if (mountedRef.current) {
+      if (mountedRef.current && mdnsToggleSeqRef.current === toggleSeq) {
         setMdnsBusy(false);
       }
     }
@@ -280,6 +374,7 @@ export function LanSyncModal({
     }
 
     setSyncingDocId(docId);
+    setOpeningDoc(false);
     setSyncError(null);
     setSyncOutcome(null);
     try {
@@ -294,6 +389,26 @@ export function LanSyncModal({
     } finally {
       if (mountedRef.current) {
         setSyncingDocId(null);
+      }
+    }
+  }
+
+  async function handleOpenSyncedDoc(docId: DocumentId) {
+    if (!onOpenDocument || openingDoc) return;
+    setOpeningDoc(true);
+    setSyncError(null);
+    try {
+      await onOpenDocument(docId);
+      if (mountedRef.current) {
+        onClose();
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setSyncError(normalizeIpcError(err));
+      }
+    } finally {
+      if (mountedRef.current) {
+        setOpeningDoc(false);
       }
     }
   }
@@ -392,15 +507,16 @@ export function LanSyncModal({
                   {syncOutcome.bytes_received} B received
                 </span>
               </div>
-              {onOpenDocument && (
+              {onOpenDocument && syncOutcome.new_heads.length > 0 && (
                 <button
                   type="button"
                   className="btn btn-sm"
+                  disabled={openingDoc}
                   onClick={() => {
-                    void onOpenDocument(syncOutcome.doc_id).then(() => onClose());
+                    void handleOpenSyncedDoc(syncOutcome.doc_id);
                   }}
                 >
-                  Open document
+                  {openingDoc ? "Opening..." : "Open document"}
                 </button>
               )}
             </div>

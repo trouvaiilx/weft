@@ -56,13 +56,14 @@ export function TombstoneModal({
   const title =
     tombstone?.title || entry?.display_title || "Deleted section";
   const lastParentId = tombstone?.last_parent_id ?? null;
-  const lastParentTitle = lastParentId
-    ? (tree?.nodes[lastParentId]?.title ??
-      tree?.tombstones[lastParentId]?.title ??
-      lastParentId.slice(0, 8))
-    : entry && entry.current_path.length > 0
+  const lastParentTitle =
+    entry && entry.current_path.length > 0
       ? entry.current_path.join(" / ")
-      : "Root";
+      : lastParentId
+        ? (tree?.nodes[lastParentId]?.title ??
+          tree?.tombstones[lastParentId]?.title ??
+          lastParentId.slice(0, 8))
+        : "Root";
 
   const preservedBody = tombstone?.body ?? "";
 

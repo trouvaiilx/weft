@@ -194,11 +194,12 @@ export function WorkspaceSidebar({
                     type="button"
                     className={`doc-list-item${isActive ? " doc-list-item--active" : ""}`}
                     aria-current={isActive ? "true" : undefined}
+                    title={doc.title}
                     onClick={() => onOpenDocument(doc.doc_id)}
                   >
                     <span className="doc-list-title">
                       <FileText size={13} aria-hidden="true" />
-                      <span>{doc.title}</span>
+                      <span className="doc-list-title-text">{doc.title}</span>
                     </span>
 
                     {studyMode === "Review" && unreviewedCount !== null && (

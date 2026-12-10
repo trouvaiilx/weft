@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -286,11 +286,31 @@ export function ReviewDigestPanel({
   const [refreshing, setRefreshing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const mountedRef = useRef(true);
+  const activeDocIdRef = useRef<DocumentId | null>(docId);
+  const markSeqRef = useRef(0);
+  const refreshSeqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    activeDocIdRef.current = docId;
+    markSeqRef.current += 1;
+    refreshSeqRef.current += 1;
+  }, [docId]);
+
   if (docId !== prevDocId) {
     setPrevDocId(docId);
     if (prevDocId !== null) {
       setActiveFilter("All");
     }
+    setMarking(false);
+    setRefreshing(false);
     setActionError(null);
   }
 
@@ -306,27 +326,55 @@ export function ReviewDigestPanel({
 
   async function handleMarkReviewed() {
     if (!docId || !digest || digest.target_heads.length === 0 || marking) return;
+    const targetDocId = docId;
+    const seq = ++markSeqRef.current;
     setMarking(true);
     setActionError(null);
     try {
-      await onMarkReviewed(docId, [...digest.target_heads]);
+      await onMarkReviewed(targetDocId, [...digest.target_heads]);
     } catch (err) {
-      setActionError(getErrorMessage(err, "Could not mark snapshot reviewed."));
+      if (
+        mountedRef.current &&
+        activeDocIdRef.current === targetDocId &&
+        markSeqRef.current === seq
+      ) {
+        setActionError(getErrorMessage(err, "Could not mark snapshot reviewed."));
+      }
     } finally {
-      setMarking(false);
+      if (
+        mountedRef.current &&
+        activeDocIdRef.current === targetDocId &&
+        markSeqRef.current === seq
+      ) {
+        setMarking(false);
+      }
     }
   }
 
   async function handleRefresh() {
     if (!docId || !onRefreshDigest || refreshing) return;
+    const targetDocId = docId;
+    const seq = ++refreshSeqRef.current;
     setRefreshing(true);
     setActionError(null);
     try {
-      await onRefreshDigest(docId);
+      await onRefreshDigest(targetDocId);
     } catch (err) {
-      setActionError(getErrorMessage(err, "Could not refresh digest."));
+      if (
+        mountedRef.current &&
+        activeDocIdRef.current === targetDocId &&
+        refreshSeqRef.current === seq
+      ) {
+        setActionError(getErrorMessage(err, "Could not refresh digest."));
+      }
     } finally {
-      setRefreshing(false);
+      if (
+        mountedRef.current &&
+        activeDocIdRef.current === targetDocId &&
+        refreshSeqRef.current === seq
+      ) {
+        setRefreshing(false);
+      }
     }
   }
 

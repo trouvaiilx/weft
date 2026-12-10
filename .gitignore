@@ -33,4 +33,6 @@ Thumbs.db
 .impeccable/review/
 .impeccable/build/
 .impeccable/config.local.json
+.impeccable/hook.cache.json
+.impeccable/hook.pending.json
 

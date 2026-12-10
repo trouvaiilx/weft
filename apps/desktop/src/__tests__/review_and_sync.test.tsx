@@ -52,6 +52,9 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 }));
 
 import { App } from "../App";
+import { previewMock, resetPreviewMock } from "../api/previewMock";
+import { ReviewDigestPanel } from "../components/ReviewDigestPanel";
+import { TombstoneModal } from "../components/TombstoneModal";
 
 function buildRichReviewAndSyncFixture(options?: {
   studyMode?: StudyMode;
@@ -887,5 +890,230 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
         body: "Authoring stays responsive after peer errors.",
       });
     });
+  });
+
+  it("enforces strict port/colon validation, new_heads Open document guard, mDNS race guard, ReviewDigestPanel doc switch guard, Tombstone full path, and previewMock compound flags", async () => {
+    // 1. previewMock compound flags: isolated Add/Delete false, multi-facet true
+    resetPreviewMock();
+    const previewSnap = await previewMock.getWorkspaceSnapshot();
+    const previewEntries = previewSnap.review_digest?.entries ?? [];
+    expect(previewEntries.find((e) => e.facets.includes("Add"))?.is_compound_or_conflict).toBe(false);
+    expect(previewEntries.find((e) => e.facets.includes("Delete"))?.is_compound_or_conflict).toBe(false);
+    expect(previewEntries.filter((e) => e.facets.length > 1).every((e) => e.is_compound_or_conflict)).toBe(true);
+
+    // 2. TombstoneModal shows full ancestor trail even when tombstone.last_parent_id is set
+    const { rerender, unmount } = render(
+      <TombstoneModal
+        entry={{
+          node_id: "node-deleted",
+          display_title: "Leaf Draft",
+          is_tombstoned: true,
+          current_path: ["1. Architecture", "1.2 Transport"],
+          facets: ["Delete"],
+          contributors: [],
+          is_compound_or_conflict: false,
+          rationales: ["NotProvided"],
+        }}
+        tombstone={{
+          id: "node-deleted",
+          last_parent_id: "parent-2",
+          title: "Leaf Draft",
+          body: "Old text",
+        }}
+        tree={{
+          heads: ["h1"],
+          has_uncommitted_ops: false,
+          roots: ["parent-1"],
+          nodes: {
+            "parent-1": {
+              id: "parent-1",
+              parent_id: null,
+              raw_parent_id: null,
+              order_key: "a0",
+              title: "1. Architecture",
+              body: "",
+              children: ["parent-2"],
+              rescued: false,
+              cycle_broken: false,
+            },
+            "parent-2": {
+              id: "parent-2",
+              parent_id: "parent-1",
+              raw_parent_id: "parent-1",
+              order_key: "a0",
+              title: "1.2 Transport",
+              body: "",
+              children: [],
+              rescued: false,
+              cycle_broken: false,
+            },
+          },
+          tombstones: {},
+          anomalies: [],
+        }}
+        onClose={() => {}}
+      />
+    );
+    expect(screen.getByText("1. Architecture / 1.2 Transport")).toBeInTheDocument();
+    unmount();
+
+    // 3. ReviewDigestPanel ignores mid-flight error/finally after docId switch
+    let rejectMark!: (err: unknown) => void;
+    const onMark = vi.fn(
+      () =>
+        new Promise<void>((_res, rej) => {
+          rejectMark = rej;
+        })
+    );
+    const digestA: DiffDigest = {
+      doc_id: "doc-a",
+      from_heads: ["h0"],
+      target_heads: ["h1"],
+      solo_local_nodes_excluded: 0,
+      entries: [
+        {
+          node_id: "n1",
+          display_title: "Node A",
+          is_tombstoned: false,
+          current_path: ["Node A"],
+          facets: ["Add"],
+          contributors: [],
+          is_compound_or_conflict: false,
+          rationales: ["NotProvided"],
+        },
+      ],
+    };
+    const digestB: DiffDigest = {
+      doc_id: "doc-b",
+      from_heads: ["h2"],
+      target_heads: ["h3"],
+      solo_local_nodes_excluded: 0,
+      entries: [],
+    };
+    const renderedDigest = render(
+      <ReviewDigestPanel
+        docId="doc-a"
+        digest={digestA}
+        tree={null}
+        collapsed={false}
+        onToggleCollapsed={() => {}}
+        onSelectNode={() => {}}
+        onInspectTombstone={() => {}}
+        onMarkReviewed={onMark}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: /mark reviewed/i }));
+    expect(screen.getByRole("button", { name: /marking reviewed/i })).toBeDisabled();
+
+    renderedDigest.rerender(
+      <ReviewDigestPanel
+        docId="doc-b"
+        digest={digestB}
+        tree={null}
+        collapsed={false}
+        onToggleCollapsed={() => {}}
+        onSelectNode={() => {}}
+        onInspectTombstone={() => {}}
+        onMarkReviewed={onMark}
+      />
+    );
+    rejectMark(new Error("Stale doc-a failure"));
+    await waitFor(() => {
+      expect(screen.getByText("All changes reviewed")).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    renderedDigest.unmount();
+
+    // 4. LanSyncModal strict port/colon checks, mDNS race guard, and Open document guard
+    const fixture = buildRichReviewAndSyncFixture({ studyMode: "Review" });
+    const baseImpl = invokeMock.getMockImplementation()!;
+    let resolvePeers!: (peers: DiscoveredPeer[]) => void;
+    let resolveOpenDoc!: () => void;
+    let returnEmptyHeads = true;
+
+    invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "list_discovered_peers") {
+        return new Promise<DiscoveredPeer[]>((res) => {
+          resolvePeers = res;
+        });
+      }
+      if (cmd === "sync_with_peer") {
+        return {
+          doc_id: String(args?.docId),
+          rounds_completed: 1,
+          bytes_sent: 10,
+          bytes_received: 20,
+          converged: true,
+          new_heads: returnEmptyHeads ? [] : ["newhash01"],
+        } satisfies SyncSessionOutcome;
+      }
+      if (cmd === "open_document") {
+        return new Promise<void>((res) => {
+          resolveOpenDoc = res;
+        });
+      }
+      return baseImpl(cmd, args);
+    });
+
+    const appRender = render(<App />);
+    void rerender;
+    await screen.findByRole("complementary", { name: /review digest/i });
+    fireEvent.click(screen.getByRole("button", { name: /lan sync/i }));
+    const lanDialog = await screen.findByRole("dialog", { name: /lan sync/i });
+
+    const hostInput = within(lanDialog).getByLabelText(/peer host/i);
+    const portInput = within(lanDialog).getByLabelText(/port/i);
+
+    for (const [badHost, badPort] of [
+      ["192.168.1.24", "1e3"],
+      ["192.168.1.24", "0x50"],
+      ["192.168.1.24:45123", "45123"],
+      ["[::1]:45200", "45200"],
+    ]) {
+      fireEvent.change(hostInput, { target: { value: badHost } });
+      fireEvent.change(portInput, { target: { value: badPort } });
+      fireEvent.click(within(lanDialog).getByRole("button", { name: /fetch catalog/i }));
+      expect(await within(lanDialog).findByRole("alert")).toHaveTextContent(/valid peer host/i);
+    }
+    expect(invokeMock).not.toHaveBeenCalledWith("fetch_peer_catalog", expect.anything());
+
+    // mDNS rapid toggle off while list_discovered_peers is in flight
+    const mdnsToggle = within(lanDialog).getByRole("checkbox", { name: /mdns/i });
+    fireEvent.click(mdnsToggle);
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("list_discovered_peers", undefined);
+    });
+    fireEvent.click(mdnsToggle);
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("toggle_mdns", { enabled: false });
+    });
+    resolvePeers([{ instance_name: "Stale Peer", address: { host: "192.168.1.77", port: 45123 } }]);
+    await waitFor(() => {
+      expect(within(lanDialog).queryByText("Stale Peer")).not.toBeInTheDocument();
+    });
+
+    // Fetch catalog cleanly & test Open document guard (empty new_heads vs non-empty new_heads)
+    fireEvent.change(hostInput, { target: { value: "192.168.1.24" } });
+    fireEvent.change(portInput, { target: { value: "45123" } });
+    fireEvent.click(within(lanDialog).getByRole("button", { name: /fetch catalog/i }));
+    await within(lanDialog).findByText("Peer Research Notes");
+
+    fireEvent.click(within(lanDialog).getByRole("button", { name: /sync peer research notes/i }));
+    await within(lanDialog).findByText(/converged/i);
+    expect(within(lanDialog).queryByRole("button", { name: /open document/i })).not.toBeInTheDocument();
+
+    returnEmptyHeads = false;
+    fireEvent.click(within(lanDialog).getByRole("button", { name: /sync peer research notes/i }));
+    const openDocBtn = await within(lanDialog).findByRole("button", { name: /open document/i });
+    fireEvent.click(openDocBtn);
+    await waitFor(() => {
+      expect(within(lanDialog).getByRole("button", { name: /opening\.\.\./i })).toBeDisabled();
+    });
+    resolveOpenDoc();
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: /lan sync/i })).not.toBeInTheDocument();
+    });
+    void fixture;
+    appRender.unmount();
   });
 });
