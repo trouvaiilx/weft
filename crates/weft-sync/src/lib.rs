@@ -1,9 +1,13 @@
 //! Direct LAN WebSocket synchronization transport, wire protocol framing,
 //! privacy-safe diagnostics, and optional mDNS discovery for Weft.
 
+pub mod client;
 pub mod diagnostics;
 pub mod protocol;
+pub mod server;
+mod session;
 
+pub use client::LanSyncClient;
 pub use diagnostics::{
     format_redacted_line, weft_error_code, NoopDiagnosticSink, SyncDiagnosticEvent,
     SyncDiagnosticSink,
@@ -13,3 +17,4 @@ pub use protocol::{
     strip_ipv6_brackets, ControlFrame, DEFAULT_IO_TIMEOUT_MS, DEFAULT_MAX_MESSAGE_BYTES,
     MAX_SYNC_ROUNDS, WS_PATH,
 };
+pub use server::{LanSyncServer, LanSyncServerHandle};
