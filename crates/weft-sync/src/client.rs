@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::net::TcpStream;
+use tokio_tungstenite::tungstenite::error::ProtocolError;
 use tokio_tungstenite::tungstenite::Error as WsError;
 use tokio_tungstenite::{client_async_with_config, WebSocketStream};
 use weft_core::{
@@ -322,6 +323,12 @@ fn map_handshake_ws_err(endpoint: &str, err: WsError) -> WeftError {
         WsError::Url(url_err) => {
             WeftError::ProtocolError(format!("invalid peer WebSocket URL: {url_err}"))
         }
+        WsError::Protocol(
+            ProtocolError::ResetWithoutClosingHandshake | ProtocolError::HandshakeIncomplete,
+        ) => WeftError::PeerUnreachable {
+            endpoint: endpoint.to_string(),
+            detail: err.to_string(),
+        },
         WsError::Protocol(_)
         | WsError::Capacity(_)
         | WsError::Utf8(_)

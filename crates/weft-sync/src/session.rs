@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpStream;
+use tokio_tungstenite::tungstenite::error::ProtocolError;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_tungstenite::WebSocketStream;
 use weft_core::{SyncRoundHandler, WeftError};
@@ -61,6 +62,13 @@ enum StepError {
 /// Maps a `tokio-tungstenite` stream error during an active session to `ProtocolError` or `TransportInterrupted`.
 pub(crate) fn map_ws_error(endpoint: &str, partial_state_saved: bool, err: WsError) -> WeftError {
     match err {
+        WsError::Protocol(
+            ProtocolError::ResetWithoutClosingHandshake | ProtocolError::HandshakeIncomplete,
+        ) => WeftError::TransportInterrupted {
+            endpoint: endpoint.to_string(),
+            partial_state_saved,
+            detail: err.to_string(),
+        },
         WsError::Capacity(_) | WsError::Protocol(_) | WsError::Utf8(_) | WsError::AttackAttempt => {
             WeftError::ProtocolError(format!("websocket error: {err}"))
         }
