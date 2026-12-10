@@ -506,15 +506,24 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
     const sidebar = screen.getByRole("complementary", { name: /workspace/i });
     expect(within(sidebar).getByText(/unreviewed/i)).toBeInTheDocument();
 
-    // Expand root so child provenance markers appear in tree
+    // Collapsed parent rolls up unique descendant provenance facets; expanding shifts pips to children
     const tree = within(sidebar).getByRole("tree", { name: /document outline/i });
     const rootItem = within(tree).getByRole("treeitem", { name: /core architecture/i });
+    const rootRollup = rootItem.querySelector(
+      `[data-node-provenance="${fixture.nRoot}"]`
+    );
+    expect(rootRollup).not.toBeNull();
+    expect(rootRollup?.querySelectorAll(".provenance-seg")).toHaveLength(5);
+
     fireEvent.keyDown(rootItem, { key: "ArrowRight" });
     await waitFor(() => {
       expect(
         container.querySelector(`[data-node-provenance="${fixture.nAdded}"]`)
       ).not.toBeNull();
     });
+    expect(
+      rootItem.querySelector(`[data-node-provenance="${fixture.nRoot}"]`)
+    ).toBeNull();
 
     // Switch to SilentMerge via SettingsPopover
     fireEvent.click(screen.getByRole("button", { name: /settings/i }));

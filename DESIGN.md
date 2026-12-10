@@ -65,6 +65,7 @@ colors:
   dark-titlebar-border: "#081319"
   dark-titlebar-ink: "#edf4f7"
   dark-titlebar-ink-muted: "#9eb9c4"
+  dark-titlebar-bright-teal-ink: "#07161c"
   dark-editor-bg: "#10171d"
   dark-sidebar-bg: "#131d24"
   dark-drawer-bg: "#152028"
@@ -238,7 +239,7 @@ Cool architectural slates frame a high-contrast writing field, reserving saturat
 - **Slate-Teal Hover** (`slate-teal-accent-hover` light / `dark-slate-teal-accent-hover` dark): Hover fill state on primary buttons and titlebar sync controls.
 - **Slate-Teal Tint** (`slate-teal-tint` light / `dark-slate-teal-tint` dark): Subtle background wash for `Unreviewed` counts, active filter pills, and session `Shared` indicators.
 - **Titlebar Teal Chrome** (`titlebar-teal-chrome` light / `dark-titlebar-bg` dark): Integrated frameless top window bar anchoring workspace controls above both Light and Dark authoring fields.
-- **Titlebar Bright Teal** (`titlebar-bright-teal` light / `dark-slate-teal-accent` dark): High-contrast `LAN Sync` trigger pill set against the dark window header with deep ink (`titlebar-bright-teal-ink`).
+- **Titlebar Bright Teal** (`titlebar-bright-teal` light / `dark-slate-teal-accent` dark): High-contrast `LAN Sync` trigger pill set against the dark window header with deep ink (`titlebar-bright-teal-ink` light / `dark-titlebar-bright-teal-ink` dark).
 
 ### Secondary
 - **Add / Success Mint** (`success-emerald-ink`, `success-mint-bg`, `success-mint-border`, `facet-add-thread`; dark counterparts `dark-success-ink`, `dark-success-bg`, `dark-success-border`, `dark-facet-add-thread`): `Add` facet badges, `After` diff excerpts, `All changes reviewed` status pill, and LAN sync convergence confirmation.
@@ -333,7 +334,7 @@ Every interactive control carries explicit default, hover, active/pressed, disab
 - **Internal Padding:** `10px 11px` for digest cards; `12px` for LAN sections; `14px` for rationale panels.
 
 ### Inputs / Fields
-- **Style:** `32px` height (`0 9px` horizontal padding) for single-line text inputs and standard selects (matching primary/secondary button height), `4px` radius, `1px` strong border, editor background fill, and accent-colored text caret.
+- **Style:** `32px` height (`0 9px` horizontal padding) for standard single-line text inputs, inline title fields, and standard selects (matching `32px` standard buttons), paired with `26px` height (`0 8px` horizontal padding) for compact inline inputs and parent selects matching `26px` compact buttons; `4px` radius, `1px` strong border, editor background fill, and accent-colored text caret.
 - **Focus:** Border shifts to accent color paired with the global keyboard focus ring.
 - **Error / Disabled:** Inline crimson feedback appears directly beneath invalid forms; disabled controls drop to `0.5` opacity with a disabled cursor.
 
@@ -342,7 +343,7 @@ Every interactive control carries explicit default, hover, active/pressed, disab
 - **WorkspaceSidebar (`280px` / `244px` compact):** Vertically splits the workspace document switcher (single-line truncated titles with clean ellipsis and `.weft` archive bar) above a keyboard-navigable ARIA tree (`ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `Enter`) and pinned LAN endpoint footer.
 
 ### Weft Provenance Thread
-- Connects changed outline nodes in `DocumentTree` (`8px` slot housing `4px`-wide stacked provenance pips) directly to the `4px` vertical thread rail along the left edge of each `ReviewDigestPanel` card. Single-facet entries display one continuous vertical thread segment; compound or multi-author nodes stack each unique facet color vertically in `2px`-gapped `4px` bars alongside a `Compound / Conflict` warning badge.
+- Connects changed outline nodes in `DocumentTree` (`8px` slot housing `4px`-wide stacked provenance pips) directly to the `4px` vertical thread rail along the left edge of each `ReviewDigestPanel` card. Single-facet entries display one continuous vertical thread segment; compound or multi-author nodes stack each unique facet color vertically in `2px`-gapped `4px` bars alongside a `Compound / Conflict` warning badge. Collapsed parent rows in `Review` mode aggregate unique descendant facets onto their own provenance pip so nested unreviewed edits remain visible until reviewed, while `SilentMerge` omits all pips cleanly.
 
 ## Do's and Don'ts
 

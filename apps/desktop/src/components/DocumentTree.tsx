@@ -41,6 +41,37 @@ export function uniqueFacetSegments(facets: SemanticFacet[]): FacetSegmentMeta[]
   return out;
 }
 
+function collectDescendantFacets(
+  tree: ProjectedTree,
+  rootId: NodeId,
+  facetsByNodeId: Map<NodeId, SemanticFacet[]>
+): SemanticFacet[] {
+  const out: SemanticFacet[] = [];
+  const rootNode = tree.nodes[rootId];
+  if (!rootNode) return out;
+  const visited = new Set<NodeId>([rootId]);
+  const stack: NodeId[] = [];
+  for (let i = rootNode.children.length - 1; i >= 0; i -= 1) {
+    stack.push(rootNode.children[i]);
+  }
+  while (stack.length > 0) {
+    const id = stack.pop();
+    if (!id || visited.has(id)) continue;
+    visited.add(id);
+    const childFacets = facetsByNodeId.get(id);
+    if (childFacets && childFacets.length > 0) {
+      out.push(...childFacets);
+    }
+    const childNode = tree.nodes[id];
+    if (childNode) {
+      for (let i = childNode.children.length - 1; i >= 0; i -= 1) {
+        stack.push(childNode.children[i]);
+      }
+    }
+  }
+  return out;
+}
+
 export function DocumentTree({
   tree,
   selectedNodeId,
@@ -170,9 +201,19 @@ export function DocumentTree({
       const isExpanded = expandedIds.has(nodeId);
       const isSelected = selectedNodeId === nodeId;
       const isTabbable = activeTabNodeId === nodeId;
-      const facets =
+      const directFacets =
         studyMode === "Review" ? (facetsByNodeId.get(nodeId) ?? []) : [];
+      const rolledUpFacets =
+        studyMode === "Review" && hasChildren && !isExpanded
+          ? collectDescendantFacets(tree, nodeId, facetsByNodeId)
+          : [];
+      const facets =
+        directFacets.length > 0 || rolledUpFacets.length > 0
+          ? [...directFacets, ...rolledUpFacets]
+          : [];
       const segments = uniqueFacetSegments(facets);
+      const isDescendantRollup =
+        directFacets.length === 0 && rolledUpFacets.length > 0;
 
       return (
         <li
@@ -204,8 +245,17 @@ export function DocumentTree({
                 <span
                   className="provenance-thread-pip"
                   data-node-provenance={nodeId}
-                  aria-label={`Changed: ${segments.map((s) => s.label).join(", ")}`}
-                  title={segments.map((s) => s.label).join(", ")}
+                  data-provenance-rollup={isDescendantRollup ? "true" : undefined}
+                  aria-label={
+                    isDescendantRollup
+                      ? `Contains changes: ${segments.map((s) => s.label).join(", ")}`
+                      : `Changed: ${segments.map((s) => s.label).join(", ")}`
+                  }
+                  title={
+                    isDescendantRollup
+                      ? `Contains unreviewed child changes: ${segments.map((s) => s.label).join(", ")}`
+                      : segments.map((s) => s.label).join(", ")
+                  }
                 >
                   {segments.map((seg) => (
                     <span
