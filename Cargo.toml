@@ -1,4 +1,4 @@
 [workspace]
 resolver = "2"
-members = ["crates/weft-core"]
+members = ["crates/weft-core", "crates/weft-eval"]
 exclude = ["spikes/move-tree-spike"]

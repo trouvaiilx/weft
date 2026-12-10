@@ -1003,3 +1003,73 @@ fn rationale_checkpoint_intersection_and_not_provided_fallback() {
     assert!(dig_cp_only.entries.is_empty());
     assert_eq!(dig_cp_only.solo_local_nodes_excluded, 0);
 }
+
+#[test]
+fn changes_between_and_compute_digest_are_sync_order_invariant() {
+    let doc_id = DocumentId::new();
+    let actor_a = actor(0x11);
+    let actor_b = actor(0x22);
+    let actor_c = actor(0x33);
+
+    let mut base =
+        WeftDocument::create_document(doc_id, actor_a.clone(), "Order Invariance").expect("create");
+    let n1 = base
+        .add_node(None, "Init".into(), "base".into(), None)
+        .expect("add n1");
+    let h0 = base.flush_commit().expect("h0");
+
+    let mut peer_b = WeftDocument::empty_for_sync(doc_id, actor_b.clone());
+    let mut peer_c = WeftDocument::empty_for_sync(doc_id, actor_c.clone());
+    sync_docs(&mut base, &mut peer_b);
+    sync_docs(&mut base, &mut peer_c);
+
+    // Three concurrent branches on n1:
+    // - A sets "Alpha" then reverts to "Init" (high Lamport clock so after_title == before_title)
+    // - B sets "Beta"
+    // - C sets "Gamma"
+    base.rename_node(n1, "Alpha".into()).expect("a1");
+    base.flush_commit().expect("fa1");
+    base.rename_node(n1, "Init".into()).expect("a2");
+    base.flush_commit().expect("fa2");
+    peer_b.rename_node(n1, "Beta".into()).expect("b1");
+    peer_b.flush_commit().expect("fb1");
+    peer_c.rename_node(n1, "Gamma".into()).expect("c1");
+    peer_c.flush_commit().expect("fc1");
+
+    // Observer 1 receives A -> B -> C; Observer 2 receives C -> B -> A.
+    let mut obs_abc = WeftDocument::empty_for_sync(doc_id, actor(0xA1));
+    sync_docs(&mut base, &mut obs_abc);
+    sync_docs(&mut peer_b, &mut obs_abc);
+    sync_docs(&mut peer_c, &mut obs_abc);
+
+    let mut obs_cba = WeftDocument::empty_for_sync(doc_id, actor(0xA2));
+    sync_docs(&mut peer_c, &mut obs_cba);
+    sync_docs(&mut peer_b, &mut obs_cba);
+    sync_docs(&mut base, &mut obs_cba);
+
+    let h_abc = obs_abc.heads();
+    let h_cba = obs_cba.heads();
+    assert_eq!(h_abc, h_cba);
+
+    let hashes_abc: Vec<_> = obs_abc
+        .changes_between(&h0, &h_abc)
+        .expect("changes abc")
+        .into_iter()
+        .map(|c| c.hash())
+        .collect();
+    let hashes_cba: Vec<_> = obs_cba
+        .changes_between(&h0, &h_cba)
+        .expect("changes cba")
+        .into_iter()
+        .map(|c| c.hash())
+        .collect();
+    assert_eq!(hashes_abc, hashes_cba);
+
+    let dig_abc = obs_abc
+        .compute_digest(&h0, &h_abc, &[])
+        .expect("digest abc");
+    let dig_cba = obs_cba
+        .compute_digest(&h0, &h_cba, &[])
+        .expect("digest cba");
+    assert_eq!(dig_abc, dig_cba);
+}
