@@ -1,0 +1,15 @@
+//! Direct LAN WebSocket synchronization transport, wire protocol framing,
+//! privacy-safe diagnostics, and optional mDNS discovery for Weft.
+
+pub mod diagnostics;
+pub mod protocol;
+
+pub use diagnostics::{
+    format_redacted_line, weft_error_code, NoopDiagnosticSink, SyncDiagnosticEvent,
+    SyncDiagnosticSink,
+};
+pub use protocol::{
+    build_ws_config, decode_control_frame, encode_control_frame, format_endpoint, format_ws_url,
+    strip_ipv6_brackets, ControlFrame, DEFAULT_IO_TIMEOUT_MS, DEFAULT_MAX_MESSAGE_BYTES,
+    MAX_SYNC_ROUNDS, WS_PATH,
+};
