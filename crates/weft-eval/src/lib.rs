@@ -1,11 +1,16 @@
 //! Headless evaluation harnesses, structural invariants, and deterministic sync helpers
 //! for `weft-core` (`Correctness-Evaluation.md`).
 
+pub mod diff_accuracy;
 pub mod invariants;
 
 use automerge::sync::State as SyncState;
 use weft_core::{JitterSource, WeftDocument, WeftError};
 
+pub use diff_accuracy::{
+    run_diff_accuracy_corpus, AmbiguityCategory, AuxOracleCheck, AuxOracleKind, ClassMetrics,
+    ConflictFlagMetrics, DiffAccuracyReport, FacetLabel, ScenarioCategory, ScenarioOutcome,
+};
 pub use invariants::{
     assert_deterministic_projection, assert_forward_mirror_converged, assert_replicas_converged,
     assert_save_reload_roundtrip, assert_valid_projected_tree, sorted_heads,
