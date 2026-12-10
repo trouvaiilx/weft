@@ -7,6 +7,7 @@ tags:
   - weft
   - stage-6
   - stage-6a
+  - stage-6b
   - limitations
   - risk-notes
 related:
@@ -15,17 +16,20 @@ related:
   - "[[Open-Questions-and-Assumptions]]"
   - "[[Identity-and-Attribution]]"
   - "[[Persistence-and-Transport]]"
+  - "[[Synchronization-Design]]"
   - "[[Review-and-Semantic-Diff-Design]]"
   - "[[Performance-Evaluation]]"
   - "[[Diff-Accuracy-Evaluation]]"
   - "[[Evaluation-Results]]"
   - "[[Risk-Register]]"
+  - "[[ADR-0008-LAN-Transport-and-Frontend-Stack]]"
   - "[[2026-12-10-stage-6a-weft-core-and-eval]]"
+  - "[[2026-12-10-stage-6b-weft-sync]]"
 ---
 
 # Known Limitations and Implementation Nuances
 
-> **Status:** `Active` (**Stage 6a Observed Boundaries** — documents factual implementation boundaries, `automerge 0.12.0` API nuances, and remaining pre-Stage 7 evaluation gaps discovered during `weft-core` and `weft-eval` construction without altering `Evaluation-Results` `Pending Stage 7 Execution` status.)
+> **Status:** `Active` (**Stage 6a & Stage 6b Observed Boundaries** — documents factual implementation boundaries, `automerge 0.12.0` API nuances, `weft-sync` LAN transport/discovery constraints, and remaining pre-Stage 7 evaluation gaps discovered during `weft-core`, `weft-eval`, and `weft-sync` construction without altering [[Evaluation-Results]] `Pending Stage 7 Execution` status.)
 
 ---
 
@@ -65,13 +69,39 @@ related:
 
 ---
 
-## 6. Debug-Profile Verification & Pending Plans 4–5 Subsystems
+## 6. Debug-Profile Verification & Pending Plan 5 / Stage 7 Subsystems
 
-- **Pre-Stage 7 Debug-Profile Scope (`Confirmed`):** All Stage 6a `cargo test --workspace` suites (`256` default `proptest` cases) and the `probe --nodes 50 --changes 100` smoke check (~`16.0 MiB` peak RSS) executed in debug (`dev`) builds; `Evaluation-Results` stays `Pending Stage 7 Execution` until full `--release` benchmarks, `>= 1,000`-case `proptest` campaigns, and full Track C probes execute in Stage 7.
-- **Deferred Transport, UI & Study Components (`Confirmed`):** LAN WebSocket + mDNS synchronization (`weft-sync`, Plan 4), Tauri v2 + React/TypeScript/Vite desktop integration (`apps/desktop` + `pnpm-lock.yaml` pins in `OQ-06`, Plan 5), cross-OS hardware sync tests (`NFR-009`), and ethics-approved human usability trials (`OQ-05`, `NFR-012`) are not yet built or measured.
+- **Pre-Stage 7 Debug-Profile Scope (`Confirmed`):** All Stage 6a–6b `cargo test --workspace` suites (`82` tests total, including `256` default `proptest` cases), the Stage 6a `probe --nodes 50 --changes 100` smoke check (~`16.0 MiB` peak RSS), and the Stage 6b `lan_probe --nodes 50 --changes 100` loopback smoke check executed in debug (`dev`) builds; [[Evaluation-Results]] stays `Pending Stage 7 Execution` until full `--release` benchmarks, `>= 1,000`-case `proptest` campaigns, full Track B/C probes, and cross-OS two-host LAN runs execute in Stage 7.
+- **Deferred Desktop UI, Cross-OS LAN Matrix & Study Components (`Confirmed`):** Tauri v2 + React/TypeScript/Vite desktop integration (`apps/desktop` + `tauri` / `pnpm-lock.yaml` pins in `OQ-06`, debounced auto-commit timer, and `StudyMode::SilentMerge` toggle, Plan 5), cross-OS hardware sync tests (`NFR-009`), and ethics-approved human usability trials (`OQ-05`, `NFR-012`) are not yet built or measured.
 
 ---
 
 ## 7. Ground-Truth Diff Corpus Scope (`SC-A01..SC-F04`)
 
 - **Controlled Scenario Corpus (`Confirmed`):** The `1.0000` micro-F1 score reported by `diff_accuracy_eval` covers `24` author-designed ground-truth scenarios (`SC-A01..SC-F04`) modeling specified structural and ambiguity edge cases ([[Diff-Accuracy-Evaluation]]). It validates faithful conformance to `ADR-0007` rules on those scenarios rather than general accuracy on arbitrary unseen real-world multi-user documents, which Stage 7 empirical and usability evaluations will examine further.
+
+---
+
+## 8. Unauthenticated Plaintext LAN WebSocket Transport (`ws://`, `ASM-02`)
+
+- **No TLS, Accounts, or Peer Authentication (`Confirmed`):** Consistent with [[Scope-and-Boundaries]], `ASM-02`, and [[Persistence-and-Transport]] §4, `LanSyncClient` (`crates/weft-sync/src/client.rs`) and `LanSyncServer` (`crates/weft-sync/src/server.rs`) communicate over plaintext `ws://<host>:<port>/weft/v1` without TLS (`wss://`), peer certificates, tokens, or access control lists. Any host able to reach the bound TCP port can send `CatalogRequest` (receiving `SharedDocSummary` UUIDs and titles for session-shared documents) or initiate `SyncStart` on shared documents.
+
+---
+
+## 9. Server-Side `inbound:{ip}` `sync_state` Keying (`Confirmed`)
+
+- **IP-Keyed Inbound Persistence Slots (`Confirmed`):** In `crates/weft-sync/src/server.rs`, accepted `SyncStart` sessions derive `peer_key = format!("inbound:{}", remote_addr.ip())`. Two distinct peer processes connecting from the same IP address (for example, co-located processes on `127.0.0.1` or hosts behind shared NAT) share a single server-side `sync_states/<peer_key_hex>.bin` slot, whereas a roaming peer whose LAN IP changes receives a new slot. Because Automerge `sync::State` falls back safely to head negotiation, correctness and convergence are preserved, though extra sync round-trips or bytes may occur when an inbound IP changes or collides.
+
+---
+
+## 10. Optional `MdnsDiscovery` Multicast Fallback & Address Ranking (`ASM-05`)
+
+- **Graceful Degradation Under Multicast Restrictions (`Confirmed`):** `MdnsDiscovery::new_enabled` (`crates/weft-sync/src/mdns.rs`) creates an `mdns-sd 0.22.1` `ServiceDaemon` over `_weft._tcp.local.` advertising only sanitized DNS-SD labels and `TXT version=1`. When OS firewall rules, VM network isolation, or restricted host environments prevent daemon startup, registration, or browsing, `MdnsDiscovery::new_enabled` degrades to `daemon: None` (`is_enabled() == false`) and emits `SyncDiagnosticEvent::MdnsFallbackDisabled { error_code: "MulticastUnavailable" }`; direct manual `IP:port` WebSocket sync remains unaffected (`ASM-05`).
+- **Deterministic Multi-Interface Address Selection (`Confirmed`):** `PeerRegistry::upsert_resolved` uses `select_preferred_ip`, ranking routable IPv4 ahead of routable IPv6, loopback, and link-local addresses while discarding unspecified, multicast, and broadcast IPs. On multi-homed hosts where an advertised non-link-local interface is firewalled from the caller, users fall back to entering a reachable `IP:port` manually.
+
+---
+
+## 11. WebSocket `Ping` Keepalive, Frame Bounds & Loopback `lan_probe` Scope
+
+- **Passive `Ping` Flushing & Bounded Frame Limits (`Confirmed`):** `recv_ws_payload_inner` (`crates/weft-sync/src/session.rs`) responds to inbound WebSocket `Message::Ping` frames by flushing `tungstenite`'s queued `Pong` within `io_timeout` and ignoring `Pong` frames, without transmitting unsolicited active heartbeat `Ping` frames from Weft itself. Stalls are bounded by `connect_timeout_ms`, `io_timeout_ms` (`DEFAULT_IO_TIMEOUT_MS = 10_000` ms), `MAX_SYNC_ROUNDS = 128`, and `DEFAULT_MAX_MESSAGE_BYTES = 16 MiB` (`build_ws_config`); sync messages exceeding the configured cap are rejected with `WeftError::ProtocolError`.
+- **Debug Loopback `lan_probe` vs. Stage 7 Track B Matrix (`Confirmed` / `Pending`):** The Stage 6b `lan_probe --nodes 50 --changes 100` smoke verification (`dev` profile) exercises only a single-machine `127.0.0.1` loopback `W_50_100` scenario; full `--release` Track B loopback scaling (`W_50_100`..`W_2000_10000`) and physical two-host LAN trials (`NFR-009`) remain pending Stage 7 in [[Evaluation-Results]].

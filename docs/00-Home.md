@@ -15,6 +15,7 @@ tags:
   - stage-5
   - stage-6
   - stage-6a
+  - stage-6b
 related:
   - "[[Project-Charter]]"
   - "[[Scope-and-Boundaries]]"
@@ -66,6 +67,7 @@ related:
   - "[[2026-12-09-stage-0-to-2-foundations-research-requirements]]"
   - "[[2026-12-09-stage-3-to-5-architecture-planning-evaluation]]"
   - "[[2026-12-10-stage-6a-weft-core-and-eval]]"
+  - "[[2026-12-10-stage-6b-weft-sync]]"
   - "[[Development-Log]]"
   - "[[Known-Limitations]]"
 ---
@@ -75,7 +77,7 @@ related:
 **Design and Evaluation of a Review-Oriented, Offline-First Synchronization Layer for Hierarchical Collaborative Documents Using Automerge in Rust**
 
 - **Course / Team:** BIT304 Final Year Project I — `E2400077`, `E2400067`, `E2400072` (`Confirmed`)
-- **Current Stage:** `Stages 0–5 & Stage 6a Complete; Stage 6b/6c Implementation Next` (Completed Stages 0–5 specifications, ADRs, spike, planning, and evaluation protocols, plus Stage 6a `crates/weft-core` and `crates/weft-eval` implementation documented in [[Development-Log]] and [[Known-Limitations]]; Stage 6b `weft-sync`, Stage 6c `apps/desktop`, and Stage 7 evaluation remain next, with [[Evaluation-Results]] strictly `Pending Stage 7 Execution`.)
+- **Current Stage:** `Stages 0–5 & Stages 6a–6b Complete; Stage 6c Desktop App Next` (Completed Stages 0–5 specifications, ADRs, spike, planning, and evaluation protocols, Stage 6a `crates/weft-core` and `crates/weft-eval`, and Stage 6b `crates/weft-sync` documented in [[Development-Log]] and [[Known-Limitations]]; Stage 6c `apps/desktop` and Stage 7 evaluation remain next, with [[Evaluation-Results]] strictly `Pending Stage 7 Execution`.)
 
 ---
 
@@ -172,8 +174,8 @@ related:
 
 | Note | Purpose | Status |
 |---|---|---|
-| [[Development-Log]] | Stage 6a `weft-core` & `weft-eval` implementation history, commit mapping, and verified Rust gate outputs (`Cargo.lock` pins under `rustc 1.98.1`) | `Active` |
-| [[Known-Limitations]] | Confirmed implementation boundaries, `automerge 0.12.0` second-level timestamps, `W_2000_*` snapshot lookup observations, and pending Plans 4–5 / Stage 7 scope | `Active` |
+| [[Development-Log]] | Stage 6a (`weft-core` & `weft-eval`) and Stage 6b (`weft-sync`) implementation history, commit mapping, and verified Rust gate outputs (`Cargo.lock` pins under `rustc 1.98.1`) | `Active` |
+| [[Known-Limitations]] | Confirmed Stage 6a–6b implementation boundaries (`automerge 0.12.0` timestamps, `W_2000_*` snapshot lookup, `ASM-02` `ws://`, `ASM-05` mDNS fallback, `inbound:{ip}` keying) and pending Plan 5 / Stage 7 scope | `Active` |
 
 ---
 
@@ -184,6 +186,7 @@ related:
 - [[2026-12-09-stage-0-to-2-foundations-research-requirements]] — Stage 0–2 implementation plan for baseline, literature/API research, and requirements engineering.
 - [[2026-12-09-stage-3-to-5-architecture-planning-evaluation]] — Stage 3–5 implementation plan for layered architecture, `ADR-0001`..`ADR-0008`, `spikes/move-tree-spike/`, planning (`WBS-0`..`WBS-7`), and Stage 5 verification/evaluation design.
 - [[2026-12-10-stage-6a-weft-core-and-eval]] — Stage 6a implementation plan for the `weft-core` and `weft-eval` Cargo workspace (`Tasks 1–7`).
+- [[2026-12-10-stage-6b-weft-sync]] — Stage 6b implementation plan for the `crates/weft-sync` LAN WebSocket transport, redacted diagnostics, optional mDNS discovery, and Track B loopback `lan_probe` (`Tasks 1–5`).
 
 ---
 
@@ -196,7 +199,8 @@ related:
 - **Stage 4 (Completed):** Project planning (`Work-Breakdown-Structure` `WBS-0`..`WBS-7`, provisional `Milestones-and-Roadmap` `M0`..`M7c`, `Risk-Register` `RISK-01`..`RISK-12`, and `Definition-of-Done`) in `docs/03-planning/`.
 - **Stage 5 (Completed):** Verification & evaluation protocols (`Test-Strategy` `TEST-001`..`TEST-048`, `Correctness-Evaluation`, `Performance-Evaluation`, `Diff-Accuracy-Evaluation`, ethics-gated `Usability-Study-Plan`, and `Evaluation-Results` `Pending Stage 7 Execution`) in `docs/05-quality-and-evaluation/`, plus full Stage 0–5 vault synchronization.
 - **Stage 6a (Completed):** Headless `crates/weft-core` and `crates/weft-eval` workspace implemented and verified across all Stage 6a Rust gates (`fmt`, `clippy -D warnings`, `cargo test --workspace`, `core_benchmarks -- --test`, `probe`, and `cargo tree -p weft-core`) as recorded in [[Development-Log]], [[Known-Limitations]], and [[Open-Questions-and-Assumptions]] (`OQ-06` Rust `Cargo.lock` pins).
-- **Next Up:** Stage 6b (`weft-sync` LAN WebSocket + optional mDNS transport) -> Stage 6c (`apps/desktop` via `impeccable` with user UI approvals + `pnpm-lock.yaml` pins) -> Stage 7 empirical `--release` & ethics-gated usability evaluation (`WBS-6`–`WBS-7`, populating [[Evaluation-Results]]).
+- **Stage 6b (Completed):** Direct LAN transport `crates/weft-sync` implemented and verified across all Stage 6b Rust gates (`fmt`, `clippy -D warnings`, `cargo test --workspace` [`82` passed, `0` failed], Track B `lan_probe --nodes 50 --changes 100`, and `cargo tree --locked` boundary checks) as recorded in [[Development-Log]], [[Known-Limitations]], and [[Open-Questions-and-Assumptions]] (`OQ-06` Stage 6b `Cargo.lock` pins).
+- **Next Up:** Stage 6c (`apps/desktop` Tauri v2 + React/TS/Vite shell via `impeccable` with user UI approvals + `pnpm-lock.yaml` pins) -> Stage 7 empirical `--release` & ethics-gated usability evaluation (`WBS-6`–`WBS-7`, populating [[Evaluation-Results]]).
 
 ### Stage 0 Exit-Criteria Checklist
 
@@ -244,3 +248,9 @@ related:
 - [x] Root Cargo workspace (`Cargo.toml`, `Cargo.lock` with `spikes/move-tree-spike/` excluded) and `weft-core` domain, projection, attribution, semantic diff, `.weft` archive, atomic `FsLocalStore`, `WeftService<S>`, and lock-free `ServiceSyncSession<S>` implemented with zero `tauri`/`tokio`/`tungstenite`/`mdns-sd` dependencies (`cargo tree -p weft-core`, `NFR-008`).
 - [x] `weft-eval` headless harnesses implemented: 9-action `proptest 1.12.0` convergence & tree-invariant suite (`TEST-033`, `TEST-034`), 24-scenario ground-truth diff-accuracy corpus (`TEST-038`, `Micro-F1 = 1.0000`), deterministic `3x3` fixture generator, `criterion 0.8.2` Track A benchmarks, and isolated Track C `probe` binary.
 - [x] All Stage 6a Rust gates passed (`cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo bench -p weft-eval --bench core_benchmarks -- --test`, `cargo run -p weft-eval --bin probe -- --nodes 50 --changes 100`) and documented in [[Development-Log]], [[Known-Limitations]], [[Open-Questions-and-Assumptions]] (`OQ-06`), and [[Change-Log]] while leaving [[Evaluation-Results]] strictly `Pending Stage 7 Execution`.
+
+### Stage 6b Exit-Criteria Checklist (`M6`: `weft-sync`)
+
+- [x] `crates/weft-sync` wired into root Cargo workspace (`Cargo.toml`, `Cargo.lock`) with zero `tauri`/`wry`/`tao`/`webview` dependencies and keeping `weft-core` & `weft-eval` free of `tokio`/`tungstenite`/`mdns-sd` (`cargo tree --locked`, `NFR-008`).
+- [x] `LanSyncClient` (`SyncTransport`), `LanSyncServer<S>` / `LanSyncServerHandle`, `/weft/v1` half-duplex `SyncTurnIdle` / `SyncEnd` framing, redacted `SyncDiagnosticSink` (`NFR-010`), optional `MdnsDiscovery` (`_weft._tcp.local.` with `ASM-05` fallback), and Track B loopback `lan_probe` implemented and verified (`30` `weft-sync` tests passing; `82` workspace tests total).
+- [x] All Stage 6b Rust gates passed (`cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo run -p weft-sync --bin lan_probe -- --nodes 50 --changes 100`, `cargo tree --locked`) and documented in [[Development-Log]], [[Known-Limitations]], [[Open-Questions-and-Assumptions]] (`OQ-06`), and [[Change-Log]] while leaving [[Evaluation-Results]] strictly `Pending Stage 7 Execution`.
