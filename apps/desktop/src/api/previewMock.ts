@@ -1,0 +1,656 @@
+import type {
+  CheckpointId,
+  DiffDigest,
+  DiscoveredPeer,
+  DocumentId,
+  DocumentSummary,
+  LocalProfile,
+  NodeId,
+  PeerAddress,
+  ProjectedTree,
+  SharedDocSummary,
+  StudyMode,
+  SyncSessionOutcome,
+  WorkspaceSnapshot,
+} from "../types/ipc";
+
+interface PreviewState {
+  profile: LocalProfile | null;
+  docs: DocumentSummary[];
+  trees: Record<DocumentId, ProjectedTree>;
+  digests: Record<DocumentId, DiffDigest>;
+  baselines: Record<DocumentId, string[]>;
+  activeDocId: DocumentId | null;
+  studyMode: StudyMode;
+  mdnsEnabled: boolean;
+  localListenAddr: string;
+  nextIdCounter: number;
+}
+
+function createDefaultPreviewState(): PreviewState {
+  const params =
+    typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search)
+      : new URLSearchParams();
+
+  const firstRun = params.get("firstrun") === "1";
+  const empty = params.get("empty") === "1";
+  const modeParam = params.get("mode");
+  const studyMode: StudyMode =
+    modeParam === "SilentMerge" ? "SilentMerge" : "Review";
+
+  const docArch = "8f4b2a10-3e1c-4d2b-9a88-010203040501";
+  const docNotes = "8f4b2a10-3e1c-4d2b-9a88-010203040502";
+
+  const nOverview = "10000000-0000-4000-8000-000000000001";
+  const nCrdt = "10000000-0000-4000-8000-000000000002";
+  const nLan = "10000000-0000-4000-8000-000000000003";
+  const nReview = "10000000-0000-4000-8000-000000000004";
+  const nAttrib = "10000000-0000-4000-8000-000000000005";
+  const nLock = "10000000-0000-4000-8000-000000000006";
+  const nTombstone = "10000000-0000-4000-8000-000000000007";
+
+  const nNotesIntro = "20000000-0000-4000-8000-000000000001";
+
+  const profile: LocalProfile | null = firstRun
+    ? null
+    : {
+        local_user_id: "70000000-0000-4000-8000-000000000001",
+        actor_id_hex: "a418f2c091b3",
+        display_name: "Elena Vance",
+        updated_at_ms: 1733800000000,
+      };
+
+  const docs: DocumentSummary[] = empty
+    ? []
+    : [
+        {
+          doc_id: docArch,
+          title: "Architecture Specification",
+          current_heads: ["d7b41c8a9f204e11"],
+          last_seen_heads: ["9b120e44a81103c2"],
+          review_state: { Unreviewed: { unreviewed_change_count: 4 } },
+          shared_for_session: true,
+        },
+        {
+          doc_id: docNotes,
+          title: "Usability Study Protocol",
+          current_heads: ["3f0189ac2e557701"],
+          last_seen_heads: ["3f0189ac2e557701"],
+          review_state: "Reviewed",
+          shared_for_session: false,
+        },
+      ];
+
+  const trees: Record<DocumentId, ProjectedTree> = empty
+    ? {}
+    : {
+        [docArch]: {
+          heads: ["d7b41c8a9f204e11"],
+          has_uncommitted_ops: false,
+          roots: [nOverview, nReview],
+          nodes: {
+            [nOverview]: {
+              id: nOverview,
+              parent_id: null,
+              raw_parent_id: null,
+              order_key: "a0",
+              title: "1. Offline-First Architecture",
+              body: "Weft separates local CRDT durability and tree projection from the thin presentation shell.\n\nEach document persists independently so opening or syncing one document never blocks authoring in another.",
+              children: [nCrdt, nLan],
+              rescued: false,
+              cycle_broken: false,
+            },
+            [nCrdt]: {
+              id: nCrdt,
+              parent_id: nOverview,
+              raw_parent_id: nOverview,
+              order_key: "a0",
+              title: "1.1 Automerge Move-Tree Model",
+              body: "Nodes maintain explicit parent pointers, fractional order keys, and recoverable tombstones.\n\nConcurrent parent cycles resolve deterministically by ChangeHash tie-breaking without dropping child subtrees.",
+              children: [],
+              rescued: false,
+              cycle_broken: false,
+            },
+            [nLan]: {
+              id: nLan,
+              parent_id: nOverview,
+              raw_parent_id: nOverview,
+              order_key: "b0",
+              title: "1.2 Direct LAN WebSocket Sync",
+              body: "Peers exchange session-shared document catalogs and multi-round Automerge sync frames over local TCP/WebSocket connections.\n\nInterrupted transfers retain partial sync state safely.",
+              children: [],
+              rescued: false,
+              cycle_broken: false,
+            },
+            [nReview]: {
+              id: nReview,
+              parent_id: null,
+              raw_parent_id: null,
+              order_key: "b0",
+              title: "2. Post-Merge Semantic Catch-Up",
+              body: "Post-merge review aggregates remote and multi-author operations between your private last_seen_heads frontier and the target snapshot.",
+              children: [nAttrib, nLock],
+              rescued: false,
+              cycle_broken: false,
+            },
+            [nAttrib]: {
+              id: nAttrib,
+              parent_id: nReview,
+              raw_parent_id: nReview,
+              order_key: "a0",
+              title: "2.1 Honest Contributor Attribution",
+              body: "Contributors resolve through the document actor table, disambiguating duplicate names with short IDs and reporting Unknown actor (<short-id>) when missing.",
+              children: [],
+              rescued: false,
+              cycle_broken: false,
+            },
+            [nLock]: {
+              id: nLock,
+              parent_id: nReview,
+              raw_parent_id: nReview,
+              order_key: "b0",
+              title: "2.2 Snapshot-Locked Review Frontier",
+              body: "Mark reviewed advances last_seen_heads strictly to the exact target_heads snapshot inspected in the digest panel.",
+              children: [],
+              rescued: true,
+              cycle_broken: false,
+            },
+          },
+          tombstones: {
+            [nTombstone]: {
+              id: nTombstone,
+              last_parent_id: nReview,
+              title: "Legacy Relay Transport Draft",
+              body: "Superseded by direct peer-to-peer LAN synchronization without hosted relays.",
+            },
+          },
+          anomalies: [
+            {
+              ChildRescued: {
+                child_id: nLock,
+                deleted_parent_id: nTombstone,
+                rescued_parent_id: nReview,
+              },
+            },
+          ],
+        },
+        [docNotes]: {
+          heads: ["3f0189ac2e557701"],
+          has_uncommitted_ops: false,
+          roots: [nNotesIntro],
+          nodes: {
+            [nNotesIntro]: {
+              id: nNotesIntro,
+              parent_id: null,
+              raw_parent_id: null,
+              order_key: "a0",
+              title: "Experimental Comparison Conditions",
+              body: "Compare Review mode (semantic digest and provenance indicators enabled) against SilentMerge baseline using identical authoring and sync workflows.",
+              children: [],
+              rescued: false,
+              cycle_broken: false,
+            },
+          },
+          tombstones: {},
+          anomalies: [],
+        },
+      };
+
+  const digests: Record<DocumentId, DiffDigest> = empty
+    ? {}
+    : {
+        [docArch]: {
+          doc_id: docArch,
+          from_heads: ["9b120e44a81103c2"],
+          target_heads: ["d7b41c8a9f204e11"],
+          solo_local_nodes_excluded: 1,
+          entries: [
+            {
+              node_id: nLan,
+              display_title: "1.2 Direct LAN WebSocket Sync",
+              is_tombstoned: false,
+              current_path: ["1. Offline-First Architecture", "1.2 Direct LAN WebSocket Sync"],
+              facets: [
+                {
+                  Edit: {
+                    before_excerpt: "Peers exchange sync frames over TCP.",
+                    after_excerpt:
+                      "Peers exchange session-shared document catalogs and multi-round Automerge sync frames over local TCP/WebSocket connections.",
+                  },
+                },
+                {
+                  Rename: {
+                    old_title: "1.2 LAN Sync Framing",
+                    new_title: "1.2 Direct LAN WebSocket Sync",
+                  },
+                },
+              ],
+              contributors: [
+                {
+                  actor_id_hex: "b820c144e902",
+                  short_id: "b820c1",
+                  display_label: "Marcus Lin",
+                  is_unknown_actor: false,
+                  latest_timestamp_ms: 1733801200000,
+                },
+              ],
+              is_compound_or_conflict: true,
+              rationales: [
+                {
+                  Provided: {
+                    checkpoint_id: "cp-1001",
+                    note: "Clarified session catalog framing and partial sync state retention.",
+                    author: {
+                      actor_id_hex: "b820c144e902",
+                      short_id: "b820c1",
+                      display_label: "Marcus Lin",
+                      is_unknown_actor: false,
+                      latest_timestamp_ms: 1733801200000,
+                    },
+                    created_at_ms: 1733801210000,
+                  },
+                },
+              ],
+            },
+            {
+              node_id: nAttrib,
+              display_title: "2.1 Honest Contributor Attribution",
+              is_tombstoned: false,
+              current_path: ["2. Post-Merge Semantic Catch-Up", "2.1 Honest Contributor Attribution"],
+              facets: ["Add"],
+              contributors: [
+                {
+                  actor_id_hex: "8c41f099210e",
+                  short_id: "8c41f0",
+                  display_label: "Unknown actor (8c41f0)",
+                  is_unknown_actor: true,
+                  latest_timestamp_ms: 1733801600000,
+                },
+              ],
+              is_compound_or_conflict: false,
+              rationales: ["NotProvided"],
+            },
+            {
+              node_id: nLock,
+              display_title: "2.2 Snapshot-Locked Review Frontier",
+              is_tombstoned: false,
+              current_path: ["2. Post-Merge Semantic Catch-Up", "2.2 Snapshot-Locked Review Frontier"],
+              facets: [
+                {
+                  Move: {
+                    old_path: ["2. Post-Merge Semantic Catch-Up", "Legacy Relay Transport Draft"],
+                    new_path: ["2. Post-Merge Semantic Catch-Up"],
+                    old_parent: nTombstone,
+                    new_parent: nReview,
+                  },
+                },
+                {
+                  Rescued: {
+                    deleted_parent_id: nTombstone,
+                    rescued_parent_id: nReview,
+                  },
+                },
+              ],
+              contributors: [
+                {
+                  actor_id_hex: "b820c144e902",
+                  short_id: "b820c1",
+                  display_label: "Marcus Lin",
+                  is_unknown_actor: false,
+                  latest_timestamp_ms: 1733801800000,
+                },
+              ],
+              is_compound_or_conflict: false,
+              rationales: ["NotProvided"],
+            },
+            {
+              node_id: nTombstone,
+              display_title: "Legacy Relay Transport Draft",
+              is_tombstoned: true,
+              current_path: ["2. Post-Merge Semantic Catch-Up"],
+              facets: ["Delete"],
+              contributors: [
+                {
+                  actor_id_hex: "b820c144e902",
+                  short_id: "b820c1",
+                  display_label: "Marcus Lin",
+                  is_unknown_actor: false,
+                  latest_timestamp_ms: 1733801900000,
+                },
+              ],
+              is_compound_or_conflict: false,
+              rationales: ["NotProvided"],
+            },
+          ],
+        },
+        [docNotes]: {
+          doc_id: docNotes,
+          from_heads: ["3f0189ac2e557701"],
+          target_heads: ["3f0189ac2e557701"],
+          solo_local_nodes_excluded: 0,
+          entries: [],
+        },
+      };
+
+  return {
+    profile,
+    docs,
+    trees,
+    digests,
+    baselines: empty
+      ? {}
+      : {
+          [docArch]: ["9b120e44a81103c2"],
+          [docNotes]: ["3f0189ac2e557701"],
+        },
+    activeDocId: empty ? null : docArch,
+    studyMode,
+    mdnsEnabled: false,
+    localListenAddr: "127.0.0.1:45123",
+    nextIdCounter: 100,
+  };
+}
+
+let state: PreviewState = createDefaultPreviewState();
+
+export function resetPreviewMock(): void {
+  state = createDefaultPreviewState();
+}
+
+function nextSyntheticId(prefix: string): string {
+  state.nextIdCounter += 1;
+  return `${prefix}-${state.nextIdCounter}`;
+}
+
+export const previewMock = {
+  async getWorkspaceSnapshot(): Promise<WorkspaceSnapshot> {
+    const activeId = state.profile ? state.activeDocId : null;
+    const tree = activeId ? (state.trees[activeId] ?? null) : null;
+    const digest =
+      activeId && state.profile && state.studyMode === "Review"
+        ? (state.digests[activeId] ?? null)
+        : null;
+    return {
+      local_profile: state.profile,
+      active_doc_id: activeId,
+      projected_tree: tree ? structuredClone(tree) : null,
+      review_digest: digest ? structuredClone(digest) : null,
+      checkpoint_baseline_heads: activeId
+        ? (state.baselines[activeId] ?? null)
+        : null,
+      study_mode: state.studyMode,
+      local_listen_addr: state.localListenAddr,
+      mdns_enabled: state.mdnsEnabled,
+    };
+  },
+
+  async listDocuments(): Promise<DocumentSummary[]> {
+    return structuredClone(state.docs);
+  },
+
+  async createDocument(title: string): Promise<DocumentId> {
+    const docId = nextSyntheticId("preview-doc");
+    const head = `head${state.nextIdCounter}`;
+    state.docs.push({
+      doc_id: docId,
+      title: title.trim() || "Untitled Document",
+      current_heads: [head],
+      last_seen_heads: [head],
+      review_state: "Reviewed",
+      shared_for_session: false,
+    });
+    state.trees[docId] = {
+      heads: [head],
+      has_uncommitted_ops: false,
+      roots: [],
+      nodes: {},
+      tombstones: {},
+      anomalies: [],
+    };
+    state.digests[docId] = {
+      doc_id: docId,
+      from_heads: [head],
+      target_heads: [head],
+      solo_local_nodes_excluded: 0,
+      entries: [],
+    };
+    state.baselines[docId] = [head];
+    state.activeDocId = docId;
+    return docId;
+  },
+
+  async openDocument(docId: DocumentId): Promise<ProjectedTree> {
+    state.activeDocId = docId;
+    const tree = state.trees[docId];
+    if (!tree) {
+      throw { code: "DocumentNotFound", message: `Document ${docId} was not found.`, recoverable: true };
+    }
+    return structuredClone(tree);
+  },
+
+  async addNode(params: {
+    docId: DocumentId;
+    parentId: NodeId | null;
+    title: string;
+    body: string;
+    afterSibling: NodeId | null;
+  }): Promise<NodeId> {
+    const tree = state.trees[params.docId];
+    if (!tree) {
+      throw { code: "DocumentNotFound", message: "Document not found.", recoverable: true };
+    }
+    const id = nextSyntheticId("preview-node");
+    tree.nodes[id] = {
+      id,
+      parent_id: params.parentId,
+      raw_parent_id: params.parentId,
+      order_key: `k${state.nextIdCounter}`,
+      title: params.title.trim(),
+      body: params.body,
+      children: [],
+      rescued: false,
+      cycle_broken: false,
+    };
+    if (params.parentId && tree.nodes[params.parentId]) {
+      tree.nodes[params.parentId].children.push(id);
+    } else {
+      tree.roots.push(id);
+    }
+    return id;
+  },
+
+  async editNodeBody(docId: DocumentId, nodeId: NodeId, body: string): Promise<void> {
+    const node = state.trees[docId]?.nodes[nodeId];
+    if (node) {
+      node.body = body;
+    }
+  },
+
+  async renameNode(docId: DocumentId, nodeId: NodeId, title: string): Promise<void> {
+    const node = state.trees[docId]?.nodes[nodeId];
+    if (node) {
+      node.title = title.trim();
+    }
+  },
+
+  async deleteNodeSubtree(docId: DocumentId, nodeId: NodeId): Promise<void> {
+    const tree = state.trees[docId];
+    if (!tree || !tree.nodes[nodeId]) return;
+    const node = tree.nodes[nodeId];
+    if (node.parent_id && tree.nodes[node.parent_id]) {
+      tree.nodes[node.parent_id].children = tree.nodes[node.parent_id].children.filter(
+        (id) => id !== nodeId
+      );
+    } else {
+      tree.roots = tree.roots.filter((id) => id !== nodeId);
+    }
+    const removeSubtree = (id: NodeId) => {
+      const n = tree.nodes[id];
+      if (!n) return;
+      for (const childId of n.children) removeSubtree(childId);
+      tree.tombstones[id] = {
+        id,
+        last_parent_id: n.parent_id,
+        title: n.title,
+        body: n.body,
+      };
+      delete tree.nodes[id];
+    };
+    removeSubtree(nodeId);
+  },
+
+  async moveNode(params: {
+    docId: DocumentId;
+    nodeId: NodeId;
+    newParent: NodeId | null;
+    afterSibling: NodeId | null;
+  }): Promise<void> {
+    const tree = state.trees[params.docId];
+    const node = tree?.nodes[params.nodeId];
+    if (!tree || !node) return;
+    if (node.parent_id && tree.nodes[node.parent_id]) {
+      tree.nodes[node.parent_id].children = tree.nodes[node.parent_id].children.filter(
+        (id) => id !== params.nodeId
+      );
+    } else {
+      tree.roots = tree.roots.filter((id) => id !== params.nodeId);
+    }
+    node.parent_id = params.newParent;
+    if (params.newParent && tree.nodes[params.newParent]) {
+      tree.nodes[params.newParent].children.push(params.nodeId);
+    } else {
+      tree.roots.push(params.nodeId);
+    }
+  },
+
+  async reorderNode(params: {
+    docId: DocumentId;
+    nodeId: NodeId;
+    prevSibling: NodeId | null;
+    nextSibling: NodeId | null;
+  }): Promise<void> {
+    const tree = state.trees[params.docId];
+    const node = tree?.nodes[params.nodeId];
+    if (!tree || !node) return;
+    const list = node.parent_id ? tree.nodes[node.parent_id]?.children : tree.roots;
+    if (!list) return;
+    const filtered = list.filter((id) => id !== params.nodeId);
+    let insertIdx = filtered.length;
+    if (params.nextSibling) {
+      const idx = filtered.indexOf(params.nextSibling);
+      if (idx !== -1) insertIdx = idx;
+    } else if (params.prevSibling) {
+      const idx = filtered.indexOf(params.prevSibling);
+      if (idx !== -1) insertIdx = idx + 1;
+    }
+    filtered.splice(insertIdx, 0, params.nodeId);
+    if (node.parent_id && tree.nodes[node.parent_id]) {
+      tree.nodes[node.parent_id].children = filtered;
+    } else {
+      tree.roots = filtered;
+    }
+  },
+
+  async setLocalProfile(displayName: string): Promise<LocalProfile> {
+    const trimmed = displayName.trim();
+    if (!trimmed) {
+      throw { code: "InvalidOperation", message: "Display name cannot be blank.", recoverable: true };
+    }
+    state.profile = {
+      local_user_id: state.profile?.local_user_id ?? "70000000-0000-4000-8000-000000000001",
+      actor_id_hex: state.profile?.actor_id_hex ?? "a418f2c091b3",
+      display_name: trimmed,
+      updated_at_ms: Date.now(),
+    };
+    if (!state.activeDocId && state.docs.length > 0) {
+      state.activeDocId = state.docs[0].doc_id;
+    }
+    return structuredClone(state.profile);
+  },
+
+  async addRationaleCheckpoint(params: {
+    docId: DocumentId;
+    startHeads: string[] | null;
+    endHeads: string[] | null;
+    note: string;
+  }): Promise<CheckpointId> {
+    if (!params.note.trim()) {
+      throw { code: "EmptyRationaleNote", message: "Rationale note cannot be empty.", recoverable: true };
+    }
+    state.baselines[params.docId] =
+      state.trees[params.docId]?.heads ?? state.baselines[params.docId] ?? [];
+    return nextSyntheticId("preview-cp");
+  },
+
+  async computeDigest(docId: DocumentId): Promise<DiffDigest> {
+    return structuredClone(
+      state.digests[docId] ?? {
+        doc_id: docId,
+        from_heads: [],
+        target_heads: [],
+        solo_local_nodes_excluded: 0,
+        entries: [],
+      }
+    );
+  },
+
+  async markReviewed(docId: DocumentId, targetHeads: string[]): Promise<void> {
+    const doc = state.docs.find((d) => d.doc_id === docId);
+    if (doc) {
+      doc.last_seen_heads = [...targetHeads];
+      doc.review_state = "Reviewed";
+    }
+    if (state.digests[docId]) {
+      state.digests[docId] = {
+        ...state.digests[docId],
+        from_heads: [...targetHeads],
+        entries: [],
+      };
+    }
+  },
+
+  async setDocShared(docId: DocumentId, shared: boolean): Promise<void> {
+    const doc = state.docs.find((d) => d.doc_id === docId);
+    if (doc) doc.shared_for_session = shared;
+  },
+
+  async toggleMdns(enabled: boolean): Promise<boolean> {
+    state.mdnsEnabled = enabled;
+    return state.mdnsEnabled;
+  },
+
+  async listDiscoveredPeers(): Promise<DiscoveredPeer[]> {
+    return state.mdnsEnabled
+      ? [{ instance_name: "Marcus Laptop", address: { host: "192.168.1.42", port: 45124 } }]
+      : [];
+  },
+
+  async fetchPeerCatalog(_peer: PeerAddress): Promise<SharedDocSummary[]> {
+    return [];
+  },
+
+  async syncWithPeer(_peer: PeerAddress, docId: DocumentId): Promise<SyncSessionOutcome> {
+    return {
+      doc_id: docId,
+      rounds_completed: 2,
+      bytes_sent: 512,
+      bytes_received: 768,
+      converged: true,
+      new_heads: state.trees[docId]?.heads ?? [],
+    };
+  },
+
+  async exportWeftArchive(): Promise<void> {
+    return undefined;
+  },
+
+  async importWeftArchive(): Promise<DocumentId> {
+    return state.docs[0]?.doc_id ?? nextSyntheticId("preview-doc");
+  },
+
+  async setStudyMode(mode: StudyMode): Promise<StudyMode> {
+    state.studyMode = mode;
+    return state.studyMode;
+  },
+};

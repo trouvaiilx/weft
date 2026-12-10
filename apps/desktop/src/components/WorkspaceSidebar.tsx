@@ -1,0 +1,334 @@
+import { useState, type FormEvent } from "react";
+import { Download, FileText, Plus, Radio, Upload } from "lucide-react";
+import type {
+  DocumentId,
+  DocumentSummary,
+  NodeId,
+  ProjectedTree,
+  SemanticFacet,
+  StudyMode,
+} from "../types/ipc";
+import { DocumentTree } from "./DocumentTree";
+
+interface WorkspaceSidebarProps {
+  documents: DocumentSummary[];
+  activeDocId: DocumentId | null;
+  projectedTree: ProjectedTree | null;
+  selectedNodeId: NodeId | null;
+  expandedNodeIds: Set<NodeId>;
+  onToggleExpandNode: (nodeId: NodeId) => void;
+  onSetExpandNode: (nodeId: NodeId, expanded: boolean) => void;
+  onSelectNode: (nodeId: NodeId) => void;
+  onCreateDocument: (title: string) => Promise<void>;
+  onOpenDocument: (docId: DocumentId) => Promise<void>;
+  onAddRootNode: (title: string) => Promise<void>;
+  onExportWeft: (includeLastSeen: boolean) => Promise<void>;
+  onImportWeft: () => Promise<void>;
+  studyMode: StudyMode;
+  facetsByNodeId: Map<NodeId, SemanticFacet[]>;
+  localListenAddr: string;
+  mdnsEnabled: boolean;
+}
+
+export function WorkspaceSidebar({
+  documents,
+  activeDocId,
+  projectedTree,
+  selectedNodeId,
+  expandedNodeIds,
+  onToggleExpandNode,
+  onSetExpandNode,
+  onSelectNode,
+  onCreateDocument,
+  onOpenDocument,
+  onAddRootNode,
+  onExportWeft,
+  onImportWeft,
+  studyMode,
+  facetsByNodeId,
+  localListenAddr,
+  mdnsEnabled,
+}: WorkspaceSidebarProps) {
+  const [creatingDoc, setCreatingDoc] = useState(false);
+  const [newDocTitle, setNewDocTitle] = useState("");
+  const [docFormError, setDocFormError] = useState<string | null>(null);
+  const [submittingDoc, setSubmittingDoc] = useState(false);
+  const [includeLastSeen, setIncludeLastSeen] = useState(false);
+
+  const [addingRoot, setAddingRoot] = useState(false);
+  const [rootTitle, setRootTitle] = useState("");
+  const [rootError, setRootError] = useState<string | null>(null);
+
+  async function handleCreateDoc(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = newDocTitle.trim();
+    if (!trimmed) {
+      setDocFormError("Document title cannot be blank.");
+      return;
+    }
+    setSubmittingDoc(true);
+    setDocFormError(null);
+    try {
+      await onCreateDocument(trimmed);
+      setNewDocTitle("");
+      setCreatingDoc(false);
+    } catch (err) {
+      const msg =
+        typeof err === "object" && err !== null && "message" in err
+          ? String((err as { message: unknown }).message)
+          : "Could not create document.";
+      setDocFormError(msg);
+    } finally {
+      setSubmittingDoc(false);
+    }
+  }
+
+  async function handleAddRoot(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = rootTitle.trim();
+    if (!trimmed) {
+      setRootError("Section title cannot be blank.");
+      return;
+    }
+    setRootError(null);
+    await onAddRootNode(trimmed);
+    setRootTitle("");
+    setAddingRoot(false);
+  }
+
+  return (
+    <aside className="workspace-sidebar" aria-label="Workspace">
+      <section className="sidebar-section" aria-label="Documents">
+        <div className="sidebar-header">
+          <h2 className="sidebar-heading">Documents</h2>
+          <div className="sidebar-header-actions">
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => {
+                setCreatingDoc((prev) => !prev);
+                setDocFormError(null);
+              }}
+            >
+              <Plus size={14} aria-hidden="true" />
+              <span>New document</span>
+            </button>
+          </div>
+        </div>
+
+        {creatingDoc && (
+          <form className="new-doc-form" onSubmit={handleCreateDoc}>
+            <label htmlFor="new-doc-title-input" className="sr-only">
+              New document title
+            </label>
+            <input
+              id="new-doc-title-input"
+              type="text"
+              className="field-input"
+              placeholder="Document title"
+              value={newDocTitle}
+              onChange={(e) => {
+                setNewDocTitle(e.target.value);
+                if (docFormError) setDocFormError(null);
+              }}
+              autoFocus
+              disabled={submittingDoc}
+            />
+            {docFormError && (
+              <span className="inline-feedback-err" role="alert">
+                {docFormError}
+              </span>
+            )}
+            <div className="new-doc-form-actions">
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  setCreatingDoc(false);
+                  setNewDocTitle("");
+                  setDocFormError(null);
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary btn-sm"
+                disabled={submittingDoc}
+              >
+                Create
+              </button>
+            </div>
+          </form>
+        )}
+
+        <ul className="doc-list" aria-label="Document list">
+          {documents.length === 0 ? (
+            <li className="tree-empty">
+              No local documents yet. Create a document or import a .weft archive.
+            </li>
+          ) : (
+            documents.map((doc) => {
+              const isActive = doc.doc_id === activeDocId;
+              const unreviewedCount =
+                typeof doc.review_state === "object" &&
+                "Unreviewed" in doc.review_state
+                  ? doc.review_state.Unreviewed.unreviewed_change_count
+                  : null;
+
+              return (
+                <li key={doc.doc_id}>
+                  <button
+                    type="button"
+                    className={`doc-list-item${isActive ? " doc-list-item--active" : ""}`}
+                    aria-current={isActive ? "true" : undefined}
+                    onClick={() => onOpenDocument(doc.doc_id)}
+                  >
+                    <span className="doc-list-title">
+                      <FileText size={13} aria-hidden="true" />
+                      <span>{doc.title}</span>
+                    </span>
+
+                    {studyMode === "Review" && unreviewedCount !== null && (
+                      <span
+                        className="doc-badge doc-badge--unreviewed"
+                        data-review-badge="unreviewed"
+                      >
+                        Unreviewed · {unreviewedCount}
+                      </span>
+                    )}
+
+                    {studyMode === "Review" && doc.review_state === "Synced" && (
+                      <span className="doc-badge doc-badge--synced">Synced</span>
+                    )}
+                  </button>
+                </li>
+              );
+            })
+          )}
+        </ul>
+
+        <div className="archive-bar">
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={onImportWeft}
+          >
+            <Upload size={13} aria-hidden="true" />
+            <span>Import .weft</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={!activeDocId}
+            onClick={() => onExportWeft(includeLastSeen)}
+          >
+            <Download size={13} aria-hidden="true" />
+            <span>Export .weft</span>
+          </button>
+          <label className="archive-option">
+            <input
+              type="checkbox"
+              checked={includeLastSeen}
+              onChange={(e) => setIncludeLastSeen(e.target.checked)}
+            />
+            <span>Include local review frontier on export</span>
+          </label>
+        </div>
+      </section>
+
+      <section className="sidebar-section sidebar-section--tree" aria-label="Outline">
+        <div className="sidebar-header">
+          <h2 className="sidebar-heading">Outline</h2>
+          <button
+            type="button"
+            className="icon-btn"
+            disabled={!activeDocId}
+            onClick={() => {
+              setAddingRoot((prev) => !prev);
+              setRootError(null);
+            }}
+          >
+            <Plus size={14} aria-hidden="true" />
+            <span>Add root</span>
+          </button>
+        </div>
+
+        {addingRoot && (
+          <form className="new-doc-form" onSubmit={handleAddRoot}>
+            <label htmlFor="sidebar-new-root-title" className="sr-only">
+              Root section title
+            </label>
+            <input
+              id="sidebar-new-root-title"
+              type="text"
+              className="field-input"
+              placeholder="Section title"
+              value={rootTitle}
+              onChange={(e) => {
+                setRootTitle(e.target.value);
+                if (rootError) setRootError(null);
+              }}
+              autoFocus
+            />
+            {rootError && (
+              <span className="inline-feedback-err" role="alert">
+                {rootError}
+              </span>
+            )}
+            <div className="new-doc-form-actions">
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  setAddingRoot(false);
+                  setRootTitle("");
+                  setRootError(null);
+                }}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary btn-sm">
+                Add
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="tree-scroll-container">
+          {!activeDocId || !projectedTree ? (
+            <div className="tree-empty">
+              Select or create a document to inspect its outline.
+            </div>
+          ) : projectedTree.roots.length === 0 ? (
+            <div className="tree-empty">
+              This document has no sections yet. Add a root section to start writing.
+            </div>
+          ) : (
+            <DocumentTree
+              tree={projectedTree}
+              selectedNodeId={selectedNodeId}
+              expandedIds={expandedNodeIds}
+              onToggleExpand={onToggleExpandNode}
+              onSetExpanded={onSetExpandNode}
+              onSelectNode={onSelectNode}
+              studyMode={studyMode}
+              facetsByNodeId={facetsByNodeId}
+            />
+          )}
+        </div>
+      </section>
+
+      <footer className="sidebar-footer">
+        <span className="sidebar-footer-endpoint">
+          <span className="status-dot" aria-hidden="true" />
+          <code className="mono-tabular">{localListenAddr}</code>
+        </span>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+          <Radio size={12} aria-hidden="true" />
+          <span>{mdnsEnabled ? "mDNS on" : "Manual LAN"}</span>
+        </span>
+      </footer>
+    </aside>
+  );
+}

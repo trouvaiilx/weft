@@ -1,0 +1,692 @@
+import "@testing-library/jest-dom/vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  DocumentSummary,
+  ProjectedTree,
+  StudyMode,
+  WorkspaceSnapshot,
+} from "../types/ipc";
+
+const {
+  invokeMock,
+  openDialogMock,
+  saveDialogMock,
+  minimizeMock,
+  toggleMaximizeMock,
+  isMaximizedMock,
+  closeWindowMock,
+  onResizedMock,
+} = vi.hoisted(() => ({
+  invokeMock: vi.fn(),
+  openDialogMock: vi.fn(),
+  saveDialogMock: vi.fn(),
+  minimizeMock: vi.fn().mockResolvedValue(undefined),
+  toggleMaximizeMock: vi.fn().mockResolvedValue(undefined),
+  isMaximizedMock: vi.fn().mockResolvedValue(false),
+  closeWindowMock: vi.fn().mockResolvedValue(undefined),
+  onResizedMock: vi.fn().mockResolvedValue(() => {}),
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: invokeMock,
+}));
+
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({
+    minimize: minimizeMock,
+    toggleMaximize: toggleMaximizeMock,
+    isMaximized: isMaximizedMock,
+    close: closeWindowMock,
+    onResized: onResizedMock,
+  }),
+}));
+
+vi.mock("@tauri-apps/plugin-dialog", () => ({
+  open: openDialogMock,
+  save: saveDialogMock,
+}));
+
+import { App } from "../App";
+
+function buildFixtureState(overrides?: {
+  localProfileNull?: boolean;
+  studyMode?: StudyMode;
+}) {
+  const studyMode: StudyMode = overrides?.studyMode ?? "Review";
+  const doc1 = "11111111-1111-4111-8111-111111111111";
+  const doc2 = "22222222-2222-4222-8222-222222222222";
+  const nodeRootA = "aaaa1111-1111-4111-8111-111111111111";
+  const nodeChildA1 = "bbbb2222-2222-4222-8222-222222222222";
+  const nodeRootB = "cccc3333-3333-4333-8333-333333333333";
+
+  let profile = overrides?.localProfileNull
+    ? null
+    : {
+        local_user_id: "99999999-9999-4999-8999-999999999999",
+        actor_id_hex: "a418f2c091b3",
+        display_name: "Alice",
+        updated_at_ms: 1700000000000,
+      };
+
+  let currentMode: StudyMode = studyMode;
+  let activeDocId = doc1;
+
+  const docs: DocumentSummary[] = [
+    {
+      doc_id: doc1,
+      title: "Architecture Spec",
+      current_heads: ["head0002"],
+      last_seen_heads: ["head0001"],
+      review_state: { Unreviewed: { unreviewed_change_count: 2 } },
+      shared_for_session: true,
+    },
+    {
+      doc_id: doc2,
+      title: "Field Notes",
+      current_heads: ["head0003"],
+      last_seen_heads: ["head0003"],
+      review_state: "Reviewed",
+      shared_for_session: false,
+    },
+  ];
+
+  const trees: Record<string, ProjectedTree> = {
+    [doc1]: {
+      heads: ["head0002"],
+      has_uncommitted_ops: false,
+      roots: [nodeRootA, nodeRootB],
+      nodes: {
+        [nodeRootA]: {
+          id: nodeRootA,
+          parent_id: null,
+          raw_parent_id: null,
+          order_key: "a0",
+          title: "Overview",
+          body: "Initial architecture overview body.",
+          children: [nodeChildA1],
+          rescued: false,
+          cycle_broken: false,
+        },
+        [nodeChildA1]: {
+          id: nodeChildA1,
+          parent_id: nodeRootA,
+          raw_parent_id: nodeRootA,
+          order_key: "a0",
+          title: "CRDT Semantics",
+          body: "Nested child section details.",
+          children: [],
+          rescued: false,
+          cycle_broken: false,
+        },
+        [nodeRootB]: {
+          id: nodeRootB,
+          parent_id: null,
+          raw_parent_id: null,
+          order_key: "b0",
+          title: "Transport Protocol",
+          body: "WebSocket framing over LAN TCP.",
+          children: [],
+          rescued: false,
+          cycle_broken: false,
+        },
+      },
+      tombstones: {},
+      anomalies: [],
+    },
+    [doc2]: {
+      heads: ["head0003"],
+      has_uncommitted_ops: false,
+      roots: [],
+      nodes: {},
+      tombstones: {},
+      anomalies: [],
+    },
+  };
+
+  const makeSnapshot = (): WorkspaceSnapshot => ({
+    local_profile: profile ? structuredClone(profile) : null,
+    active_doc_id: profile ? activeDocId : null,
+    projected_tree: profile ? structuredClone(trees[activeDocId]) : null,
+    review_digest:
+      profile && currentMode === "Review" && activeDocId === doc1
+        ? {
+            doc_id: doc1,
+            from_heads: ["head0001"],
+            target_heads: ["head0002"],
+            solo_local_nodes_excluded: 0,
+            entries: [
+              {
+                node_id: nodeChildA1,
+                display_title: "CRDT Semantics",
+                is_tombstoned: false,
+                current_path: ["Overview", "CRDT Semantics"],
+                facets: [
+                  {
+                    Edit: {
+                      before_excerpt: "Draft",
+                      after_excerpt: "Nested child section details.",
+                    },
+                  },
+                ],
+                contributors: [
+                  {
+                    actor_id_hex: "b820c1",
+                    short_id: "b820c1",
+                    display_label: "Bob",
+                    is_unknown_actor: false,
+                    latest_timestamp_ms: 1700000005000,
+                  },
+                ],
+                is_compound_or_conflict: false,
+                rationales: ["NotProvided"],
+              },
+            ],
+          }
+        : null,
+    checkpoint_baseline_heads: profile ? ["head0001"] : null,
+    study_mode: currentMode,
+    local_listen_addr: "0.0.0.0:45123",
+    mdns_enabled: false,
+  });
+
+  invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+    switch (cmd) {
+      case "get_workspace_snapshot":
+        return makeSnapshot();
+      case "list_documents":
+        return [...docs];
+      case "set_local_profile": {
+        const displayName = String(args?.displayName ?? "").trim();
+        profile = {
+          local_user_id: "99999999-9999-4999-8999-999999999999",
+          actor_id_hex: "a418f2c091b3",
+          display_name: displayName,
+          updated_at_ms: 1700000001000,
+        };
+        return profile;
+      }
+      case "set_study_mode": {
+        currentMode = args?.mode as StudyMode;
+        return currentMode;
+      }
+      case "create_document": {
+        const newId = "33333333-3333-4333-8333-333333333333";
+        const title = String(args?.title ?? "Untitled");
+        docs.push({
+          doc_id: newId,
+          title,
+          current_heads: ["head0004"],
+          last_seen_heads: ["head0004"],
+          review_state: "Reviewed",
+          shared_for_session: false,
+        });
+        trees[newId] = {
+          heads: ["head0004"],
+          has_uncommitted_ops: false,
+          roots: [],
+          nodes: {},
+          tombstones: {},
+          anomalies: [],
+        };
+        activeDocId = newId;
+        return newId;
+      }
+      case "open_document": {
+        activeDocId = String(args?.docId);
+        return trees[activeDocId];
+      }
+      case "add_node": {
+        const docId = String(args?.docId);
+        const parentId = (args?.parentId as string | null) ?? null;
+        const title = String(args?.title ?? "New Node");
+        const body = String(args?.body ?? "");
+        const newId = `node-${Object.keys(trees[docId].nodes).length + 1}`;
+        trees[docId].nodes[newId] = {
+          id: newId,
+          parent_id: parentId,
+          raw_parent_id: parentId,
+          order_key: "z0",
+          title,
+          body,
+          children: [],
+          rescued: false,
+          cycle_broken: false,
+        };
+        if (parentId) {
+          trees[docId].nodes[parentId].children.push(newId);
+        } else {
+          trees[docId].roots.push(newId);
+        }
+        return newId;
+      }
+      case "edit_node_body": {
+        const docId = String(args?.docId);
+        const nodeId = String(args?.nodeId);
+        trees[docId].nodes[nodeId].body = String(args?.body ?? "");
+        return undefined;
+      }
+      case "rename_node": {
+        const docId = String(args?.docId);
+        const nodeId = String(args?.nodeId);
+        trees[docId].nodes[nodeId].title = String(args?.title ?? "");
+        return undefined;
+      }
+      case "delete_node_subtree": {
+        const docId = String(args?.docId);
+        const nodeId = String(args?.nodeId);
+        const node = trees[docId].nodes[nodeId];
+        if (node?.parent_id) {
+          trees[docId].nodes[node.parent_id].children = trees[docId].nodes[
+            node.parent_id
+          ].children.filter((id) => id !== nodeId);
+        } else {
+          trees[docId].roots = trees[docId].roots.filter((id) => id !== nodeId);
+        }
+        delete trees[docId].nodes[nodeId];
+        return undefined;
+      }
+      case "move_node": {
+        const docId = String(args?.docId);
+        const nodeId = String(args?.nodeId);
+        const newParent = (args?.newParent as string | null) ?? null;
+        const oldParent = trees[docId].nodes[nodeId].parent_id;
+        if (oldParent) {
+          trees[docId].nodes[oldParent].children = trees[docId].nodes[
+            oldParent
+          ].children.filter((id) => id !== nodeId);
+        } else {
+          trees[docId].roots = trees[docId].roots.filter((id) => id !== nodeId);
+        }
+        trees[docId].nodes[nodeId].parent_id = newParent;
+        if (newParent) {
+          trees[docId].nodes[newParent].children.push(nodeId);
+        } else {
+          trees[docId].roots.push(nodeId);
+        }
+        return undefined;
+      }
+      case "reorder_node": {
+        const docId = String(args?.docId);
+        const nodeId = String(args?.nodeId);
+        const prevSibling = (args?.prevSibling as string | null) ?? null;
+        const nextSibling = (args?.nextSibling as string | null) ?? null;
+        const node = trees[docId].nodes[nodeId];
+        const list = node.parent_id ? trees[docId].nodes[node.parent_id].children : trees[docId].roots;
+        const filtered = list.filter((id) => id !== nodeId);
+        let idx = filtered.length;
+        if (nextSibling) {
+          const found = filtered.indexOf(nextSibling);
+          if (found !== -1) idx = found;
+        } else if (prevSibling) {
+          const found = filtered.indexOf(prevSibling);
+          if (found !== -1) idx = found + 1;
+        }
+        filtered.splice(idx, 0, nodeId);
+        if (node.parent_id) {
+          trees[docId].nodes[node.parent_id].children = filtered;
+        } else {
+          trees[docId].roots = filtered;
+        }
+        return undefined;
+      }
+      case "add_rationale_checkpoint":
+        return "cp-0001";
+      case "export_weft_archive":
+        return undefined;
+      case "import_weft_archive":
+        return doc2;
+      default:
+        return undefined;
+    }
+  });
+
+  return { doc1, doc2, nodeRootA, nodeChildA1, nodeRootB };
+}
+
+describe("Weft Desktop 3-pane authoring shell", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    document.documentElement.removeAttribute("data-theme");
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: vi.fn().mockResolvedValue(undefined) },
+      configurable: true,
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+  });
+
+  it("requires non-blank LocalProfile on first run and saves via set_local_profile", async () => {
+    buildFixtureState({ localProfileNull: true });
+    render(<App />);
+
+    const dialog = await screen.findByRole("dialog", {
+      name: /display name/i,
+    });
+    const submitBtn = within(dialog).getByRole("button", {
+      name: /continue/i,
+    });
+    const input = within(dialog).getByLabelText(/display name/i);
+
+    fireEvent.change(input, { target: { value: "   " } });
+    fireEvent.click(submitBtn);
+
+    expect(invokeMock).not.toHaveBeenCalledWith(
+      "set_local_profile",
+      expect.anything()
+    );
+    expect(within(dialog).getByRole("alert")).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "Elena Vance" } });
+    fireEvent.click(submitBtn);
+
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("set_local_profile", {
+        displayName: "Elena Vance",
+      });
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: /display name/i })
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  it("renders custom frameless TitleBar controls and SettingsPopover without StudyMode chrome banners", async () => {
+    buildFixtureState({ studyMode: "Review" });
+    const { container } = render(<App />);
+
+    const titlebar = await screen.findByRole("banner");
+    expect(titlebar.querySelector("[data-tauri-drag-region]")).not.toBeNull();
+    expect(within(titlebar).queryByText(/review mode/i)).not.toBeInTheDocument();
+    expect(within(titlebar).queryByText(/silentmerge/i)).not.toBeInTheDocument();
+
+    fireEvent.click(within(titlebar).getByRole("button", { name: /minimize window/i }));
+    fireEvent.click(within(titlebar).getByRole("button", { name: /maximize window/i }));
+    fireEvent.click(within(titlebar).getByRole("button", { name: /close window/i }));
+
+    await waitFor(() => {
+      expect(minimizeMock).toHaveBeenCalledTimes(1);
+      expect(toggleMaximizeMock).toHaveBeenCalledTimes(1);
+      expect(closeWindowMock).toHaveBeenCalledTimes(1);
+    });
+
+    fireEvent.click(within(titlebar).getByRole("button", { name: /settings/i }));
+    const popover = await screen.findByRole("dialog", { name: /settings/i });
+
+    expect(within(popover).getByText("0.0.0.0:45123")).toBeInTheDocument();
+    fireEvent.click(within(popover).getByRole("button", { name: /copy/i }));
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("0.0.0.0:45123");
+
+    fireEvent.click(within(popover).getByRole("button", { name: /dark/i }));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+
+    const nameInput = within(popover).getByLabelText(/display name/i);
+    fireEvent.change(nameInput, { target: { value: "Dr. Alice" } });
+    fireEvent.click(within(popover).getByRole("button", { name: /save name/i }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("set_local_profile", {
+        displayName: "Dr. Alice",
+      });
+    });
+
+    fireEvent.click(within(popover).getByRole("radio", { name: /silentmerge/i }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("set_study_mode", {
+        mode: "SilentMerge",
+      });
+    });
+
+    await waitFor(() => {
+      expect(container.querySelector(".provenance-thread-pip")).toBeNull();
+    });
+    expect(within(titlebar).queryByText(/silentmerge/i)).not.toBeInTheDocument();
+  });
+
+  it("manages WorkspaceSidebar documents, .weft dialog actions, ARIA DocumentTree navigation, and StudyMode provenance markers", async () => {
+    const fixture = buildFixtureState({ studyMode: "Review" });
+    openDialogMock.mockResolvedValue("C:/exports/field-notes.weft");
+    saveDialogMock.mockResolvedValue("C:/exports/arch-spec.weft");
+
+    const { container } = render(<App />);
+
+    const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
+    expect(within(sidebar).getByText(/unreviewed/i)).toBeInTheDocument();
+
+    const tree = within(sidebar).getByRole("tree", { name: /document outline/i });
+    const overviewItem = within(tree).getByRole("treeitem", { name: /overview/i });
+    expect(overviewItem).toHaveAttribute("aria-expanded", "false");
+
+    overviewItem.focus();
+    fireEvent.keyDown(overviewItem, { key: "ArrowRight" });
+    expect(overviewItem).toHaveAttribute("aria-expanded", "true");
+
+    const childItem = within(tree).getByRole("treeitem", {
+      name: /crdt semantics/i,
+    });
+    expect(
+      childItem.querySelector(`[data-node-provenance="${fixture.nodeChildA1}"]`)
+    ).not.toBeNull();
+
+    fireEvent.keyDown(overviewItem, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(childItem);
+
+    fireEvent.keyDown(childItem, { key: "Enter" });
+    await waitFor(() => {
+      expect(screen.getByLabelText(/node title/i)).toHaveValue("CRDT Semantics");
+    });
+
+    fireEvent.keyDown(childItem, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(overviewItem);
+    fireEvent.keyDown(overviewItem, { key: "ArrowLeft" });
+    expect(overviewItem).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(within(sidebar).getByRole("button", { name: /export \.weft/i }));
+    await waitFor(() => {
+      expect(saveDialogMock).toHaveBeenCalledTimes(1);
+      expect(invokeMock).toHaveBeenCalledWith("export_weft_archive", {
+        docId: fixture.doc1,
+        path: "C:/exports/arch-spec.weft",
+        includeLastSeen: false,
+      });
+    });
+
+    fireEvent.click(within(sidebar).getByRole("button", { name: /import \.weft/i }));
+    await waitFor(() => {
+      expect(openDialogMock).toHaveBeenCalledTimes(1);
+      expect(invokeMock).toHaveBeenCalledWith("import_weft_archive", {
+        path: "C:/exports/field-notes.weft",
+      });
+    });
+
+    fireEvent.click(within(sidebar).getByRole("button", { name: /new document/i }));
+    const newDocInput = within(sidebar).getByLabelText(/new document title/i);
+    fireEvent.change(newDocInput, { target: { value: "Lab Protocol" } });
+    fireEvent.click(within(sidebar).getByRole("button", { name: /^create$/i }));
+
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("create_document", {
+        title: "Lab Protocol",
+      });
+    });
+
+    fireEvent.click(within(sidebar).getByRole("button", { name: /architecture spec/i }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("open_document", {
+        docId: fixture.doc1,
+      });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /settings/i }));
+    const popover = await screen.findByRole("dialog", { name: /settings/i });
+    fireEvent.click(within(popover).getByRole("radio", { name: /silentmerge/i }));
+
+    await waitFor(() => {
+      expect(within(sidebar).queryByText(/unreviewed/i)).not.toBeInTheDocument();
+      expect(container.querySelector(".provenance-thread-pip")).toBeNull();
+      expect(
+        screen.queryByRole("complementary", { name: /review digest/i })
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  it("supports NodeEditor authoring, structural operations, delete confirmation, and rationale checkpoint", async () => {
+    const fixture = buildFixtureState({ studyMode: "Review" });
+    render(<App />);
+
+    const titleInput = await screen.findByLabelText(/node title/i);
+    expect(titleInput).toHaveValue("Overview");
+
+    const bodyInput = screen.getByLabelText(/node content/i);
+    fireEvent.change(bodyInput, { target: { value: "Updated body text." } });
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("edit_node_body", {
+        docId: fixture.doc1,
+        nodeId: fixture.nodeRootA,
+        body: "Updated body text.",
+      });
+    });
+
+    fireEvent.change(titleInput, { target: { value: "System Overview" } });
+    fireEvent.click(screen.getByRole("button", { name: /save title/i }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("rename_node", {
+        docId: fixture.doc1,
+        nodeId: fixture.nodeRootA,
+        title: "System Overview",
+      });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /add child/i }));
+    const addSectionInput = screen.getByLabelText(/new section title/i);
+    fireEvent.change(addSectionInput, { target: { value: "Child Draft" } });
+    fireEvent.click(screen.getByRole("button", { name: /add section/i }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("add_node", {
+        docId: fixture.doc1,
+        parentId: fixture.nodeRootA,
+        title: "Child Draft",
+        body: "",
+        afterSibling: null,
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/node title/i)).toHaveValue("Child Draft");
+    });
+
+    const breadcrumb = screen.getByRole("navigation", { name: /section path/i });
+    fireEvent.click(within(breadcrumb).getByRole("button", { name: "System Overview" }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/node title/i)).toHaveValue("System Overview");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /move down/i }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("reorder_node", {
+        docId: fixture.doc1,
+        nodeId: fixture.nodeRootA,
+        prevSibling: fixture.nodeRootB,
+        nextSibling: null,
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /move up/i })).not.toBeDisabled();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /move up/i }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("reorder_node", {
+        docId: fixture.doc1,
+        nodeId: fixture.nodeRootA,
+        prevSibling: null,
+        nextSibling: fixture.nodeRootB,
+      });
+    });
+
+    const editorMain = screen.getByRole("main", { name: /editor/i });
+    fireEvent.click(within(editorMain).getByRole("button", { name: /^add root$/i }));
+    fireEvent.change(screen.getByLabelText(/new section title/i), {
+      target: { value: "Appendix" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /add section/i }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("add_node", {
+        docId: fixture.doc1,
+        parentId: null,
+        title: "Appendix",
+        body: "",
+        afterSibling: null,
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/node title/i)).toHaveValue("Appendix");
+    });
+
+    const treeForReSelect = screen.getByRole("tree", { name: /document outline/i });
+    fireEvent.click(within(treeForReSelect).getByRole("treeitem", { name: "System Overview" }));
+    await waitFor(() => {
+      expect(screen.getByLabelText(/node title/i)).toHaveValue("System Overview");
+    });
+
+    const parentSelect = screen.getByLabelText(/parent/i);
+    fireEvent.change(parentSelect, { target: { value: fixture.nodeRootB } });
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("move_node", {
+        docId: fixture.doc1,
+        nodeId: fixture.nodeRootA,
+        newParent: fixture.nodeRootB,
+        afterSibling: null,
+      });
+    });
+
+    const rationaleInput = screen.getByLabelText(/rationale note/i);
+    fireEvent.change(rationaleInput, {
+      target: { value: "Clarified sync ordering under overview" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /save rationale checkpoint/i })
+    );
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("add_rationale_checkpoint", {
+        docId: fixture.doc1,
+        startHeads: ["head0001"],
+        endHeads: null,
+        note: "Clarified sync ordering under overview",
+      });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /delete subtree/i }));
+    expect(invokeMock).not.toHaveBeenCalledWith(
+      "delete_node_subtree",
+      expect.anything()
+    );
+    const confirmDelete = screen.getByRole("button", {
+      name: /confirm delete/i,
+    });
+    fireEvent.click(confirmDelete);
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("delete_node_subtree", {
+        docId: fixture.doc1,
+        nodeId: fixture.nodeRootA,
+      });
+    });
+  });
+
+  it("runs cleanly in standalone browser preview when __TAURI_INTERNALS__ is absent", async () => {
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    render(<App />);
+
+    const titlebar = await screen.findByRole("banner");
+    expect(within(titlebar).getByText(/weft/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/node content/i)).toBeInTheDocument();
+  });
+});
