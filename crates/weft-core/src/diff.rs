@@ -239,17 +239,17 @@ fn toposort_changes(changes: Vec<Change>) -> Vec<Change> {
     let mut ready = BTreeSet::new();
     for (idx, &deg) in indegree.iter().enumerate() {
         if deg == 0 {
-            ready.insert(idx);
+            ready.insert((changes[idx].hash(), idx));
         }
     }
 
     let mut order = Vec::with_capacity(n);
-    while let Some(idx) = ready.pop_first() {
+    while let Some((_, idx)) = ready.pop_first() {
         order.push(idx);
         for &dep_idx in &dependents[idx] {
             indegree[dep_idx] -= 1;
             if indegree[dep_idx] == 0 {
-                ready.insert(dep_idx);
+                ready.insert((changes[dep_idx].hash(), dep_idx));
             }
         }
     }
