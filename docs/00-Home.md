@@ -2,7 +2,7 @@
 title: Weft Vault Home
 status: Confirmed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-10
 tags:
   - weft
   - home
@@ -13,6 +13,8 @@ tags:
   - stage-3
   - stage-4
   - stage-5
+  - stage-6
+  - stage-6a
 related:
   - "[[Project-Charter]]"
   - "[[Scope-and-Boundaries]]"
@@ -63,6 +65,9 @@ related:
   - "[[2026-12-09-weft-design]]"
   - "[[2026-12-09-stage-0-to-2-foundations-research-requirements]]"
   - "[[2026-12-09-stage-3-to-5-architecture-planning-evaluation]]"
+  - "[[2026-12-10-stage-6a-weft-core-and-eval]]"
+  - "[[Development-Log]]"
+  - "[[Known-Limitations]]"
 ---
 
 # Weft — Obsidian Vault Home
@@ -70,7 +75,7 @@ related:
 **Design and Evaluation of a Review-Oriented, Offline-First Synchronization Layer for Hierarchical Collaborative Documents Using Automerge in Rust**
 
 - **Course / Team:** BIT304 Final Year Project I — `E2400077`, `E2400067`, `E2400072` (`Confirmed`)
-- **Current Stage:** `Stages 0–5 Complete; Ready for Stage 6 Vertical-Slice Implementation` (Completed Stages 0–2 requirements/traceability, Stage 3 layered architecture + `ADR-0001`..`ADR-0008` + empirical `spikes/move-tree-spike/`, Stage 4 `WBS-0`..`WBS-7` / provisional `M0`..`M7c` / `RISK-01`..`RISK-12` / DoD, and Stage 5 verification & evaluation protocols `TEST-001`..`TEST-048` with [[Evaluation-Results]] explicitly `Pending Stage 7 Execution`.)
+- **Current Stage:** `Stages 0–5 & Stage 6a Complete; Stage 6b/6c Implementation Next` (Completed Stages 0–5 specifications, ADRs, spike, planning, and evaluation protocols, plus Stage 6a `crates/weft-core` and `crates/weft-eval` implementation documented in [[Development-Log]] and [[Known-Limitations]]; Stage 6b `weft-sync`, Stage 6c `apps/desktop`, and Stage 7 evaluation remain next, with [[Evaluation-Results]] strictly `Pending Stage 7 Execution`.)
 
 ---
 
@@ -163,12 +168,22 @@ related:
 
 ---
 
+## 6a. Stage 6 Implementation Notes (`docs/06-implementation/`)
+
+| Note | Purpose | Status |
+|---|---|---|
+| [[Development-Log]] | Stage 6a `weft-core` & `weft-eval` implementation history, commit mapping, and verified Rust gate outputs (`Cargo.lock` pins under `rustc 1.98.1`) | `Active` |
+| [[Known-Limitations]] | Confirmed implementation boundaries, `automerge 0.12.0` second-level timestamps, `W_2000_*` snapshot lookup observations, and pending Plans 4–5 / Stage 7 scope | `Active` |
+
+---
+
 ## 7. Reference & Design Specifications
 
 - [[Project-Outline-Reference]] — Exact reference copy of the approved BIT304 Project Outline (`Confirmed`).
 - [[2026-12-09-weft-design]] — Approved system design specification capturing confirmed requirements, `[User decision]` product choices, and deferred builder items (`Approved`).
 - [[2026-12-09-stage-0-to-2-foundations-research-requirements]] — Stage 0–2 implementation plan for baseline, literature/API research, and requirements engineering.
 - [[2026-12-09-stage-3-to-5-architecture-planning-evaluation]] — Stage 3–5 implementation plan for layered architecture, `ADR-0001`..`ADR-0008`, `spikes/move-tree-spike/`, planning (`WBS-0`..`WBS-7`), and Stage 5 verification/evaluation design.
+- [[2026-12-10-stage-6a-weft-core-and-eval]] — Stage 6a implementation plan for the `weft-core` and `weft-eval` Cargo workspace (`Tasks 1–7`).
 
 ---
 
@@ -180,7 +195,8 @@ related:
 - **Stage 3 (Completed):** Layered architecture (`Architecture-Overview`, `System-Context`, `Component-Design`), 8 ADRs (`ADR-0001`–`ADR-0008` resolving `OQ-01`..`OQ-04`, `OQ-07`, `OQ-08`), empirical `spikes/move-tree-spike/` (`5/5` tests passing including 256-case `proptest`), and 5 detailed subsystem specifications in `docs/04-architecture/`.
 - **Stage 4 (Completed):** Project planning (`Work-Breakdown-Structure` `WBS-0`..`WBS-7`, provisional `Milestones-and-Roadmap` `M0`..`M7c`, `Risk-Register` `RISK-01`..`RISK-12`, and `Definition-of-Done`) in `docs/03-planning/`.
 - **Stage 5 (Completed):** Verification & evaluation protocols (`Test-Strategy` `TEST-001`..`TEST-048`, `Correctness-Evaluation`, `Performance-Evaluation`, `Diff-Accuracy-Evaluation`, ethics-gated `Usability-Study-Plan`, and `Evaluation-Results` `Pending Stage 7 Execution`) in `docs/05-quality-and-evaluation/`, plus full Stage 0–5 vault synchronization.
-- **Next Up:** Stage 6 — Vertical-Slice Implementation (Plans 3–5: `weft-core` & `weft-eval` -> `weft-sync` LAN transport -> `apps/desktop` via `impeccable` with user UI approvals), followed by Stage 7 empirical & ethics-gated usability evaluation (`WBS-6`–`WBS-7`).
+- **Stage 6a (Completed):** Headless `crates/weft-core` and `crates/weft-eval` workspace implemented and verified across all Stage 6a Rust gates (`fmt`, `clippy -D warnings`, `cargo test --workspace`, `core_benchmarks -- --test`, `probe`, and `cargo tree -p weft-core`) as recorded in [[Development-Log]], [[Known-Limitations]], and [[Open-Questions-and-Assumptions]] (`OQ-06` Rust `Cargo.lock` pins).
+- **Next Up:** Stage 6b (`weft-sync` LAN WebSocket + optional mDNS transport) -> Stage 6c (`apps/desktop` via `impeccable` with user UI approvals + `pnpm-lock.yaml` pins) -> Stage 7 empirical `--release` & ethics-gated usability evaluation (`WBS-6`–`WBS-7`, populating [[Evaluation-Results]]).
 
 ### Stage 0 Exit-Criteria Checklist
 
@@ -222,3 +238,9 @@ related:
 - [x] Five-tier verification pyramid and complete `TEST-001`..`TEST-048` traceability mapping across 100% of `FR-001`..`FR-032`, `NFR-001`..`NFR-012`, and `AC-001`..`AC-044` authored in [[Test-Strategy]].
 - [x] Headless `proptest` state-machine, graduated 3x3 `criterion` (`50/500/2,000` × `100/1,000/10,000`) scale protocol, multi-label precision/recall/F1 diff oracle, and `OQ-05` ethics-gated counterbalanced usability study plan completed in [[Correctness-Evaluation]], [[Performance-Evaluation]], [[Diff-Accuracy-Evaluation]], and [[Usability-Study-Plan]].
 - [x] [[Evaluation-Results]] initialized with `status: Pending Stage 7 Execution`, `Pending — Stage 7` placeholders, and zero fabricated measurements, while [[00-Home]], [[Documentation-Conventions]], [[Open-Questions-and-Assumptions]], [[Requirements-Traceability-Matrix]], and [[Change-Log]] are fully synchronized.
+
+### Stage 6a Exit-Criteria Checklist (`M5`: `weft-core` & `weft-eval`)
+
+- [x] Root Cargo workspace (`Cargo.toml`, `Cargo.lock` with `spikes/move-tree-spike/` excluded) and `weft-core` domain, projection, attribution, semantic diff, `.weft` archive, atomic `FsLocalStore`, `WeftService<S>`, and lock-free `ServiceSyncSession<S>` implemented with zero `tauri`/`tokio`/`tungstenite`/`mdns-sd` dependencies (`cargo tree -p weft-core`, `NFR-008`).
+- [x] `weft-eval` headless harnesses implemented: 9-action `proptest 1.12.0` convergence & tree-invariant suite (`TEST-033`, `TEST-034`), 24-scenario ground-truth diff-accuracy corpus (`TEST-038`, `Micro-F1 = 1.0000`), deterministic `3x3` fixture generator, `criterion 0.8.2` Track A benchmarks, and isolated Track C `probe` binary.
+- [x] All Stage 6a Rust gates passed (`cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo bench -p weft-eval --bench core_benchmarks -- --test`, `cargo run -p weft-eval --bin probe -- --nodes 50 --changes 100`) and documented in [[Development-Log]], [[Known-Limitations]], [[Open-Questions-and-Assumptions]] (`OQ-06`), and [[Change-Log]] while leaving [[Evaluation-Results]] strictly `Pending Stage 7 Execution`.
