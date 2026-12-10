@@ -255,7 +255,7 @@ textarea {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 30px;
+  height: 32px;
   padding: 0 11px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
@@ -322,6 +322,12 @@ textarea {
   padding: 6px 9px;
   font-size: 13px;
   transition: border-color var(--transition-fast);
+}
+
+.field-input,
+.field-select {
+  height: 32px;
+  padding: 0 9px;
 }
 
 .field-input::placeholder,
@@ -483,9 +489,18 @@ textarea {
 }
 
 .doc-list-title {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.doc-list-title svg {
+  flex-shrink: 0;
+}
+
+.doc-list-title-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -861,7 +876,7 @@ textarea {
 
 .editor-body-textarea {
   width: 100%;
-  min-height: 300px;
+  min-height: clamp(190px, 32vh, 300px);
   padding: 14px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
@@ -1924,5 +1939,12 @@ textarea {
 
   .node-editor-inner {
     padding: 16px 20px 24px;
+  }
+}
+
+@media (max-height: 760px) {
+  .node-editor-inner {
+    padding: 14px 20px 20px;
+    gap: 11px;
   }
 }
