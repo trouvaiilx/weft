@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -8,6 +8,7 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
+import { getErrorMessage } from "../api/weftClient";
 import type { DocumentId, NodeId, ProjectedNode, ProjectedTree } from "../types/ipc";
 
 interface NodeEditorProps {
@@ -71,6 +72,13 @@ export function NodeEditor(props: NodeEditorProps) {
   const [emptyAddError, setEmptyAddError] = useState<string | null>(null);
   const [emptySubmitting, setEmptySubmitting] = useState(false);
 
+  useEffect(() => {
+    setEmptyAddingRoot(false);
+    setEmptySectionTitle("");
+    setEmptyAddError(null);
+    setEmptySubmitting(false);
+  }, [docId]);
+
   if (!docId || !tree) {
     return (
       <main className="node-editor" aria-label="Editor">
@@ -100,11 +108,7 @@ export function NodeEditor(props: NodeEditorProps) {
         setEmptySectionTitle("");
         setEmptyAddingRoot(false);
       } catch (err) {
-        const msg =
-          typeof err === "object" && err !== null && "message" in err
-            ? String((err as { message: unknown }).message)
-            : "Could not add section.";
-        setEmptyAddError(msg);
+        setEmptyAddError(getErrorMessage(err, "Could not add section."));
       } finally {
         setEmptySubmitting(false);
       }
@@ -205,21 +209,46 @@ function NodeEditorDetail({
   onReorderNode,
   onAddRationaleCheckpoint,
 }: NodeEditorDetailProps) {
-  const [propTitle, setPropTitle] = useState(node.title);
-  const [propBody, setPropBody] = useState(node.body);
   const [draftTitle, setDraftTitle] = useState(node.title);
   const [draftBody, setDraftBody] = useState(node.body);
 
-  if (node.title !== propTitle) {
-    setPropTitle(node.title);
-    setDraftTitle(node.title);
-  }
-  if (node.body !== propBody) {
-    setPropBody(node.body);
-    setDraftBody(node.body);
-  }
+  const prevPropTitleRef = useRef(node.title);
+  const prevPropBodyRef = useRef(node.body);
+  const bodyEditSeqRef = useRef(0);
+  const bodyDirtyRef = useRef(false);
+  const titleEditSeqRef = useRef(0);
+  const titleDirtyRef = useRef(false);
+  const submittingTitleRef = useRef<{ seq: number; title: string } | null>(null);
+  const mountedRef = useRef(true);
 
-  const [saveIndicator, setSaveIndicator] = useState<"idle" | "saving" | "saved">("idle");
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (node.title !== prevPropTitleRef.current) {
+      prevPropTitleRef.current = node.title;
+      if (!titleDirtyRef.current) {
+        setDraftTitle(node.title);
+      }
+    }
+  }, [node.title]);
+
+  useEffect(() => {
+    if (node.body !== prevPropBodyRef.current) {
+      prevPropBodyRef.current = node.body;
+      if (!bodyDirtyRef.current) {
+        setDraftBody(node.body);
+      }
+    }
+  }, [node.body]);
+
+  const [saveIndicator, setSaveIndicator] = useState<
+    "idle" | "saving" | "saved" | "error"
+  >("idle");
   const [titleError, setTitleError] = useState<string | null>(null);
 
   const [addFormParent, setAddFormParent] = useState<NodeId | null | undefined>(
@@ -279,22 +308,57 @@ function NodeEditorDetail({
       return;
     }
     if (trimmed === node.title) {
+      titleDirtyRef.current = false;
       setTitleError(null);
       return;
     }
+    const seq = titleEditSeqRef.current;
+    if (
+      submittingTitleRef.current &&
+      submittingTitleRef.current.seq === seq &&
+      submittingTitleRef.current.title === trimmed
+    ) {
+      return;
+    }
+    submittingTitleRef.current = { seq, title: trimmed };
     setTitleError(null);
-    await onRenameNode(node.id, trimmed);
+    try {
+      await onRenameNode(node.id, trimmed);
+      if (!mountedRef.current) return;
+      if (titleEditSeqRef.current === seq) {
+        titleDirtyRef.current = false;
+        setDraftTitle(trimmed);
+      }
+    } catch (err) {
+      if (!mountedRef.current) return;
+      if (titleEditSeqRef.current === seq) {
+        titleDirtyRef.current = true;
+        setTitleError(getErrorMessage(err, "Could not rename section."));
+      }
+    } finally {
+      if (submittingTitleRef.current && submittingTitleRef.current.seq === seq) {
+        submittingTitleRef.current = null;
+      }
+    }
   }
 
   async function handleBodyChange(nextBody: string) {
+    const seq = ++bodyEditSeqRef.current;
+    bodyDirtyRef.current = true;
     setDraftBody(nextBody);
-    setPropBody(nextBody);
     setSaveIndicator("saving");
     try {
       await onEditBody(node.id, nextBody);
+      if (!mountedRef.current || seq !== bodyEditSeqRef.current) {
+        return;
+      }
+      bodyDirtyRef.current = false;
       setSaveIndicator("saved");
     } catch {
-      setSaveIndicator("idle");
+      if (!mountedRef.current || seq !== bodyEditSeqRef.current) {
+        return;
+      }
+      setSaveIndicator("error");
     }
   }
 
@@ -313,11 +377,7 @@ function NodeEditorDetail({
       setNewSectionTitle("");
       setAddFormParent(undefined);
     } catch (err) {
-      const msg =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Could not add section.";
-      setAddError(msg);
+      setAddError(getErrorMessage(err, "Could not add section."));
     } finally {
       setSubmittingAdd(false);
     }
@@ -364,11 +424,7 @@ function NodeEditorDetail({
       setRationaleNote("");
       setRationaleStatus("Rationale checkpoint saved.");
     } catch (err) {
-      const msg =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Could not record rationale checkpoint.";
-      setRationaleError(msg);
+      setRationaleError(getErrorMessage(err, "Could not record rationale checkpoint."));
     } finally {
       setSavingCheckpoint(false);
     }
@@ -404,15 +460,31 @@ function NodeEditorDetail({
             ))}
           </nav>
 
-          <span className="editor-save-state" aria-live="polite">
-            {saveIndicator === "saving"
-              ? "Saving edits..."
-              : tree.has_uncommitted_ops
-                ? "Auto-commit pending"
-                : saveIndicator === "saved"
-                  ? "Saved locally"
-                  : "Synced to local store"}
-          </span>
+          <div className="editor-save-wrap">
+            <span
+              className={`editor-save-state${saveIndicator === "error" ? " editor-save-state--error" : ""}`}
+              aria-live="polite"
+            >
+              {saveIndicator === "saving"
+                ? "Saving edits..."
+                : saveIndicator === "error"
+                  ? "Unsaved — retry needed"
+                  : tree.has_uncommitted_ops
+                    ? "Auto-commit pending"
+                    : saveIndicator === "saved"
+                      ? "Saved locally"
+                      : "Synced to local store"}
+            </span>
+            {saveIndicator === "error" && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => void handleBodyChange(draftBody)}
+              >
+                Retry
+              </button>
+            )}
+          </div>
         </div>
 
         <form className="editor-title-row" onSubmit={handleTitleSubmit}>
@@ -425,6 +497,8 @@ function NodeEditorDetail({
             className="editor-title-input"
             value={draftTitle}
             onChange={(e) => {
+              titleEditSeqRef.current += 1;
+              titleDirtyRef.current = e.target.value !== node.title;
               setDraftTitle(e.target.value);
               if (titleError) setTitleError(null);
             }}

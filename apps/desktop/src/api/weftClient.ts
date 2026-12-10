@@ -23,6 +23,20 @@ export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+export function getErrorMessage(err: unknown, fallback: string): string {
+  if (typeof err === "object" && err !== null && "message" in err) {
+    const msg = String((err as { message: unknown }).message).trim();
+    if (msg) return msg;
+  }
+  if (err instanceof Error && err.message.trim()) {
+    return err.message.trim();
+  }
+  if (typeof err === "string" && err.trim()) {
+    return err.trim();
+  }
+  return fallback;
+}
+
 export function normalizeIpcError(err: unknown): IpcError {
   if (typeof err === "object" && err !== null && "code" in err && "message" in err) {
     const candidate = err as Partial<IpcError>;

@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   DocumentSummary,
@@ -357,6 +357,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     cleanup();
     delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
   });
@@ -688,5 +689,241 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     const titlebar = await screen.findByRole("banner");
     expect(within(titlebar).getByText(/weft/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/node content/i)).toBeInTheDocument();
+  });
+
+  it("prevents rapid edit_node_body clobbering, surfaces failed saves, and reconciles auto-commit status after 700ms", async () => {
+    const fixture = buildFixtureState({ studyMode: "Review" });
+    const baseImpl = invokeMock.getMockImplementation()!;
+    const deferredBodyEdits: Array<{
+      body: string;
+      resolve: () => void;
+      reject: (err: unknown) => void;
+    }> = [];
+    let uncommittedOps = false;
+    let backendDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "edit_node_body") {
+        const body = String(args?.body ?? "");
+        return new Promise<void>((resolve, reject) => {
+          deferredBodyEdits.push({
+            body,
+            resolve: () => {
+              void baseImpl(cmd, args);
+              uncommittedOps = true;
+              if (backendDebounceTimer) clearTimeout(backendDebounceTimer);
+              backendDebounceTimer = setTimeout(() => {
+                uncommittedOps = false;
+              }, 600);
+              resolve();
+            },
+            reject,
+          });
+        });
+      }
+      if (cmd === "get_workspace_snapshot") {
+        const snap = (await baseImpl(cmd, args)) as WorkspaceSnapshot;
+        if (snap.projected_tree) {
+          snap.projected_tree.has_uncommitted_ops = uncommittedOps;
+        }
+        return snap;
+      }
+      return baseImpl(cmd, args);
+    });
+
+    render(<App />);
+
+    const bodyInput = await screen.findByLabelText(/node content/i);
+    expect(bodyInput).toHaveValue("Initial architecture overview body.");
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    // (a) Rapid typing: type "A", then "AB" before "A"'s IPC resolves
+    fireEvent.change(bodyInput, { target: { value: "A" } });
+    expect(bodyInput).toHaveValue("A");
+    expect(screen.getByText("Saving edits...")).toBeInTheDocument();
+
+    fireEvent.change(bodyInput, { target: { value: "AB" } });
+    expect(bodyInput).toHaveValue("AB");
+
+    expect(deferredBodyEdits.length).toBeGreaterThanOrEqual(1);
+    expect(deferredBodyEdits[0].body).toBe("A");
+
+    // Resolve "A" while "AB" is newer: textarea MUST stay "AB" and NOT clobber back to "A"
+    await act(async () => {
+      deferredBodyEdits[0].resolve();
+      await Promise.resolve();
+    });
+
+    expect(bodyInput).toHaveValue("AB");
+    expect(screen.queryByText("Saved locally")).not.toBeInTheDocument();
+    expect(screen.queryByText("Synced to local store")).not.toBeInTheDocument();
+
+    // Resolve the latest "AB" edit
+    const latestEdit = deferredBodyEdits[deferredBodyEdits.length - 1];
+    expect(latestEdit.body).toBe("AB");
+    await act(async () => {
+      latestEdit.resolve();
+      await Promise.resolve();
+    });
+
+    expect(bodyInput).toHaveValue("AB");
+    expect(screen.getByText("Auto-commit pending")).toBeInTheDocument();
+
+    // (c) After 600ms backend commit + 700ms frontend reconciliation timer, clears to "Saved locally"
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(750);
+    });
+
+    expect(bodyInput).toHaveValue("AB");
+    expect(screen.queryByText("Auto-commit pending")).not.toBeInTheDocument();
+    expect(screen.getByText("Saved locally")).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("edit_node_body", {
+      docId: fixture.doc1,
+      nodeId: fixture.nodeRootA,
+      body: "AB",
+    });
+
+    // (b) Rejecting edit_node_body preserves draftBody and does NOT fall back to "Synced to local store"
+    const countBeforeReject = deferredBodyEdits.length;
+    fireEvent.change(bodyInput, { target: { value: "ABC" } });
+    expect(bodyInput).toHaveValue("ABC");
+    expect(deferredBodyEdits.length).toBe(countBeforeReject + 1);
+
+    await act(async () => {
+      deferredBodyEdits[countBeforeReject].reject({
+        code: "PersistenceError",
+        message: "Disk write failed",
+        recoverable: true,
+      });
+      await Promise.resolve();
+    });
+
+    expect(bodyInput).toHaveValue("ABC");
+    expect(screen.queryByText("Synced to local store")).not.toBeInTheDocument();
+    expect(screen.getByText(/unsaved/i)).toBeInTheDocument();
+
+    // Clicking Retry recovers from the failed save and reconciles back to "Saved locally"
+    const retryBtn = screen.getByRole("button", { name: /retry/i });
+    fireEvent.click(retryBtn);
+    expect(deferredBodyEdits.length).toBe(countBeforeReject + 2);
+    expect(deferredBodyEdits[countBeforeReject + 1].body).toBe("ABC");
+    await act(async () => {
+      deferredBodyEdits[countBeforeReject + 1].resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Auto-commit pending")).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(750);
+    });
+    expect(screen.getByText("Saved locally")).toBeInTheDocument();
+  });
+
+  it("handles WorkspaceSidebar add-root rejections inline without unhandled rejections", async () => {
+    buildFixtureState({ studyMode: "Review" });
+    const baseImpl = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "add_node") {
+        throw {
+          code: "PersistenceError",
+          message: "Could not persist root section",
+          recoverable: true,
+        };
+      }
+      return baseImpl(cmd, args);
+    });
+
+    render(<App />);
+    const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
+    const addRootTrigger = within(sidebar).getByRole("button", { name: /add root/i });
+    await waitFor(() => expect(addRootTrigger).toBeEnabled());
+
+    fireEvent.click(addRootTrigger);
+    const rootInput = within(sidebar).getByLabelText(/root section title/i);
+    fireEvent.change(rootInput, { target: { value: "Blocked Section" } });
+    fireEvent.click(within(sidebar).getByRole("button", { name: /^add$/i }));
+
+    const alert = await within(sidebar).findByRole("alert");
+    expect(alert).toHaveTextContent("Could not persist root section");
+    expect(rootInput).toHaveValue("Blocked Section");
+    expect(within(sidebar).getByRole("button", { name: /^add$/i })).not.toBeDisabled();
+  });
+
+  it("guards TitleBar rejections, applies inert and modal Escape/focus handling, and resets emptyAddingRoot on doc change", async () => {
+    buildFixtureState({ localProfileNull: true, studyMode: "Review" });
+    minimizeMock.mockRejectedValueOnce(new Error("Minimize unavailable"));
+    toggleMaximizeMock.mockRejectedValueOnce(new Error("Maximize unavailable"));
+    closeWindowMock.mockRejectedValueOnce(new Error("Close blocked"));
+
+    const { container } = render(<App />);
+
+    // First-run modal autofocuses display name input, sets inert on background panes, and ignores Escape
+    const profileDialog = await screen.findByRole("dialog", { name: /display name/i });
+    const displayNameInput = within(profileDialog).getByLabelText(/display name/i);
+    expect(document.activeElement).toBe(displayNameInput);
+    expect(container.querySelector(".workspace-grid")).toHaveAttribute("inert");
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: /display name/i })).toBeInTheDocument();
+
+    fireEvent.change(displayNameInput, { target: { value: "Elena Vance" } });
+    fireEvent.click(within(profileDialog).getByRole("button", { name: /continue/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: /display name/i })).not.toBeInTheDocument();
+    });
+    expect(container.querySelector(".workspace-grid")).not.toHaveAttribute("inert");
+
+    // TitleBar window controls absorb rejections safely
+    const titlebar = screen.getByRole("banner");
+    fireEvent.click(within(titlebar).getByRole("button", { name: /minimize window/i }));
+    fireEvent.click(within(titlebar).getByRole("button", { name: /maximize window/i }));
+    fireEvent.click(within(titlebar).getByRole("button", { name: /close window/i }));
+    await waitFor(() => {
+      expect(minimizeMock).toHaveBeenCalledTimes(1);
+      expect(toggleMaximizeMock).toHaveBeenCalledTimes(1);
+      expect(closeWindowMock).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(/close blocked/i);
+    fireEvent.click(screen.getByRole("button", { name: /dismiss alert/i }));
+
+    // LAN Sync modal marks background inert, focuses Close, and closes on Escape
+    fireEvent.click(within(titlebar).getByRole("button", { name: /lan sync/i }));
+    const lanDialog = await screen.findByRole("dialog", { name: /lan sync/i });
+    expect(container.querySelector(".workspace-grid")).toHaveAttribute("inert");
+    expect(document.activeElement).toBe(
+      within(lanDialog).getByRole("button", { name: /close/i })
+    );
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: /lan sync/i })).not.toBeInTheDocument();
+    });
+    expect(container.querySelector(".workspace-grid")).not.toHaveAttribute("inert");
+
+    // Switching doc resets NodeEditor emptyAddingRoot state
+    const sidebar = screen.getByRole("complementary", { name: /workspace/i });
+    fireEvent.click(within(sidebar).getByRole("button", { name: /field notes/i }));
+
+    const addRootBtn = await screen.findByRole("button", {
+      name: /add root section/i,
+    });
+    fireEvent.click(addRootBtn);
+    const emptyTitleInput = screen.getByLabelText(/new section title/i);
+    fireEvent.change(emptyTitleInput, { target: { value: "Stale Draft" } });
+
+    fireEvent.click(within(sidebar).getByRole("button", { name: /new document/i }));
+    fireEvent.change(within(sidebar).getByLabelText(/new document title/i), {
+      target: { value: "Scratchpad" },
+    });
+    fireEvent.click(within(sidebar).getByRole("button", { name: /^create$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Scratchpad" })).toBeInTheDocument();
+    });
+    expect(screen.queryByLabelText(/new section title/i)).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole("main", { name: /editor/i })).getByRole("button", {
+        name: /add root section/i,
+      })
+    ).toBeInTheDocument();
   });
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, PanelRightClose, PanelRightOpen, X } from "lucide-react";
 import { weftClient } from "./api/weftClient";
 import { FirstRunProfileModal } from "./components/FirstRunProfileModal";
@@ -15,6 +15,19 @@ import type {
   StudyMode,
   WorkspaceSnapshot,
 } from "./types/ipc";
+
+const AUTO_COMMIT_RECONCILE_DELAY_MS = 700;
+
+interface PendingNodeEdit {
+  latestSeq: number;
+  latestBody: string;
+  inFlight: boolean;
+  waiters: Array<{
+    seq: number;
+    resolve: () => void;
+    reject: (err: unknown) => void;
+  }>;
+}
 
 function resolveInitialTheme(): ThemeMode {
   if (typeof window !== "undefined") {
@@ -44,6 +57,32 @@ export function App() {
   const [isMaximized, setIsMaximized] = useState(false);
   const [errorBanner, setErrorBanner] = useState<IpcError | null>(null);
 
+  const unmountedRef = useRef(false);
+  const activeDocIdRef = useRef<DocumentId | null>(null);
+  const refreshSeqRef = useRef(0);
+  const pendingEditsRef = useRef<Map<string, PendingNodeEdit>>(new Map());
+  const renameSeqRef = useRef<Map<string, number>>(new Map());
+  const reconcileTimerRef = useRef<number | null>(null);
+  const reconcileEpochRef = useRef(0);
+  const lanSyncCloseBtnRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  const cancelReconcileTimer = useCallback(() => {
+    reconcileEpochRef.current += 1;
+    if (reconcileTimerRef.current !== null) {
+      window.clearTimeout(reconcileTimerRef.current);
+      reconcileTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      cancelReconcileTimer();
+    };
+  }, [cancelReconcileTimer]);
+
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     try {
@@ -54,11 +93,18 @@ export function App() {
   }, [theme]);
 
   const refreshWorkspace = useCallback(async () => {
+    cancelReconcileTimer();
+    const seq = ++refreshSeqRef.current;
     const nextSnapshot = await weftClient.getWorkspaceSnapshot();
     const nextDocs = nextSnapshot.local_profile
       ? await weftClient.listDocuments()
       : [];
 
+    if (unmountedRef.current || refreshSeqRef.current !== seq) {
+      return;
+    }
+
+    activeDocIdRef.current = nextSnapshot.active_doc_id;
     setSnapshot(nextSnapshot);
     setDocuments(nextDocs);
 
@@ -70,7 +116,7 @@ export function App() {
     } else {
       setSelectedNodeId(null);
     }
-  }, []);
+  }, [cancelReconcileTimer]);
 
   useEffect(() => {
     void refreshWorkspace().catch((err) => {
@@ -134,6 +180,78 @@ export function App() {
   }, []);
 
   const activeDocId = snapshot?.active_doc_id ?? null;
+
+  useEffect(() => {
+    activeDocIdRef.current = activeDocId;
+    cancelReconcileTimer();
+  }, [activeDocId, cancelReconcileTimer]);
+
+  const scheduleAutoCommitReconcile = useCallback(
+    (targetDocId: DocumentId) => {
+      cancelReconcileTimer();
+      const epoch = reconcileEpochRef.current;
+      reconcileTimerRef.current = window.setTimeout(() => {
+        reconcileTimerRef.current = null;
+        void (async () => {
+          try {
+            const nextSnapshot = await weftClient.getWorkspaceSnapshot();
+            if (
+              unmountedRef.current ||
+              reconcileEpochRef.current !== epoch ||
+              nextSnapshot.active_doc_id !== targetDocId
+            ) {
+              return;
+            }
+            for (const [key, entry] of pendingEditsRef.current.entries()) {
+              if (
+                key.startsWith(`${targetDocId}:`) &&
+                (entry.inFlight || entry.waiters.length > 0)
+              ) {
+                return;
+              }
+            }
+            activeDocIdRef.current = nextSnapshot.active_doc_id;
+            setSnapshot(nextSnapshot);
+          } catch {
+            // Background reconciliation errors do not clobber active editor state.
+          }
+        })();
+      }, AUTO_COMMIT_RECONCILE_DELAY_MS);
+    },
+    [cancelReconcileTimer]
+  );
+
+  const firstRunModalOpen = Boolean(snapshot && snapshot.local_profile === null);
+  const hasBlockingModal = firstRunModalOpen || lanSyncOpen;
+
+  useEffect(() => {
+    if (hasBlockingModal) {
+      setSettingsOpen(false);
+    }
+  }, [hasBlockingModal]);
+
+  useEffect(() => {
+    if (!lanSyncOpen) return;
+
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    lanSyncCloseBtnRef.current?.focus();
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setLanSyncOpen(false);
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      previousFocusRef.current?.focus();
+      previousFocusRef.current = null;
+    };
+  }, [lanSyncOpen]);
+
   const activeDocSummary = useMemo(
     () => documents.find((d) => d.doc_id === activeDocId) ?? null,
     [documents, activeDocId]
@@ -235,40 +353,144 @@ export function App() {
     setSelectedNodeId(newNodeId);
   }
 
-  async function handleEditBody(nodeId: NodeId, body: string) {
-    if (!activeDocId) return;
+  async function drainPendingBodyEdits(
+    docId: DocumentId,
+    nodeId: NodeId,
+    key: string
+  ): Promise<void> {
+    const entry = pendingEditsRef.current.get(key);
+    if (!entry || entry.inFlight) return;
+    entry.inFlight = true;
+
     try {
-      await weftClient.editNodeBody(activeDocId, nodeId, body);
-      setSnapshot((prev) => {
-        if (!prev?.projected_tree?.nodes[nodeId]) return prev;
-        return {
-          ...prev,
-          projected_tree: {
-            ...prev.projected_tree,
-            has_uncommitted_ops: true,
-            nodes: {
-              ...prev.projected_tree.nodes,
-              [nodeId]: {
-                ...prev.projected_tree.nodes[nodeId],
-                body,
+      while (entry.waiters.length > 0 && !unmountedRef.current) {
+        const seqToSend = entry.latestSeq;
+        const bodyToSend = entry.latestBody;
+
+        try {
+          await weftClient.editNodeBody(docId, nodeId, bodyToSend);
+        } catch (err) {
+          if (entry.latestSeq > seqToSend && !unmountedRef.current) {
+            const superseded = entry.waiters.filter((w) => w.seq <= seqToSend);
+            entry.waiters = entry.waiters.filter((w) => w.seq > seqToSend);
+            for (const w of superseded) {
+              w.resolve();
+            }
+            continue;
+          }
+
+          if (!unmountedRef.current) {
+            reportError(err);
+          }
+          const failed = entry.waiters.splice(0, entry.waiters.length);
+          for (const w of failed) {
+            w.reject(err);
+          }
+          break;
+        }
+
+        if (unmountedRef.current) {
+          const remaining = entry.waiters.splice(0, entry.waiters.length);
+          for (const w of remaining) {
+            w.resolve();
+          }
+          break;
+        }
+
+        if (entry.latestSeq > seqToSend) {
+          const superseded = entry.waiters.filter((w) => w.seq <= seqToSend);
+          entry.waiters = entry.waiters.filter((w) => w.seq > seqToSend);
+          for (const w of superseded) {
+            w.resolve();
+          }
+          continue;
+        }
+
+        if (activeDocIdRef.current === docId) {
+          setSnapshot((prev) => {
+            if (
+              !prev ||
+              prev.active_doc_id !== docId ||
+              !prev.projected_tree?.nodes[nodeId]
+            ) {
+              return prev;
+            }
+            return {
+              ...prev,
+              projected_tree: {
+                ...prev.projected_tree,
+                has_uncommitted_ops: true,
+                nodes: {
+                  ...prev.projected_tree.nodes,
+                  [nodeId]: {
+                    ...prev.projected_tree.nodes[nodeId],
+                    body: bodyToSend,
+                  },
+                },
               },
-            },
-          },
-        };
-      });
-    } catch (err) {
-      reportError(err);
-      throw err;
+            };
+          });
+          scheduleAutoCommitReconcile(docId);
+        }
+
+        const settled = entry.waiters.splice(0, entry.waiters.length);
+        for (const w of settled) {
+          w.resolve();
+        }
+      }
+    } finally {
+      entry.inFlight = false;
+      if (entry.waiters.length === 0) {
+        pendingEditsRef.current.delete(key);
+      }
     }
   }
 
+  function handleEditBody(nodeId: NodeId, body: string): Promise<void> {
+    const targetDocId = activeDocId;
+    if (!targetDocId) return Promise.resolve();
+
+    cancelReconcileTimer();
+    const key = `${targetDocId}:${nodeId}`;
+    let entry = pendingEditsRef.current.get(key);
+    if (!entry) {
+      entry = {
+        latestSeq: 0,
+        latestBody: body,
+        inFlight: false,
+        waiters: [],
+      };
+      pendingEditsRef.current.set(key, entry);
+    }
+
+    const seq = ++entry.latestSeq;
+    entry.latestBody = body;
+
+    return new Promise<void>((resolve, reject) => {
+      entry.waiters.push({ seq, resolve, reject });
+      void drainPendingBodyEdits(targetDocId, nodeId, key);
+    });
+  }
+
   async function handleRenameNode(nodeId: NodeId, title: string) {
-    if (!activeDocId) return;
+    const targetDocId = activeDocId;
+    if (!targetDocId) return;
+    const key = `${targetDocId}:${nodeId}`;
+    const seq = (renameSeqRef.current.get(key) ?? 0) + 1;
+    renameSeqRef.current.set(key, seq);
     try {
-      await weftClient.renameNode(activeDocId, nodeId, title);
+      await weftClient.renameNode(targetDocId, nodeId, title);
+      if (
+        unmountedRef.current ||
+        renameSeqRef.current.get(key) !== seq ||
+        activeDocIdRef.current !== targetDocId
+      ) {
+        return;
+      }
       await refreshWorkspace();
     } catch (err) {
       reportError(err);
+      throw err;
     }
   }
 
@@ -356,6 +578,33 @@ export function App() {
     }
   }
 
+  async function handleMinimizeWindow() {
+    try {
+      await weftClient.minimizeWindow();
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handleToggleMaximizeWindow() {
+    try {
+      const nextMaximized = await weftClient.toggleMaximizeWindow();
+      if (!unmountedRef.current) {
+        setIsMaximized(nextMaximized);
+      }
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handleCloseWindow() {
+    try {
+      await weftClient.closeWindow();
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
   const showRightDrawer = studyMode === "Review";
   const gridClassName = showRightDrawer
     ? drawerCollapsed
@@ -373,15 +622,14 @@ export function App() {
         onToggleSettings={() => setSettingsOpen((prev) => !prev)}
         onOpenLanSync={() => setLanSyncOpen(true)}
         isMaximized={isMaximized}
-        onMinimize={() => void weftClient.minimizeWindow()}
-        onToggleMaximize={() =>
-          void weftClient.toggleMaximizeWindow().then(setIsMaximized)
-        }
-        onClose={() => void weftClient.closeWindow()}
+        onMinimize={handleMinimizeWindow}
+        onToggleMaximize={handleToggleMaximizeWindow}
+        onClose={handleCloseWindow}
+        inert={hasBlockingModal}
       />
 
       <SettingsPopover
-        isOpen={settingsOpen}
+        isOpen={settingsOpen && !hasBlockingModal}
         onClose={() => setSettingsOpen(false)}
         theme={theme}
         onChangeTheme={setTheme}
@@ -393,7 +641,7 @@ export function App() {
       />
 
       {errorBanner && (
-        <div className="workspace-alert" role="alert">
+        <div className="workspace-alert" role="alert" inert={hasBlockingModal}>
           <div className="workspace-alert-body">
             <AlertCircle size={15} aria-hidden="true" />
             <span>{errorBanner.message}</span>
@@ -409,7 +657,7 @@ export function App() {
         </div>
       )}
 
-      <div className={gridClassName}>
+      <div className={gridClassName} inert={hasBlockingModal}>
         <WorkspaceSidebar
           documents={documents}
           activeDocId={activeDocId}
@@ -431,6 +679,7 @@ export function App() {
         />
 
         <NodeEditor
+          key={activeDocId ?? "no-doc"}
           docId={activeDocId}
           docTitle={activeDocSummary?.title ?? null}
           tree={snapshot?.projected_tree ?? null}
@@ -497,12 +746,19 @@ export function App() {
         )}
       </div>
 
-      {snapshot && snapshot.local_profile === null && (
+      {firstRunModalOpen && (
         <FirstRunProfileModal onSaveProfile={handleSaveProfile} />
       )}
 
       {lanSyncOpen && (
-        <div className="modal-backdrop">
+        <div
+          className="modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setLanSyncOpen(false);
+            }
+          }}
+        >
           <div
             className="modal-panel"
             role="dialog"
@@ -521,6 +777,7 @@ export function App() {
             </p>
             <div className="modal-footer">
               <button
+                ref={lanSyncCloseBtnRef}
                 type="button"
                 className="btn btn-primary"
                 onClick={() => setLanSyncOpen(false)}
