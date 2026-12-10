@@ -198,7 +198,7 @@ export function SettingsPopover({
           <input
             id="settings-display-name"
             type="text"
-            className="field-input"
+            className="field-input field-input--compact"
             value={nameDraft}
             onChange={(e) => {
               setNameDraft(e.target.value);

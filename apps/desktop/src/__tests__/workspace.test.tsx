@@ -463,10 +463,19 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     const tree = within(sidebar).getByRole("tree", { name: /document outline/i });
     const overviewItem = within(tree).getByRole("treeitem", { name: /overview/i });
     expect(overviewItem).toHaveAttribute("aria-expanded", "false");
+    const collapsedRollupPip = overviewItem.querySelector(
+      `[data-node-provenance="${fixture.nodeRootA}"]`
+    );
+    expect(collapsedRollupPip).not.toBeNull();
+    expect(collapsedRollupPip).toHaveAttribute("data-provenance-rollup", "true");
+    expect(collapsedRollupPip?.querySelector(".provenance-seg--edit")).not.toBeNull();
 
     overviewItem.focus();
     fireEvent.keyDown(overviewItem, { key: "ArrowRight" });
     expect(overviewItem).toHaveAttribute("aria-expanded", "true");
+    expect(
+      overviewItem.querySelector(`[data-node-provenance="${fixture.nodeRootA}"]`)
+    ).toBeNull();
 
     const childItem = within(tree).getByRole("treeitem", {
       name: /crdt semantics/i,
@@ -487,6 +496,9 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     expect(document.activeElement).toBe(overviewItem);
     fireEvent.keyDown(overviewItem, { key: "ArrowLeft" });
     expect(overviewItem).toHaveAttribute("aria-expanded", "false");
+    expect(
+      overviewItem.querySelector(`[data-node-provenance="${fixture.nodeRootA}"]`)
+    ).not.toBeNull();
 
     fireEvent.click(within(sidebar).getByRole("button", { name: /export \.weft/i }));
     await waitFor(() => {
@@ -689,6 +701,52 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     const titlebar = await screen.findByRole("banner");
     expect(within(titlebar).getByText(/weft/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/node content/i)).toBeInTheDocument();
+  });
+
+  it("supports ?expand=all in standalone preview mode while hiding all provenance pips in SilentMerge", async () => {
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    const originalUrl = window.location.pathname + window.location.search + window.location.hash;
+    const { resetPreviewMock } = await import("../api/previewMock");
+
+    try {
+      window.history.replaceState(null, "", "/?expand=all");
+      resetPreviewMock();
+      const reviewRender = render(<App />);
+
+      const tree = await screen.findByRole("tree", { name: /document outline/i });
+      const archRoot = within(tree).getByRole("treeitem", {
+        name: /1\. offline-first architecture/i,
+      });
+      await waitFor(() => {
+        expect(archRoot).toHaveAttribute("aria-expanded", "true");
+      });
+      expect(
+        within(tree).getByRole("treeitem", { name: /1\.2 direct lan websocket sync/i })
+      ).toBeInTheDocument();
+      expect(
+        within(tree).getByRole("treeitem", { name: /2\.1 honest contributor attribution/i })
+      ).toBeInTheDocument();
+      expect(
+        reviewRender.container.querySelectorAll(".provenance-thread-pip").length
+      ).toBeGreaterThanOrEqual(3);
+      reviewRender.unmount();
+
+      window.history.replaceState(null, "", "/?mode=SilentMerge&expand=all");
+      resetPreviewMock();
+      const silentRender = render(<App />);
+
+      const silentTree = await screen.findByRole("tree", { name: /document outline/i });
+      await waitFor(() => {
+        expect(
+          within(silentTree).getByRole("treeitem", { name: /1\.2 direct lan websocket sync/i })
+        ).toBeInTheDocument();
+      });
+      expect(silentRender.container.querySelector(".provenance-thread-pip")).toBeNull();
+      silentRender.unmount();
+    } finally {
+      window.history.replaceState(null, "", originalUrl);
+      resetPreviewMock();
+    }
   });
 
   it("prevents rapid edit_node_body clobbering, surfaces failed saves, and reconciles auto-commit status after 700ms", async () => {

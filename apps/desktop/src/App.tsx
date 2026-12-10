@@ -74,6 +74,7 @@ export function App() {
   const reconcileTimerRef = useRef<number | null>(null);
   const reconcileEpochRef = useRef(0);
   const previewModalAppliedRef = useRef(false);
+  const previewExpandedDocsRef = useRef<Set<DocumentId>>(new Set());
   const modalReturnFocusRef = useRef<HTMLElement | null>(null);
 
   const cancelReconcileTimer = useCallback(() => {
@@ -271,6 +272,32 @@ export function App() {
       if (tombEntry || tombRecord) {
         setTombstoneInspect({ entry: tombEntry, tombstone: tombRecord });
       }
+    }
+  }, [snapshot]);
+
+  useEffect(() => {
+    if (
+      isTauriRuntime() ||
+      typeof window === "undefined" ||
+      !snapshot?.active_doc_id ||
+      !snapshot?.projected_tree
+    ) {
+      return;
+    }
+    const expandParam = new URLSearchParams(window.location.search).get("expand");
+    if (expandParam !== "all") return;
+    const docId = snapshot.active_doc_id;
+    if (previewExpandedDocsRef.current.has(docId)) return;
+    previewExpandedDocsRef.current.add(docId);
+
+    const expandableIds = Object.values(snapshot.projected_tree.nodes)
+      .filter((n) => n.children.length > 0)
+      .map((n) => n.id);
+    if (expandableIds.length > 0) {
+      setExpandedByDoc((prev) => ({
+        ...prev,
+        [docId]: new Set(expandableIds),
+      }));
     }
   }, [snapshot]);
 

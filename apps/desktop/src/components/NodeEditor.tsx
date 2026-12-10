@@ -148,7 +148,7 @@ export function NodeEditor(props: NodeEditorProps) {
                 <input
                   id="empty-new-section-title"
                   type="text"
-                  className="field-input"
+                  className="field-input field-input--compact"
                   placeholder="Section title"
                   value={emptySectionTitle}
                   onChange={(e) => {
@@ -510,7 +510,7 @@ function NodeEditorDetail({
           />
           <button
             type="submit"
-            className="btn btn-sm"
+            className="btn"
             disabled={!isTitleDirty || draftTitle.trim() === ""}
           >
             <Check size={13} aria-hidden="true" />
@@ -615,7 +615,7 @@ function NodeEditorDetail({
               <input
                 id="new-section-title-input"
                 type="text"
-                className="field-input"
+                className="field-input field-input--compact"
                 placeholder="Section title"
                 value={newSectionTitle}
                 onChange={(e) => {

@@ -136,7 +136,7 @@ export function WorkspaceSidebar({
             <input
               id="new-doc-title-input"
               type="text"
-              className="field-input"
+              className="field-input field-input--compact"
               placeholder="Document title"
               value={newDocTitle}
               onChange={(e) => {
@@ -275,7 +275,7 @@ export function WorkspaceSidebar({
             <input
               id="sidebar-new-root-title"
               type="text"
-              className="field-input"
+              className="field-input field-input--compact"
               placeholder="Section title"
               value={rootTitle}
               onChange={(e) => {
