@@ -3,6 +3,7 @@
 
 pub mod client;
 pub mod diagnostics;
+pub mod mdns;
 pub mod protocol;
 pub mod server;
 mod session;
@@ -12,6 +13,7 @@ pub use diagnostics::{
     format_redacted_line, weft_error_code, NoopDiagnosticSink, SyncDiagnosticEvent,
     SyncDiagnosticSink,
 };
+pub use mdns::{DiscoveredPeer, MdnsDiscovery, MDNS_SERVICE_TYPE};
 pub use protocol::{
     build_ws_config, decode_control_frame, encode_control_frame, format_endpoint, format_ws_url,
     strip_ipv6_brackets, ControlFrame, DEFAULT_IO_TIMEOUT_MS, DEFAULT_MAX_MESSAGE_BYTES,
