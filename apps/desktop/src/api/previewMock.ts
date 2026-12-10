@@ -268,7 +268,7 @@ function createDefaultPreviewState(): PreviewState {
                   latest_timestamp_ms: 1733801600000,
                 },
               ],
-              is_compound_or_conflict: false,
+              is_compound_or_conflict: true,
               rationales: ["NotProvided"],
             },
             {
@@ -301,7 +301,7 @@ function createDefaultPreviewState(): PreviewState {
                   latest_timestamp_ms: 1733801800000,
                 },
               ],
-              is_compound_or_conflict: false,
+              is_compound_or_conflict: true,
               rationales: ["NotProvided"],
             },
             {
@@ -319,7 +319,7 @@ function createDefaultPreviewState(): PreviewState {
                   latest_timestamp_ms: 1733801900000,
                 },
               ],
-              is_compound_or_conflict: false,
+              is_compound_or_conflict: true,
               rationales: ["NotProvided"],
             },
           ],
@@ -627,7 +627,18 @@ export const previewMock = {
   },
 
   async fetchPeerCatalog(_peer: PeerAddress): Promise<SharedDocSummary[]> {
-    return [];
+    return [
+      {
+        doc_id: "8f4b2a10-3e1c-4d2b-9a88-010203040599",
+        title: "Field Evaluation Notes (Peer)",
+        head_count: 4,
+      },
+      {
+        doc_id: "8f4b2a10-3e1c-4d2b-9a88-010203040501",
+        title: "Architecture Specification",
+        head_count: 6,
+      },
+    ];
   },
 
   async syncWithPeer(_peer: PeerAddress, docId: DocumentId): Promise<SyncSessionOutcome> {

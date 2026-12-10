@@ -1,0 +1,621 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  Check,
+  Copy,
+  Download,
+  Network,
+  Radio,
+  RefreshCw,
+  WifiOff,
+  X,
+} from "lucide-react";
+import { normalizeIpcError, weftClient } from "../api/weftClient";
+import type {
+  DiscoveredPeer,
+  DocumentId,
+  DocumentSummary,
+  IpcError,
+  PeerAddress,
+  SharedDocSummary,
+  SyncSessionOutcome,
+} from "../types/ipc";
+
+interface LanSyncModalProps {
+  onClose: () => void;
+  documents: DocumentSummary[];
+  localListenAddr: string;
+  mdnsEnabled: boolean;
+  onWorkspaceChanged: () => Promise<void>;
+  onOpenDocument?: (docId: DocumentId) => Promise<void>;
+  returnFocusTo?: HTMLElement | null;
+}
+
+function normalizeHost(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function formatPeerEndpoint(peer: PeerAddress): string {
+  const bare = normalizeHost(peer.host);
+  return bare.includes(":") ? `[${bare}]:${peer.port}` : `${bare}:${peer.port}`;
+}
+
+function parsePeerTarget(rawHost: string, rawPort: string): PeerAddress | null {
+  const trimmedHost = rawHost.trim();
+  const trimmedPort = rawPort.trim();
+
+  if (trimmedHost && !trimmedPort) {
+    const bracketedMatch = /^\[([^\]]+)\]:(\d+)$/.exec(trimmedHost);
+    if (bracketedMatch) {
+      const host = bracketedMatch[1].trim();
+      const port = Number(bracketedMatch[2]);
+      if (host && Number.isInteger(port) && port >= 1 && port <= 65535) {
+        return { host, port };
+      }
+      return null;
+    }
+
+    const ipv4OrNameMatch = /^([^:\s]+):(\d+)$/.exec(trimmedHost);
+    if (ipv4OrNameMatch) {
+      const host = ipv4OrNameMatch[1].trim();
+      const port = Number(ipv4OrNameMatch[2]);
+      if (host && Number.isInteger(port) && port >= 1 && port <= 65535) {
+        return { host, port };
+      }
+      return null;
+    }
+  }
+
+  const host = normalizeHost(trimmedHost);
+  if (!host || /\s/.test(host)) {
+    return null;
+  }
+  const port = Number(trimmedPort);
+  if (!trimmedPort || !Number.isInteger(port) || port < 1 || port > 65535) {
+    return null;
+  }
+  return { host, port };
+}
+
+export function LanSyncModal({
+  onClose,
+  documents,
+  localListenAddr,
+  mdnsEnabled,
+  onWorkspaceChanged,
+  onOpenDocument,
+  returnFocusTo,
+}: LanSyncModalProps) {
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const mountedRef = useRef(true);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  const [copiedAddr, setCopiedAddr] = useState(false);
+  const [sharingDocId, setSharingDocId] = useState<DocumentId | null>(null);
+
+  const [mdnsActive, setMdnsActive] = useState(mdnsEnabled);
+  const [mdnsBusy, setMdnsBusy] = useState(false);
+  const [peers, setPeers] = useState<DiscoveredPeer[]>([]);
+  const [peersLoading, setPeersLoading] = useState(false);
+
+  const [hostInput, setHostInput] = useState("");
+  const [portInput, setPortInput] = useState("");
+  const [selectedPeerEndpoint, setSelectedPeerEndpoint] = useState<string | null>(
+    null
+  );
+
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [queriedPeer, setQueriedPeer] = useState<PeerAddress | null>(null);
+  const [catalog, setCatalog] = useState<SharedDocSummary[] | null>(null);
+
+  const [syncingDocId, setSyncingDocId] = useState<DocumentId | null>(null);
+  const [syncOutcome, setSyncOutcome] = useState<SyncSessionOutcome | null>(
+    null
+  );
+  const [syncError, setSyncError] = useState<IpcError | null>(null);
+
+  useEffect(() => {
+    setMdnsActive(mdnsEnabled);
+  }, [mdnsEnabled]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const fallbackTarget =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    previousFocusRef.current = returnFocusTo ?? fallbackTarget;
+    closeBtnRef.current?.focus();
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        onCloseRef.current();
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      mountedRef.current = false;
+      window.removeEventListener("keydown", handleKeyDown);
+      if (previousFocusRef.current?.isConnected) {
+        previousFocusRef.current.focus();
+      }
+      previousFocusRef.current = null;
+    };
+  }, [returnFocusTo]);
+
+  const loadDiscoveredPeers = useCallback(async () => {
+    setPeersLoading(true);
+    try {
+      const nextPeers = await weftClient.listDiscoveredPeers();
+      if (mountedRef.current) {
+        setPeers(nextPeers);
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setSyncError(normalizeIpcError(err));
+      }
+    } finally {
+      if (mountedRef.current) {
+        setPeersLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (mdnsActive) {
+      void loadDiscoveredPeers();
+    }
+  }, [mdnsActive, loadDiscoveredPeers]);
+
+  async function handleCopyListenAddr() {
+    try {
+      await navigator.clipboard.writeText(localListenAddr);
+      if (mountedRef.current) {
+        setCopiedAddr(true);
+        window.setTimeout(() => {
+          if (mountedRef.current) setCopiedAddr(false);
+        }, 1600);
+      }
+    } catch {
+      if (mountedRef.current) setCopiedAddr(false);
+    }
+  }
+
+  async function handleToggleShare(docId: DocumentId, shared: boolean) {
+    setSharingDocId(docId);
+    setSyncError(null);
+    try {
+      await weftClient.setDocShared(docId, shared);
+      await onWorkspaceChanged();
+    } catch (err) {
+      if (mountedRef.current) {
+        setSyncError(normalizeIpcError(err));
+      }
+    } finally {
+      if (mountedRef.current) {
+        setSharingDocId(null);
+      }
+    }
+  }
+
+  async function handleToggleMdns(enabled: boolean) {
+    setMdnsBusy(true);
+    setSyncError(null);
+    try {
+      const active = await weftClient.toggleMdns(enabled);
+      if (!mountedRef.current) return;
+      setMdnsActive(active);
+      if (!active) {
+        setPeers([]);
+      }
+      await onWorkspaceChanged();
+    } catch (err) {
+      if (mountedRef.current) {
+        setSyncError(normalizeIpcError(err));
+      }
+    } finally {
+      if (mountedRef.current) {
+        setMdnsBusy(false);
+      }
+    }
+  }
+
+  function handleSelectPeer(peer: DiscoveredPeer) {
+    setHostInput(normalizeHost(peer.address.host));
+    setPortInput(String(peer.address.port));
+    setSelectedPeerEndpoint(formatPeerEndpoint(peer.address));
+    setSyncError(null);
+  }
+
+  async function handleFetchCatalog(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const target = parsePeerTarget(hostInput, portInput);
+    if (!target) {
+      setSyncError({
+        code: "InvalidOperation",
+        message:
+          "Enter a valid peer host (IPv4 or IPv6) and TCP port between 1 and 65535.",
+        recoverable: true,
+      });
+      return;
+    }
+
+    setCatalogLoading(true);
+    setSyncError(null);
+    setSyncOutcome(null);
+    try {
+      const list = await weftClient.fetchPeerCatalog(target);
+      if (!mountedRef.current) return;
+      setQueriedPeer(target);
+      setCatalog(list);
+    } catch (err) {
+      if (mountedRef.current) {
+        setSyncError(normalizeIpcError(err));
+      }
+    } finally {
+      if (mountedRef.current) {
+        setCatalogLoading(false);
+      }
+    }
+  }
+
+  async function handleSyncDoc(docId: DocumentId) {
+    const target = queriedPeer ?? parsePeerTarget(hostInput, portInput);
+    if (!target) {
+      setSyncError({
+        code: "InvalidOperation",
+        message: "Enter a valid peer host and port before starting sync.",
+        recoverable: true,
+      });
+      return;
+    }
+
+    setSyncingDocId(docId);
+    setSyncError(null);
+    setSyncOutcome(null);
+    try {
+      const outcome = await weftClient.syncWithPeer(target, docId);
+      if (!mountedRef.current) return;
+      setSyncOutcome(outcome);
+      await onWorkspaceChanged();
+    } catch (err) {
+      if (mountedRef.current) {
+        setSyncError(normalizeIpcError(err));
+      }
+    } finally {
+      if (mountedRef.current) {
+        setSyncingDocId(null);
+      }
+    }
+  }
+
+  function renderErrorBanner(err: IpcError) {
+    const isUnreachable = err.code === "PeerUnreachable";
+    const isInterrupted = err.code === "TransportInterrupted";
+    const title = isUnreachable
+      ? "Peer unreachable"
+      : isInterrupted
+        ? "Sync transfer interrupted"
+        : "Sync error";
+    const guidance = isUnreachable
+      ? "Local authoring continues unaffected. Check the peer IP:port address and verify the peer is listening on the LAN."
+      : isInterrupted
+        ? "Local authoring continues unaffected. Retry sync to resume from saved state."
+        : null;
+
+    return (
+      <div
+        className={`lan-alert${isInterrupted ? " lan-alert--warning" : " lan-alert--error"}`}
+        role="alert"
+      >
+        <div className="lan-alert-icon" aria-hidden="true">
+          {isUnreachable ? (
+            <WifiOff size={16} />
+          ) : isInterrupted ? (
+            <AlertTriangle size={16} />
+          ) : (
+            <AlertCircle size={16} />
+          )}
+        </div>
+        <div className="lan-alert-body">
+          <div className="lan-alert-title">{title}</div>
+          <div className="lan-alert-message">{err.message}</div>
+          {guidance && <div className="lan-alert-guidance">{guidance}</div>}
+        </div>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Dismiss sync alert"
+          onClick={() => setSyncError(null)}
+        >
+          <X size={14} aria-hidden="true" />
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="modal-backdrop"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
+    >
+      <div
+        className="modal-panel modal-panel--lan"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="lan-sync-modal-title"
+      >
+        <div className="modal-header-row">
+          <div className="lan-title-wrap">
+            <Network size={17} aria-hidden="true" />
+            <h2 id="lan-sync-modal-title" className="modal-title">
+              LAN Sync
+            </h2>
+          </div>
+          <button
+            ref={closeBtnRef}
+            type="button"
+            className="icon-btn"
+            aria-label="Close LAN Sync"
+            onClick={onClose}
+          >
+            <X size={15} aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="lan-modal-scroll">
+          {syncError && renderErrorBanner(syncError)}
+
+          {syncOutcome && (
+            <div className="lan-outcome-banner" role="status">
+              <Check size={15} aria-hidden="true" />
+              <div className="lan-outcome-text">
+                <strong>
+                  {syncOutcome.converged ? "Sync converged" : "Sync completed"}
+                </strong>
+                <span className="tabular-nums">
+                  {syncOutcome.rounds_completed} rounds ·{" "}
+                  {syncOutcome.bytes_sent} B sent ·{" "}
+                  {syncOutcome.bytes_received} B received
+                </span>
+              </div>
+              {onOpenDocument && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    void onOpenDocument(syncOutcome.doc_id).then(() => onClose());
+                  }}
+                >
+                  Open document
+                </button>
+              )}
+            </div>
+          )}
+
+          <section className="lan-section" aria-label="Local sharing">
+            <div className="lan-section-head">
+              <h3 className="lan-section-title">Local Endpoint & Sharing</h3>
+              <div className="lan-endpoint-pill">
+                <code className="mono-tabular">{localListenAddr}</code>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="Copy local listen endpoint"
+                  onClick={() => void handleCopyListenAddr()}
+                >
+                  {copiedAddr ? (
+                    <Check size={13} aria-hidden="true" />
+                  ) : (
+                    <Copy size={13} aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {documents.length === 0 ? (
+              <p className="setting-hint">
+                No local documents yet. Create or import a document before sharing
+                over LAN.
+              </p>
+            ) : (
+              <ul className="lan-share-list" aria-label="Local documents sharing">
+                {documents.map((doc) => (
+                  <li key={doc.doc_id}>
+                    <label className="lan-share-row">
+                      <span className="lan-share-check-label">
+                        <input
+                          type="checkbox"
+                          checked={doc.shared_for_session}
+                          disabled={sharingDocId === doc.doc_id}
+                          onChange={(e) =>
+                            void handleToggleShare(doc.doc_id, e.target.checked)
+                          }
+                        />
+                        <span className="lan-share-doc-title">{doc.title}</span>
+                      </span>
+                      <span
+                        className={`lan-share-state${doc.shared_for_session ? " lan-share-state--on" : ""}`}
+                      >
+                        {doc.shared_for_session ? "Shared" : "Private"}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="lan-section" aria-label="Peer discovery">
+            <div className="lan-section-head">
+              <label className="lan-mdns-toggle">
+                <input
+                  type="checkbox"
+                  checked={mdnsActive}
+                  disabled={mdnsBusy}
+                  onChange={(e) => void handleToggleMdns(e.target.checked)}
+                />
+                <Radio size={14} aria-hidden="true" />
+                <span>Optional mDNS discovery</span>
+              </label>
+
+              {mdnsActive && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={peersLoading}
+                  onClick={() => void loadDiscoveredPeers()}
+                >
+                  <RefreshCw size={12} aria-hidden="true" />
+                  <span>{peersLoading ? "Scanning..." : "Refresh peers"}</span>
+                </button>
+              )}
+            </div>
+
+            {mdnsActive ? (
+              peers.length === 0 ? (
+                <p className="setting-hint">
+                  No peers discovered on the subnet yet. You can always connect
+                  directly by IP:port below.
+                </p>
+              ) : (
+                <div className="lan-peer-picker" aria-label="Discovered peers">
+                  {peers.map((peer) => {
+                    const ep = formatPeerEndpoint(peer.address);
+                    const isPicked = selectedPeerEndpoint === ep;
+                    return (
+                      <button
+                        key={`${peer.instance_name}-${ep}`}
+                        type="button"
+                        className={`lan-peer-btn${isPicked ? " lan-peer-btn--selected" : ""}`}
+                        onClick={() => handleSelectPeer(peer)}
+                      >
+                        <span className="lan-peer-name">
+                          {peer.instance_name}
+                        </span>
+                        <code className="mono-tabular lan-peer-ep">{ep}</code>
+                      </button>
+                    );
+                  })}
+                </div>
+              )
+            ) : (
+              <p className="setting-hint">
+                mDNS is off. Enable it to browse nearby peers or enter a target
+                IPv4 / IPv6 address manually.
+              </p>
+            )}
+          </section>
+
+          <section className="lan-section" aria-label="Connect to peer">
+            <h3 className="lan-section-title">Target Peer & Shared Catalog</h3>
+            <form className="lan-target-form" onSubmit={handleFetchCatalog}>
+              <div className="lan-target-field lan-target-field--host">
+                <label htmlFor="lan-peer-host" className="setting-label">
+                  Peer host
+                </label>
+                <input
+                  id="lan-peer-host"
+                  type="text"
+                  className="field-input mono-tabular"
+                  placeholder="192.168.1.24 or ::1"
+                  value={hostInput}
+                  onChange={(e) => {
+                    setHostInput(e.target.value);
+                    setSelectedPeerEndpoint(null);
+                  }}
+                />
+              </div>
+
+              <div className="lan-target-field lan-target-field--port">
+                <label htmlFor="lan-peer-port" className="setting-label">
+                  Port
+                </label>
+                <input
+                  id="lan-peer-port"
+                  type="text"
+                  inputMode="numeric"
+                  className="field-input mono-tabular"
+                  placeholder="45123"
+                  value={portInput}
+                  onChange={(e) => {
+                    setPortInput(e.target.value);
+                    setSelectedPeerEndpoint(null);
+                  }}
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={catalogLoading}
+              >
+                {catalogLoading ? "Fetching..." : "Fetch catalog"}
+              </button>
+            </form>
+
+            {catalog !== null && queriedPeer && (
+              <div className="lan-catalog">
+                <div className="lan-catalog-meta">
+                  Shared catalog from{" "}
+                  <code className="mono-tabular">
+                    {formatPeerEndpoint(queriedPeer)}
+                  </code>
+                </div>
+                {catalog.length === 0 ? (
+                  <p className="setting-hint">
+                    Peer is reachable, but no documents are shared in its session.
+                  </p>
+                ) : (
+                  <ul className="lan-catalog-list">
+                    {catalog.map((remoteDoc) => (
+                      <li key={remoteDoc.doc_id} className="lan-catalog-item">
+                        <div className="lan-catalog-doc-info">
+                          <span className="lan-catalog-doc-title">
+                            {remoteDoc.title}
+                          </span>
+                          <span className="lan-catalog-doc-meta mono-tabular">
+                            {remoteDoc.doc_id.slice(0, 8)} ·{" "}
+                            {remoteDoc.head_count}{" "}
+                            {remoteDoc.head_count === 1 ? "head" : "heads"}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          aria-label={`Sync ${remoteDoc.title}`}
+                          disabled={syncingDocId === remoteDoc.doc_id}
+                          onClick={() => void handleSyncDoc(remoteDoc.doc_id)}
+                        >
+                          <Download size={12} aria-hidden="true" />
+                          <span>
+                            {syncingDocId === remoteDoc.doc_id
+                              ? "Syncing..."
+                              : "Sync"}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

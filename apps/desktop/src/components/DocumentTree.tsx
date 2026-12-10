@@ -13,12 +13,12 @@ interface DocumentTreeProps {
   facetsByNodeId: Map<NodeId, SemanticFacet[]>;
 }
 
-interface FacetSegmentMeta {
+export interface FacetSegmentMeta {
   key: string;
   label: string;
 }
 
-function getFacetMeta(facet: SemanticFacet): FacetSegmentMeta {
+export function getFacetMeta(facet: SemanticFacet): FacetSegmentMeta {
   if (facet === "Add") return { key: "add", label: "Add" };
   if (facet === "Delete") return { key: "delete", label: "Delete" };
   if ("Rename" in facet) return { key: "rename", label: "Rename" };
@@ -28,7 +28,7 @@ function getFacetMeta(facet: SemanticFacet): FacetSegmentMeta {
   return { key: "cycle-resolved", label: "CycleResolved" };
 }
 
-function uniqueFacetSegments(facets: SemanticFacet[]): FacetSegmentMeta[] {
+export function uniqueFacetSegments(facets: SemanticFacet[]): FacetSegmentMeta[] {
   const seen = new Set<string>();
   const out: FacetSegmentMeta[] = [];
   for (const facet of facets) {
