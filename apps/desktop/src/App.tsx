@@ -12,9 +12,10 @@ import { SettingsDialog } from "./components/SettingsDialog";
 import { TitleBar } from "./components/TitleBar";
 import { TombstoneModal } from "./components/TombstoneModal";
 import { WorkspaceSidebar } from "./components/WorkspaceSidebar";
+import { ZoomIndicator, usePageZoom } from "./components/ZoomIndicator";
 import type { EditorCommandKind, SectionMenuActions } from "./components/sectionMenu";
 import { collectBranchIds, collectSubtreeIds, reorderNeighbors } from "./outline";
-import { formatZoom, stepZoom, useDisplayPreferences } from "./preferences";
+import { stepZoom, useDisplayPreferences } from "./preferences";
 import { runDropletTransition, type DropletOrigin } from "./themeTransition";
 import type {
   DiffEntry,
@@ -70,8 +71,8 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { preferences, updatePreferences, resolved: resolvedPreferences } =
     useDisplayPreferences();
-  const [zoomHud, setZoomHud] = useState<{ level: number; key: number } | null>(null);
-  const zoomHudTimerRef = useRef<number | null>(null);
+  const [zoomHudNonce, setZoomHudNonce] = useState(0);
+  const appliedZoom = usePageZoom(preferences.zoom);
   const zoomRef = useRef(preferences.zoom);
   zoomRef.current = preferences.zoom;
   const settingsReturnFocusRef = useRef<HTMLElement | null>(null);
@@ -171,26 +172,13 @@ export function App() {
   );
 
   // Page zoom is native (Tauri webview zoom), so layout and pointer
-  // coordinates scale together.
-  useEffect(() => {
-    void weftClient.setPageZoom(preferences.zoom).catch(() => {});
-  }, [preferences.zoom]);
-
+  // coordinates scale together; usePageZoom applies it and reports when it lands.
   const changeZoom = useCallback(
     (level: number) => {
       updatePreferences({ zoom: level });
-      setZoomHud((prev) => ({ level, key: (prev?.key ?? 0) + 1 }));
-      if (zoomHudTimerRef.current !== null) window.clearTimeout(zoomHudTimerRef.current);
-      zoomHudTimerRef.current = window.setTimeout(() => setZoomHud(null), 1600);
+      setZoomHudNonce((n) => n + 1);
     },
     [updatePreferences]
-  );
-
-  useEffect(
-    () => () => {
-      if (zoomHudTimerRef.current !== null) window.clearTimeout(zoomHudTimerRef.current);
-    },
-    []
   );
 
   // Ctrl/⌘ + = / - / 0 and Ctrl + scroll (also what touchpad pinch sends).
@@ -1027,16 +1015,12 @@ export function App() {
         />
       )}
 
-      {zoomHud && (
-        <div key={zoomHud.key} className="zoom-hud" role="status">
-          <span className="mono-tabular">{formatZoom(zoomHud.level)}</span>
-          {zoomHud.level !== 1 && (
-            <button type="button" className="zoom-hud-reset" onClick={() => changeZoom(1)}>
-              Reset
-            </button>
-          )}
-        </div>
-      )}
+      <ZoomIndicator
+        level={preferences.zoom}
+        appliedZoom={appliedZoom}
+        nonce={zoomHudNonce}
+        onReset={() => changeZoom(1)}
+      />
 
       {errorBanner && (
         <div className="workspace-alert" role="alert" inert={workspaceInert}>

@@ -3342,28 +3342,59 @@ kbd {
   }
 }
 
-/* Zoom level indicator, shown while zooming. */
-.zoom-hud {
+/*
+ * Zoom level indicator (ZoomIndicator.tsx). Always mounted: it eases in on the
+ * first step, updates in place, and eases out when zooming stops. Page zoom
+ * scales it too, so it carries `zoom: 1 / applied level` and keeps one size;
+ * its offset follows the title bar, which does scale.
+ */
+.zoom-hud-layer {
   position: fixed;
-  top: calc(var(--titlebar-height) + 12px);
-  left: 50%;
+  top: 0;
+  left: 0;
+  right: 0;
   z-index: 110;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.zoom-hud {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   height: 32px;
-  padding: 0 6px 0 12px;
+  margin-top: calc(var(--titlebar-height) * var(--zoom-applied, 1) + 12px);
+  padding: 0 4px 0 12px;
   border-radius: 16px;
   background: var(--surface-popover);
   box-shadow: var(--shadow-popover);
   color: var(--ink-primary);
   font-size: 13px;
-  transform: translateX(-50%);
-  animation: weft-fade-drop var(--dur-menu) var(--ease-out);
+  pointer-events: auto;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px) scale(0.98);
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out),
+    visibility 0s linear var(--dur-fast);
 }
 
-.zoom-hud > span:only-child {
-  padding-right: 6px;
+.zoom-hud-layer[data-state="open"] .zoom-hud {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    opacity var(--dur-menu) var(--ease-out),
+    transform var(--dur-menu) var(--ease-out),
+    visibility 0s;
+}
+
+/* Four mono columns fit 100%, so 90% to 200% never changes the pill's width. */
+.zoom-hud-level {
+  min-width: 4ch;
+  text-align: center;
 }
 
 .zoom-hud-reset {
@@ -3376,10 +3407,20 @@ kbd {
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
 }
 
-.zoom-hud-reset:hover {
+.zoom-hud-reset:hover:not(:disabled) {
   background: var(--surface-pressed);
+}
+
+/* At 100% there is nothing to reset; the button dims and keeps its place. */
+.zoom-hud-reset:disabled {
+  background: transparent;
+  color: var(--ink-faint);
+  cursor: default;
 }
 
 /*

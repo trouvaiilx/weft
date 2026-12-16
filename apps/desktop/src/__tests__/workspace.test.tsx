@@ -1179,7 +1179,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(1));
     fireEvent.wheel(window, { deltaY: 100, ctrlKey: true });
     await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(0.9));
-    fireEvent.click(screen.getByRole("button", { name: /^reset$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^reset zoom$/i }));
     await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(1));
     expect(JSON.parse(localStorage.getItem("weft.displayPreferences") ?? "{}").zoom).toBe(1);
 
@@ -1192,6 +1192,50 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     fireEvent.click(within(reopened).getByRole("button", { name: /open lan sync/i }));
     expect(await screen.findByRole("dialog", { name: /lan sync/i })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: /settings/i })).not.toBeInTheDocument();
+  });
+
+  it("keeps one zoom indicator through a run of steps and counter-scales it once the webview zoom lands", async () => {
+    buildFixtureState({ studyMode: "Review" });
+    const { container } = render(<App />);
+    await screen.findByRole("banner");
+    await waitFor(() => expect(setZoomMock).toHaveBeenCalledWith(1));
+    const layer = container.querySelector<HTMLElement>(".zoom-hud-layer");
+    const pill = container.querySelector<HTMLElement>(".zoom-hud");
+    if (!layer || !pill) throw new Error("zoom indicator missing");
+    expect(layer).toHaveAttribute("data-state", "closed");
+    expect(pill).toHaveAttribute("inert");
+
+    fireEvent.keyDown(window, { key: "=", ctrlKey: true });
+    await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(1.1));
+    expect(layer).toHaveAttribute("data-state", "open");
+    expect(pill).not.toHaveAttribute("inert");
+    expect(screen.getByText("Zoom 110%")).toHaveAttribute("role", "status");
+
+    // The webview reports its new zoom with a resize; only then does the pill
+    // counter-scale, so it never shows at the wrong size for a frame.
+    expect(Number(pill.style.zoom)).toBeCloseTo(1);
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(Number(pill.style.zoom)).toBeCloseTo(1 / 1.1);
+    expect(layer.style.getPropertyValue("--zoom-applied")).toBe("1.1");
+
+    // The next step updates the same element in place: no remount, no re-pop.
+    fireEvent.keyDown(window, { key: "=", ctrlKey: true });
+    await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(1.25));
+    expect(container.querySelector(".zoom-hud")).toBe(pill);
+    expect(pill).toHaveTextContent("125%");
+
+    // At 100% Reset stays in place, dimmed, so the pill keeps its width.
+    fireEvent.keyDown(window, { key: "0", ctrlKey: true });
+    await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(1));
+    expect(within(pill).getByRole("button", { name: /reset zoom/i })).toBeDisabled();
+
+    // It eases out once zooming stops.
+    await waitFor(() => expect(layer).toHaveAttribute("data-state", "closed"), {
+      timeout: 2500,
+    });
+    expect(pill).toHaveAttribute("inert");
   });
 
   it("defaults the theme to the system and follows it until a theme is picked", async () => {
