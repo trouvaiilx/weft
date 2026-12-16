@@ -17,6 +17,7 @@ const {
   isMaximizedMock,
   closeWindowMock,
   onResizedMock,
+  setZoomMock,
 } = vi.hoisted(() => ({
   invokeMock: vi.fn(),
   openDialogMock: vi.fn(),
@@ -26,6 +27,7 @@ const {
   isMaximizedMock: vi.fn().mockResolvedValue(false),
   closeWindowMock: vi.fn().mockResolvedValue(undefined),
   onResizedMock: vi.fn().mockResolvedValue(() => {}),
+  setZoomMock: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -40,6 +42,10 @@ vi.mock("@tauri-apps/api/window", () => ({
     close: closeWindowMock,
     onResized: onResizedMock,
   }),
+}));
+
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({ setZoom: setZoomMock }),
 }));
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({
@@ -399,7 +405,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     });
   });
 
-  it("renders custom frameless TitleBar controls and SettingsPopover without StudyMode chrome banners", async () => {
+  it("renders custom frameless TitleBar controls and the Settings dialog without StudyMode chrome banners", async () => {
     buildFixtureState({ studyMode: "Review" });
     const { container } = render(<App />);
 
@@ -420,14 +426,19 @@ describe("Weft Desktop 3-pane authoring shell", () => {
 
     fireEvent.click(within(titlebar).getByRole("button", { name: /settings/i }));
     const popover = await screen.findByRole("dialog", { name: /settings/i });
+    expect(popover).toHaveAttribute("aria-modal", "true");
+    expect(container.querySelector(".workspace-grid")).toHaveAttribute("inert");
+    const nav = within(popover).getByRole("navigation", { name: /settings sections/i });
 
+    fireEvent.click(within(popover).getByRole("button", { name: /dark theme/i }));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+
+    fireEvent.click(within(nav).getByRole("button", { name: /local network/i }));
     expect(within(popover).getByText("0.0.0.0:45123")).toBeInTheDocument();
     fireEvent.click(within(popover).getByRole("button", { name: /copy/i }));
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith("0.0.0.0:45123");
 
-    fireEvent.click(within(popover).getByRole("button", { name: /dark/i }));
-    expect(document.documentElement.dataset.theme).toBe("dark");
-
+    fireEvent.click(within(nav).getByRole("button", { name: /profile/i }));
     const nameInput = within(popover).getByLabelText(/display name/i);
     fireEvent.change(nameInput, { target: { value: "Dr. Alice" } });
     fireEvent.click(within(popover).getByRole("button", { name: /save name/i }));
@@ -437,6 +448,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       });
     });
 
+    fireEvent.click(within(nav).getByRole("button", { name: /review/i }));
     fireEvent.click(within(popover).getByRole("radio", { name: /silentmerge/i }));
     await waitFor(() => {
       expect(invokeMock).toHaveBeenCalledWith("set_study_mode", {
@@ -447,6 +459,10 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     await waitFor(() => {
       expect(container.querySelector(".provenance-thread-pip")).toBeNull();
     });
+
+    fireEvent.click(within(popover).getByRole("button", { name: /close settings/i }));
+    expect(screen.queryByRole("dialog", { name: /settings/i })).not.toBeInTheDocument();
+    expect(container.querySelector(".workspace-grid")).not.toHaveAttribute("inert");
     expect(within(titlebar).queryByText(/silentmerge/i)).not.toBeInTheDocument();
   });
 
@@ -563,6 +579,9 @@ describe("Weft Desktop 3-pane authoring shell", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /settings/i }));
     const popover = await screen.findByRole("dialog", { name: /settings/i });
+    fireEvent.change(within(popover).getByRole("searchbox", { name: /search settings/i }), {
+      target: { value: "study" },
+    });
     fireEvent.click(within(popover).getByRole("radio", { name: /silentmerge/i }));
 
     await waitFor(() => {
@@ -1010,6 +1029,123 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     ).toBeInTheDocument();
   });
 
+  it("opens Settings as a centred dialog with search, fonts, accessibility and zoom by keyboard or Ctrl + scroll", async () => {
+    buildFixtureState({ studyMode: "Review" });
+    const { container } = render(<App />);
+    const titlebar = await screen.findByRole("banner");
+    const trigger = within(titlebar).getByRole("button", { name: /settings/i });
+    await waitFor(() => expect(setZoomMock).toHaveBeenCalledWith(1));
+
+    // Ctrl + , opens Settings with focus in the search box.
+    trigger.focus();
+    fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+    const dialog = await screen.findByRole("dialog", { name: /settings/i });
+    const search = within(dialog).getByRole("searchbox", { name: /search settings/i });
+    expect(search).toHaveFocus();
+
+    // Search filters rows across every section.
+    fireEvent.change(search, { target: { value: "dyslexia" } });
+    expect(
+      within(dialog).getByRole("switch", { name: /dyslexia-friendly reading/i })
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /^interface font/i })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /^zoom/i })).not.toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "qwertyuiop" } });
+    expect(within(dialog).getByText(/no settings match/i)).toBeInTheDocument();
+    // Escape in a filled search box clears it before it closes anything.
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(search).toHaveValue("");
+    expect(screen.getByRole("dialog", { name: /settings/i })).toBeInTheDocument();
+
+    // Interface and document fonts are separate choices.
+    fireEvent.click(within(dialog).getByRole("button", { name: /^interface font/i }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /opendyslexic/i }));
+    await waitFor(() =>
+      expect(document.documentElement.dataset.interfaceFont).toBe("opendyslexic")
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: /^document font/i }));
+    const literata = await screen.findByRole("menuitemradio", { name: /literata/i });
+    expect(literata).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(literata);
+    await waitFor(() => expect(document.documentElement.dataset.documentFont).toBe("literata"));
+    fireEvent.click(within(dialog).getByRole("button", { name: /^document text size/i }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /18 px/i }));
+    await waitFor(() =>
+      expect(document.documentElement.style.getPropertyValue("--document-font-size")).toBe(
+        "18px"
+      )
+    );
+
+    // Accessibility.
+    const nav = within(dialog).getByRole("navigation", { name: /settings sections/i });
+    fireEvent.click(within(nav).getByRole("button", { name: /accessibility/i }));
+    fireEvent.click(within(dialog).getByRole("button", { name: /^motion/i }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /reduced/i }));
+    await waitFor(() => expect(document.documentElement.dataset.motion).toBe("reduce"));
+    fireEvent.click(within(dialog).getByRole("button", { name: /^contrast/i }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /increased/i }));
+    await waitFor(() => expect(document.documentElement.dataset.contrast).toBe("more"));
+    const spacing = within(dialog).getByRole("switch", { name: /relaxed reading spacing/i });
+    fireEvent.click(spacing);
+    expect(spacing).toHaveAttribute("aria-checked", "true");
+    expect(document.documentElement.dataset.readingSpacing).toBe("relaxed");
+    fireEvent.click(within(dialog).getByRole("switch", { name: /always show row actions/i }));
+    expect(document.documentElement.dataset.rowActions).toBe("always");
+
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem("weft.displayPreferences") ?? "{}")).toMatchObject({
+        interfaceFont: "opendyslexic",
+        documentFont: "literata",
+        documentTextSize: 18,
+        motion: "reduce",
+        contrast: "more",
+        relaxedSpacing: true,
+        rowActions: "always",
+      })
+    );
+
+    // Escape closes Settings and hands focus back to its trigger.
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: /settings/i })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    expect(container.querySelector(".workspace-grid")).not.toHaveAttribute("inert");
+
+    // Zoom by keyboard.
+    setZoomMock.mockClear();
+    fireEvent.keyDown(window, { key: "=", ctrlKey: true });
+    await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(1.1));
+    expect(screen.getByText("110%")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "-", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "-", ctrlKey: true });
+    await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(0.9));
+    fireEvent.keyDown(window, { key: "0", ctrlKey: true });
+    await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(1));
+
+    // Ctrl + scroll zooms and keeps the page from scrolling; plain scroll does not zoom.
+    setZoomMock.mockClear();
+    expect(fireEvent.wheel(window, { deltaY: 40 })).toBe(true);
+    expect(fireEvent.wheel(window, { deltaY: -100, ctrlKey: true })).toBe(false);
+    await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(1.1));
+    expect(setZoomMock).toHaveBeenCalledTimes(1);
+    fireEvent.wheel(window, { deltaY: 100, ctrlKey: true });
+    await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(1));
+    fireEvent.wheel(window, { deltaY: 100, ctrlKey: true });
+    await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(0.9));
+    fireEvent.click(screen.getByRole("button", { name: /^reset$/i }));
+    await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(1));
+    expect(JSON.parse(localStorage.getItem("weft.displayPreferences") ?? "{}").zoom).toBe(1);
+
+    // LAN Sync from Settings replaces the dialog rather than stacking on it.
+    fireEvent.click(trigger);
+    const reopened = await screen.findByRole("dialog", { name: /settings/i });
+    fireEvent.change(within(reopened).getByRole("searchbox", { name: /search settings/i }), {
+      target: { value: "lan" },
+    });
+    fireEvent.click(within(reopened).getByRole("button", { name: /open lan sync/i }));
+    expect(await screen.findByRole("dialog", { name: /lan sync/i })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: /settings/i })).not.toBeInTheDocument();
+  });
+
   it("defaults the theme to the system and follows it until a theme is picked", async () => {
     const listeners = new Set<(event: MediaQueryListEvent) => void>();
     let systemDark = true;
@@ -1047,12 +1183,12 @@ describe("Weft Desktop 3-pane authoring shell", () => {
 
       fireEvent.click(within(titlebar).getByRole("button", { name: /settings/i }));
       const popover = await screen.findByRole("dialog", { name: /settings/i });
-      expect(within(popover).getByRole("button", { name: /system/i })).toHaveAttribute(
+      expect(within(popover).getByRole("button", { name: /system theme/i })).toHaveAttribute(
         "aria-pressed",
         "true"
       );
 
-      fireEvent.click(within(popover).getByRole("button", { name: /dark/i }));
+      fireEvent.click(within(popover).getByRole("button", { name: /dark theme/i }));
       expect(document.documentElement.dataset.theme).toBe("dark");
       expect(localStorage.getItem("weft.themePreference")).toBe("dark");
 

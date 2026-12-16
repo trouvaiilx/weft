@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-16T22:40:00Z",
+  "generatedAt": "2026-12-16T23:30:00Z",
   "title": "Design System: Weft Desktop",
   "seededFrom": {
     "seed": "seed:21027340773bf123",
@@ -175,7 +175,7 @@
     "typographyMeta": {
       "headline": {
         "displayName": "Node Title",
-        "purpose": "Inline editable node title in NodeEditor (Segoe UI Variable Display, 26px/600)."
+        "purpose": "Inline editable node title in NodeEditor (26px/600), set in the document font."
       },
       "title": {
         "displayName": "Dialog Title",
@@ -191,7 +191,7 @@
       },
       "editor-body": {
         "displayName": "Editor Body",
-        "purpose": "Plain-text section body at 15px/1.7 in the 720px column."
+        "purpose": "Plain-text section body in the 720px column, set in the document font at the chosen size (15px/1.7 by default)."
       },
       "label": {
         "displayName": "Label",
@@ -200,6 +200,14 @@
       "mono": {
         "displayName": "Mono Tabular",
         "purpose": "Change hashes, counts, IP:port endpoints and short IDs only."
+      },
+      "interface-font": {
+        "displayName": "Interface Font",
+        "purpose": "--font-sans/--font-display: chrome, sidebar, menus, buttons, dialogs, review digest chrome. System (default), Inter, Atkinson Hyperlegible Next, OpenDyslexic."
+      },
+      "document-font": {
+        "displayName": "Document Font",
+        "purpose": "--font-document: section title and body, rationale note, Before/After excerpts, rationale quotes, deleted-section text. Match interface (default), Literata, Monospace, Atkinson Hyperlegible Next, OpenDyslexic. Bundled Latin subsets under SIL OFL 1.1."
       }
     },
     "shadows": [
@@ -211,7 +219,7 @@
       {
         "name": "popover",
         "value": "0 0 0 1px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.1), 0 2px 6px rgba(0, 0, 0, 0.05)",
-        "purpose": "App menus and the settings popover (light)."
+        "purpose": "App menus and the Settings dialog (light)."
       },
       {
         "name": "modal",
@@ -221,7 +229,7 @@
       {
         "name": "dark-popover",
         "value": "0 0 0 1px rgba(255, 255, 255, 0.06), 0 12px 32px rgba(0, 0, 0, 0.5)",
-        "purpose": "App menus and the settings popover (dark)."
+        "purpose": "App menus and the Settings dialog (dark)."
       },
       {
         "name": "dark-modal",
@@ -244,6 +252,16 @@
         "name": "entrance",
         "value": "280ms cubic-bezier(0.22, 1, 0.36, 1)",
         "purpose": "Editor column, modals and digest cards (40ms stagger, max six)."
+      },
+      {
+        "name": "theme-droplet",
+        "value": "820ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Theme change: View Transition whose new snapshot is revealed by a radial mask growing from the click point, soft edge = outer 18% of the radius. Instant when motion is reduced or View Transitions are unavailable."
+      },
+      {
+        "name": "reduced",
+        "value": "1ms",
+        "purpose": "Settings → Accessibility → Motion: Reduced (or System with the OS reducing motion) makes every animation and transition instant via data-motion=\"reduce\"."
       }
     ],
     "breakpoints": [
@@ -325,7 +343,8 @@
       "One neutral ramp in both themes: chrome a step off the page, the page white (light) or `#1a1a1a` (dark), floating layers lifted by shadow.",
       "Primary actions are **ink**: near-black in light, off-white in dark. Teal is the single accent and is spent only on focus, caret, text selection and checked controls.",
       "Seven facet hues follow the diff convention people already read (green added, blue edited, red deleted, then violet rename, amber move, cyan rescued, pink cycle-resolved). Each is always paired with a word.",
-      "The theme follows the operating system by default (`System`, `Light`, `Dark` in Settings) and is resolved before first paint so a dark desktop never flashes white.",
+      "The theme follows the operating system by default (`System`, `Light`, `Dark` in Settings) and is resolved before first paint so a dark desktop never flashes white. Changing it spreads the new theme from the click point like a drop landing on water.",
+      "Reading comfort is the user's: interface and document fonts are chosen separately (OpenDyslexic and Atkinson Hyperlegible included), with document text size, zoom (`Ctrl` + scroll), motion, contrast and reading spacing in a centred Settings dialog.",
       "Every surface the user can right-click answers with Weft's own menu; the browser's Back/Reload/Print menu never appears.",
       "`Review` and `SilentMerge` keep identical authoring and LAN-sync ergonomics; `SilentMerge` drops the drawer, counts and provenance pips."
     ],
@@ -356,7 +375,8 @@
       "**Do** give every right-clickable or `⋯` target the same menu, reachable by mouse, `Shift+F10` and the Menu key.",
       "**Do** keep inputs and standard buttons at `32px` side by side, and truncate labels on the inner text span.",
       "**Do** omit the drawer, counts and pips entirely in `SilentMerge` while keeping editing and LAN sync identical.",
-      "**Do** keep text and badges at ≥ 4.5:1 in both themes and pair every hue with a word."
+      "**Do** keep text and badges at ≥ 4.5:1 in both themes and pair every hue with a word.",
+      "**Do** route new reading surfaces through `--font-document` and new chrome through `--font-sans`, so both font choices keep meaning what they say."
     ],
     "donts": [
       "**Don't** tint chrome or surfaces with the accent, or fill primary buttons with colour.",

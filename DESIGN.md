@@ -128,6 +128,7 @@ motion:
   feedback: "140ms"
   menu: "160ms"
   entrance: "280ms"
+  theme-droplet: "820ms cubic-bezier(0.16, 1, 0.3, 1)"
 components:
   button-primary:
     backgroundColor: "{colors.primary-ink-fill}"
@@ -195,6 +196,17 @@ components:
     rounded: "{rounded.lg}"
     padding: "24px"
     width: "440px"
+  settings-dialog:
+    backgroundColor: "{colors.surface-popover}"
+    textColor: "{colors.ink-primary}"
+    rounded: "{rounded.lg}"
+    width: "880px"
+    height: "640px"
+  settings-row:
+    backgroundColor: "transparent"
+    textColor: "{colors.ink-primary}"
+    padding: "12px 0"
+    height: "56px"
   titlebar:
     backgroundColor: "{colors.chrome-graphite}"
     textColor: "{colors.ink-primary}"
@@ -215,7 +227,8 @@ Weft Desktop is an offline-first outline editor where a small LAN group catches 
 - One neutral ramp in both themes: chrome a step off the page, the page white (light) or `#1a1a1a` (dark), floating layers lifted by shadow.
 - Primary actions are **ink**: near-black in light, off-white in dark. Teal is the single accent and is spent only on focus, caret, text selection and checked controls.
 - Seven facet hues follow the diff convention people already read (green added, blue edited, red deleted, then violet rename, amber move, cyan rescued, pink cycle-resolved). Each is always paired with a word.
-- The theme follows the operating system by default (`System`, `Light`, `Dark` in Settings) and is resolved before first paint so a dark desktop never flashes white.
+- The theme follows the operating system by default (`System`, `Light`, `Dark` in Settings) and is resolved before first paint so a dark desktop never flashes white. Changing it spreads the new theme from the click point like a drop landing on water.
+- Reading comfort is the user's: interface and document fonts are chosen separately (OpenDyslexic and Atkinson Hyperlegible included), along with document text size, zoom (`Ctrl` + scroll), motion, contrast and reading spacing.
 - Every surface the user can right-click answers with Weft's own menu; the browser's Back/Reload/Print menu never appears.
 - `Review` and `SilentMerge` keep identical authoring and LAN-sync ergonomics; `SilentMerge` drops the drawer, counts and provenance pips.
 
@@ -248,20 +261,27 @@ Weft Desktop is an offline-first outline editor where a small LAN group catches 
 ## Typography
 
 **UI font:** `Segoe UI Variable Text` (falls back to `Segoe UI`, `system-ui`, `-apple-system`).
-**Display font:** `Segoe UI Variable Display` for the node title, modal titles and empty-state headings.
+**Display font:** `Segoe UI Variable Display` for modal titles and empty-state headings.
 **Mono font:** `Cascadia Mono` with tabular figures.
+
+### Interface and document fonts
+Two separate choices in Settings → Appearance, because operating the app and reading a document are different jobs:
+- **Interface** (`--font-sans`, `--font-display`): title bar, sidebar and outline rows, menus, buttons, dialogs and the review digest's chrome. `System` (default), `Inter`, `Atkinson Hyperlegible`, `OpenDyslexic`.
+- **Document** (`--font-document`, `--font-document-display`): the section title and body you write, the rationale note, `Before`/`After` excerpts, rationale quotes and deleted-section text. `Match interface` (default), `Literata` (screen serif), `Monospace`, `Atkinson Hyperlegible`, `OpenDyslexic`. Serif and mono are offered only here; a serif or mono menu is harder to scan.
+- Bundled faces are self-hosted Latin subsets (`public/fonts`, SIL OFL 1.1, licences alongside), `font-display: swap`; other scripts fall back to the system font. Each option in the picker is drawn in its own face.
+- **Dyslexia-friendly reading** (Accessibility) sets OpenDyslexic for both and turns on relaxed spacing in one switch.
 
 ### Hierarchy
 - **Headline** (`600`, `26px`, `1.2`, `-0.01em`): the editable node title, borderless at rest.
 - **Title** (`600`, `18px`): modal headers and empty-state headings.
 - **Section heading** (`600`, `13px`): pane headers, LAN sections, the rationale checkpoint.
-- **Editor body** (`400`, `15px`, `1.7`): plain-text section body; it grows with its text where `field-sizing: content` is supported.
+- **Editor body** (`400`, `15px` by default, `1.7`): plain-text section body; it grows with its text where `field-sizing: content` is supported. Size is a setting (`14`–`20px`); relaxed spacing raises line height to `2`, letter spacing to `0.06em` and word spacing to `0.16em` (within WCAG 1.4.12).
 - **Body** (`400`, `13px`): shell, rows, menus, descriptions.
 - **Label** (`500`, `11px`–`12px`): sidebar headings, filter chips, facet chips, contributor chips. Sentence case, no tracking.
 - **Mono** (`400`, `11px`–`12px`, tabular): change hashes, counts, `IP:port`, short IDs.
 
 ### Named rules
-**The Fixed Scale Rule.** Product type uses fixed pixel sizes; nothing scales fluidly.
+**The Fixed Scale Rule.** Product type uses fixed pixel sizes; nothing scales fluidly. Users scale the whole app with zoom (`67%`–`200%`, native webview zoom) or the document text size, never the layout by viewport.
 **The Monospace Scope Rule.** Monospace is for machine identifiers and counts only, never prose.
 
 ## Layout
@@ -275,7 +295,7 @@ Weft Desktop is an offline-first outline editor where a small LAN group catches 
 
 ## Elevation & Depth
 
-Resting panes are flat and separated by hairlines. Cards carry a one-pixel hairline and, in light mode only, a barely-there `0 1px 2px` shadow; dark mode drops card and control shadows entirely. Floating layers (app menus, the settings popover, modals) carry a hairline ring plus a soft drop shadow so they read above any surface.
+Resting panes are flat and separated by hairlines. Cards carry a one-pixel hairline and, in light mode only, a barely-there `0 1px 2px` shadow; dark mode drops card and control shadows entirely. Floating layers (app menus, the Settings dialog, modals, the zoom indicator) carry a hairline ring plus a soft drop shadow so they read above any surface.
 
 - **Popover / menu:** `0 0 0 1px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.10), 0 2px 6px rgba(0,0,0,.05)` light; `0 0 0 1px rgba(255,255,255,.06), 0 12px 32px rgba(0,0,0,.5)` dark.
 - **Modal:** `0 0 0 1px rgba(0,0,0,.04), 0 24px 56px rgba(0,0,0,.16)` light; `0 0 0 1px rgba(255,255,255,.06), 0 24px 64px rgba(0,0,0,.6)` dark, over a dimmed backdrop.
@@ -292,7 +312,10 @@ Resting panes are flat and separated by hairlines. Cards carry a one-pixel hairl
 
 ## Motion
 
-One curve, `cubic-bezier(0.22, 1, 0.36, 1)`. Feedback `140ms`; menus, popovers, inline panels and tree groups `160ms` (menus fade in from `0.97` scale at the pointer or anchor corner); entrances `280ms` fade-and-rise, digest cards staggered `40ms` for at most six. Presses scale to `0.98`. Only colour, opacity, transform and shadow animate. `prefers-reduced-motion: reduce` makes everything instant.
+One curve, `cubic-bezier(0.22, 1, 0.36, 1)`. Feedback `140ms`; menus, popovers, inline panels and tree groups `160ms` (menus fade in from `0.97` scale at the pointer or anchor corner); entrances `280ms` fade-and-rise, digest cards staggered `40ms` for at most six. Presses scale to `0.98`. Only colour, opacity, transform and shadow animate.
+
+- **Theme droplet:** a theme change is a View Transition. The new theme's snapshot is revealed through a radial mask centred on the click (the control's centre for keyboard use), `820ms` on `cubic-bezier(0.16, 1, 0.3, 1)`: a fast impact, then a long settle. The mask's soft edge is the outer `18%` of the radius, so it widens as it spreads, like a ripple. Where View Transitions are missing, or motion is reduced, the theme switches at once.
+- **Reduced motion:** Settings → Accessibility → Motion (`System`, `Reduced`, `Full`). Reduced, or `System` with the OS reducing motion, makes every transition instant.
 
 ## Components
 
@@ -329,7 +352,12 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
 ### Navigation
 - **Title bar (`40px`):** Weft mark (ink warp, teal weft), active document title in the drag region, ghost `LAN Sync` and `Settings`, `46px` Windows-style window controls with the red close hover.
 - **Sidebar:** sentence-case headings with `+`/`⋯`; documents show a file glyph and a mono unreviewed count; the outline has hairline indent guides, a rotating caret, surface-step selection, full arrow-key navigation and typeahead. Empty states offer the next action inline. The footer shows the live listen endpoint with a green dot (the signature detail) and the discovery mode.
-- **Settings:** `System / Light / Dark` segmented control with a hint naming the theme the system currently resolves to.
+- **Settings (`Ctrl+,` or the title bar):** a centred `880×640` dialog over a dimmed, inert workspace, modelled on desktop settings windows. Left column: a search box (filters every setting by name and keywords across sections; `Esc` clears it first) and sections in three groups: Appearance · Accessibility | Profile · Review · Local network | Keyboard shortcuts · About. Right column: sentence-case group headings and `56px` rows (label, muted one-line description, control on the right).
+  - **Appearance:** Theme (icon segmented control: monitor, sun, moon; the hint names what `System` resolves to), Zoom, Interface font, Document font, Document text size, and a live preview card.
+  - **Accessibility:** Dyslexia-friendly reading, Motion, Contrast (`Increased` darkens secondary text, borders and focus, keeping hues), Relaxed reading spacing, Always show row actions (keeps the `⋯` buttons visible).
+  - Dropdowns are ghost buttons that open the app menu with `menuitemradio` options, each with a description line. Toggles are `36×20` switches (`role="switch"`), teal when on.
+  - Preferences are per-installation (`localStorage`) and applied before first paint; they never touch documents.
+- **Zoom:** `Ctrl` + scroll (and touchpad pinch), `Ctrl` `=` / `-` / `0`, or the Settings select. Steps `67`–`200%`. A transient pill under the title bar shows the level with `Reset`.
 
 ### Weft Provenance Thread
 Changed outline rows carry `4px` stacked facet pips in an `8px` slot; the matching digest card carries the same hues as a `4px` rail down its left edge. Compound or multi-author changes stack one bar per facet and add a `Compound / Conflict` chip. In `Review`, a collapsed parent rolls up its descendants' facets at half opacity; `SilentMerge` hides every pip.
@@ -342,6 +370,7 @@ Changed outline rows carry `4px` stacked facet pips in an `8px` slot; the matchi
 - **Do** keep inputs and standard buttons at `32px` side by side, and truncate labels on the inner text span.
 - **Do** omit the drawer, counts and pips entirely in `SilentMerge` while keeping editing and LAN sync identical.
 - **Do** keep text and badges at ≥ 4.5:1 in both themes and pair every hue with a word.
+- **Do** route new reading surfaces through `--font-document` and new chrome through `--font-sans`, so both font choices keep meaning what they say.
 
 ### Don't
 - **Don't** tint chrome or surfaces with the accent, or fill primary buttons with colour.

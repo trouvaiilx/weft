@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "files": [
+          "apps/desktop/src/styles/tokens.css"
+        ],
+        "createdAt": "2026-12-16T15:27:41.877Z",
+        "reason": "Opt-in interface font in Settings; the default stays the platform system font"
+      }
+    ]
+  }
+}
