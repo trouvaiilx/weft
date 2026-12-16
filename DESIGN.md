@@ -196,6 +196,12 @@ components:
     rounded: "{rounded.lg}"
     padding: "24px"
     width: "440px"
+  delete-document-dialog:
+    backgroundColor: "{colors.surface-popover}"
+    textColor: "{colors.ink-primary}"
+    rounded: "{rounded.lg}"
+    padding: "24px"
+    width: "480px"
   settings-dialog:
     backgroundColor: "{colors.surface-popover}"
     textColor: "{colors.ink-primary}"
@@ -243,7 +249,7 @@ Weft Desktop is an offline-first outline editor where a small LAN group catches 
 - **Hairlines** (`hairline-subtle`, `hairline-strong`, `hairline-selected`): structural dividers, control borders, and the outline that marks a row whose menu is open.
 
 ### Primary and accent
-- **Ink primary** (`primary-ink-fill` / `dark-primary-ink-fill`): `Mark reviewed`, `Add section`, `Create document`, `Fetch catalog`, the title save once dirty, and `Save rationale checkpoint` once a note is typed.
+- **Ink primary** (`primary-ink-fill` / `dark-primary-ink-fill`): `Mark reviewed`, `Add section`, `Create document`, `Rename` (document), `Fetch catalog`, the title save once dirty, and `Save rationale checkpoint` once a note is typed.
 - **Teal accent** (`accent-teal` / `dark-accent-teal`): focus rings, text-field focus halo (`accent-teal-tint`), caret, text selection (`selection-teal`), checkboxes, and the thread stroke in the Weft mark. Nothing else.
 
 ### Status
@@ -331,7 +337,7 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
 - One menu surface for every context: `30px` items with a `16px` icon column, label, and a right-aligned shortcut (`Ctrl+Shift+Z` on Windows/Linux, glyphs on macOS, exposed as `aria-keyshortcuts`). Separators group related actions; the destructive action is last and red. Disabled items stay visible and dimmed so the menu's shape never shifts.
 - `role="menu"` with `menuitem` / `menuitemcheckbox`; focus moves to the first enabled item; `↑ ↓ Home End`, first-letter typeahead, `Enter`/`Space` to run, `Esc` or `Tab` to close with focus returned to the trigger. Menus open at the pointer for right-clicks and under the row for `⋯`, `Shift+F10` and the Menu key, flipping and clamping to stay `8px` inside the window.
 - **Where the user right-clicks decides the menu:**
-  - Document row → Open, Share over LAN…, Export .weft…, Export with my review frontier….
+  - Document row → Open, Rename… (`F2`), Share over LAN…, Export .weft…, Export with my review frontier…, Delete… (`Delete`; `⌘⌫` on macOS). The same keys work on a focused document row.
   - Outline row, or empty editor canvas → Open, Rename, Add section inside / below, Move up / down / to top level, Expand or Collapse all inside, Delete….
   - Review card → Go to section (or Inspect deleted section), Copy section path, Show only this card's change types, Show all changes.
   - Title bar → Minimize, Maximize/Restore, Close.
@@ -347,6 +353,9 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
 ### Cards and panels
 - **Digest cards:** `12px` radius, `12px` padding, hairline that strengthens on hover; the provenance rail runs down the left edge. Renames and moves read old (struck, muted) → new.
 - **Inline panels:** sunken surface, `8px` radius; Escape closes add-section forms. The add form names its target (`New section inside “…”`, `New section below “…”`, `New top-level section`).
+- **Document rename:** the New document form, drawn in place of the row it renames: the field holds the current title, selected; `Enter` saves, `Escape` or `Cancel` puts the row back and returns focus to it. A blank title is refused under the field (`Document title cannot be blank.`); an unchanged one closes without a write. The new title reaches the row, title bar, breadcrumb and LAN Sync list together.
+- **Delete document confirmation:** a `480px` `alertdialog` over the dimmed, inert workspace. The title names the document (`Delete “…” from this computer?`); the text says it is removed from this computer only, that peers keep their copies, that it can't be undone, and (when shared) that Weft stops sharing it first. `Export .weft first…` sits in a sunken inline panel above the footer and confirms `Saved a .weft copy.`; the footer is `Cancel` (initial focus) and a solid red `Delete from this computer`. Deleting the open document lands on the next document below, else above, else the empty state, with focus on that row (or `New document`).
+- **Document title card:** a peer's rename of the document is the first digest card: a static `Document title` heading with a file glyph (nothing to open), the `Rename` chip, old (struck) → new title, contributors and rationale. It counts in the summary and in the `Rename` (and, when flagged, `Conflict`) filters.
 - **LAN modal:** one scroll area divided by hairlines; share, peer and catalog rows in single bordered lists.
 
 ### Navigation
