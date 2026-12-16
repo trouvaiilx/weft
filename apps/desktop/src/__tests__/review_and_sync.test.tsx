@@ -1116,7 +1116,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
     const openDocBtn = await within(lanDialog).findByRole("button", { name: /open document/i });
     fireEvent.click(openDocBtn);
     await waitFor(() => {
-      expect(within(lanDialog).getByRole("button", { name: /opening\.\.\./i })).toBeDisabled();
+      expect(within(lanDialog).getByRole("button", { name: /opening…/i })).toBeDisabled();
     });
     resolveOpenDoc();
     await waitFor(() => {

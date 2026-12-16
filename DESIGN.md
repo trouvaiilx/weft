@@ -111,19 +111,18 @@ colors:
 typography:
   headline:
     fontFamily: "Segoe UI, -apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif"
-    fontSize: "20px"
-    fontWeight: 700
+    fontSize: "24px"
+    fontWeight: 600
     lineHeight: 1.25
-    letterSpacing: "-0.02em"
+    letterSpacing: "-0.01em"
   title:
     fontFamily: "Segoe UI, -apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif"
     fontSize: "18px"
-    fontWeight: 700
-    lineHeight: 1.5
-    letterSpacing: "-0.015em"
+    fontWeight: 600
+    lineHeight: 1.3
   section-heading:
     fontFamily: "Segoe UI, -apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif"
-    fontSize: "13.5px"
+    fontSize: "13px"
     fontWeight: 600
     lineHeight: 1.5
   body:
@@ -133,12 +132,12 @@ typography:
     lineHeight: 1.5
   editor-body:
     fontFamily: "Segoe UI, -apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif"
-    fontSize: "14.5px"
+    fontSize: "15px"
     fontWeight: 400
-    lineHeight: 1.65
+    lineHeight: 1.7
   label:
     fontFamily: "Segoe UI, -apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif"
-    fontSize: "12.5px"
+    fontSize: "12px"
     fontWeight: 600
     lineHeight: 1.5
   mono:
@@ -148,22 +147,29 @@ typography:
     lineHeight: 1.5
     fontFeature: "tabular-nums"
 rounded:
-  sm: "4px"
-  md: "6px"
-  lg: "8px"
+  xs: "4px"
+  sm: "6px"
+  md: "8px"
+  lg: "12px"
 spacing:
   xs: "4px"
   sm: "8px"
   md: "12px"
-  lg: "14px"
-  xl: "20px"
+  lg: "16px"
+  xl: "24px"
   2xl: "32px"
+  3xl: "48px"
+motion:
+  easing: "cubic-bezier(0.22, 1, 0.36, 1)"
+  feedback: "140ms"
+  menu: "180ms"
+  entrance: "280ms"
 components:
   button-primary:
     backgroundColor: "{colors.slate-teal-accent}"
     textColor: "{colors.editor-paper-white}"
     rounded: "{rounded.sm}"
-    padding: "0 11px"
+    padding: "0 12px"
     height: "32px"
   button-primary-hover:
     backgroundColor: "{colors.slate-teal-accent-hover}"
@@ -171,45 +177,51 @@ components:
     backgroundColor: "{colors.surface-elevated-frost}"
     textColor: "{colors.ink-deep-slate}"
     rounded: "{rounded.sm}"
-    padding: "0 11px"
+    padding: "0 12px"
     height: "32px"
   button-secondary-hover:
     backgroundColor: "{colors.surface-hover-mist}"
+  button-ghost:
+    backgroundColor: "transparent"
+    textColor: "{colors.ink-slate-secondary}"
+    rounded: "{rounded.sm}"
+    padding: "0 10px"
+    height: "28px"
   button-danger:
     backgroundColor: "{colors.danger-crimson-fill}"
     textColor: "{colors.editor-paper-white}"
     rounded: "{rounded.sm}"
-    padding: "0 11px"
+    padding: "0 12px"
     height: "32px"
-  titlebar-action-primary:
-    backgroundColor: "{colors.titlebar-bright-teal}"
-    textColor: "{colors.titlebar-bright-teal-ink}"
+  titlebar-action:
+    backgroundColor: "transparent"
+    textColor: "{colors.titlebar-ink-ice}"
     rounded: "{rounded.sm}"
-    padding: "0 9px"
-    height: "24px"
-  titlebar-action-primary-hover:
-    backgroundColor: "{colors.titlebar-bright-teal-hover}"
+    padding: "0 10px"
+    height: "28px"
+  titlebar-action-hover:
+    backgroundColor: "{colors.titlebar-teal-chrome-hover}"
   input-field:
     backgroundColor: "{colors.editor-paper-white}"
     textColor: "{colors.ink-deep-slate}"
     rounded: "{rounded.sm}"
-    padding: "0 9px"
+    padding: "0 12px"
     height: "32px"
   digest-card:
     backgroundColor: "{colors.editor-paper-white}"
     textColor: "{colors.ink-deep-slate}"
     rounded: "{rounded.md}"
-    padding: "10px 11px"
+    padding: "12px"
   modal-panel:
     backgroundColor: "{colors.editor-paper-white}"
     textColor: "{colors.ink-deep-slate}"
     rounded: "{rounded.lg}"
-    padding: "22px"
+    padding: "24px"
     width: "440px"
   titlebar:
     backgroundColor: "{colors.titlebar-teal-chrome}"
     textColor: "{colors.titlebar-ink-ice}"
-    height: "34px"
+    height: "36px"
     padding: "0 0 0 12px"
 ---
 
@@ -224,7 +236,7 @@ Weft Desktop (`Operate` mode, seeded from `seed:21027340773bf123`) is an offline
 A continuous Weft Provenance Thread acts as the unifying structural motif: a 4px vertical thread rail pairs colored facet pips inside the outline tree directly to multi-segment thread rails and attributed diff cards in the Review Digest drawer. Both Light-first authoring surfaces and the dark theme counterpart share identical grid geometry, hairline boundaries, and component vocabulary so collaborators remain oriented across ambient lighting conditions and `Review` vs. `SilentMerge` study sessions.
 
 **Key Characteristics:**
-- Hairline-bordered three-pane workbench (`WorkspaceSidebar`, `NodeEditor`, collapsible `ReviewDigestPanel`) beneath a compact `34px` integrated title bar.
+- Hairline-bordered three-pane workbench (`WorkspaceSidebar`, `NodeEditor`, collapsible `ReviewDigestPanel`) beneath a compact `36px` integrated title bar.
 - Light-first neutral paper and cool slate surfaces paired with an explicit dark-theme deep-slate palette.
 - Committed slate-teal interactive accent paired with seven distinct, non-color-paired semantic facet hues (`Add`, `Edit`, `Rename`, `Move`, `Delete`, `Rescued`, `CycleResolved`).
 - Honest provenance presentation displaying contributor chips, `Unknown actor (<short-id>)` fallbacks, ancestor trails, and explicit `"No rationale note provided"` states without fabricated intent.
@@ -239,7 +251,7 @@ Cool architectural slates frame a high-contrast writing field, reserving saturat
 - **Slate-Teal Hover** (`slate-teal-accent-hover` light / `dark-slate-teal-accent-hover` dark): Hover fill state on primary buttons and titlebar sync controls.
 - **Slate-Teal Tint** (`slate-teal-tint` light / `dark-slate-teal-tint` dark): Subtle background wash for `Unreviewed` counts, active filter pills, and session `Shared` indicators.
 - **Titlebar Teal Chrome** (`titlebar-teal-chrome` light / `dark-titlebar-bg` dark): Integrated frameless top window bar anchoring workspace controls above both Light and Dark authoring fields.
-- **Titlebar Bright Teal** (`titlebar-bright-teal` light / `dark-slate-teal-accent` dark): High-contrast `LAN Sync` trigger pill set against the dark window header with deep ink (`titlebar-bright-teal-ink` light / `dark-titlebar-bright-teal-ink` dark).
+- **Titlebar Bright Teal** (`titlebar-bright-teal` light / `dark-slate-teal-accent` dark): Focus-ring color on the dark window header. The `LAN Sync` and `Settings` triggers are quiet ghost controls so the chrome never competes with the document; the accent is spent on the selection, the unreviewed count, and `Mark reviewed`.
 
 ### Secondary
 - **Add / Success Mint** (`success-emerald-ink`, `success-mint-bg`, `success-mint-border`, `facet-add-thread`; dark counterparts `dark-success-ink`, `dark-success-bg`, `dark-success-border`, `dark-facet-add-thread`): `Add` facet badges, `After` diff excerpts, `All changes reviewed` status pill, and LAN sync convergence confirmation.
@@ -267,16 +279,16 @@ Cool architectural slates frame a high-contrast writing field, reserving saturat
 **Body Font:** `"Segoe UI"` (identical platform sans family for tight product familiarity)
 **Label / Mono Font:** `"Cascadia Mono"` (falling back through `"Consolas"`, `"SFMono-Regular"`, `ui-monospace`, `monospace` with tabular numerals)
 
-**Character:** A single workhorse platform sans establishes crisp hierarchy through tight weight and size steps (`11px` badges up to `20px` node headings) while tabular monospace isolates machine hashes, `IP:port` endpoints, and move ancestor trails.
+**Character:** A single workhorse platform sans establishes hierarchy through size and color rather than weight (`11px` badges up to `24px` node titles, weights `400`/`500`/`600` only) while tabular monospace isolates machine hashes, counts, `IP:port` endpoints, and move ancestor trails.
 
 ### Hierarchy
-- **Headline** (`700`, `20px`, `1.25`, `-0.02em`): Editable node title input inside `NodeEditor`.
-- **Title** (`700`, `18px`, `1.5`, `-0.015em`): Modal dialog headers (`LAN Sync`, deleted-node inspection, first-run profile).
-- **Section Heading** (`600`, `13px`–`13.5px`, `1.5`): Pane headers (`Documents`, `Outline`, `Review Digest`, LAN sections) and `Checkpoint / Add rationale note`.
-- **Editor Body** (`400`, `14.5px`, `1.65`): Plain-text node body editor constrained to a `68ch` reading measure.
-- **Body** (`400`, `14px`, `1.5`): Base document shell, modal descriptions, and list rows (`13px` compact list and input text).
-- **Label** (`600`, `11px`–`12.5px`, `1.5`): Form labels, facet filter chips, provenance badges, and contributor chips.
-- **Mono Tabular** (`400`, `12px`, `1.5`, tabular figures): ChangeHash snapshot IDs (`d7b41c8a`), `IP:port` peer endpoints (`127.0.0.1:45123`), node short IDs, and move ancestor trails.
+- **Headline** (`600`, `24px`, `1.25`, `-0.01em`): Editable node title inside `NodeEditor`, borderless at rest.
+- **Title** (`600`, `18px`, `1.3`): Modal dialog headers and empty-state headings.
+- **Section Heading** (`600`, `13px`, `1.5`): Pane headers (`Review Digest`, LAN sections) and `Checkpoint / Add rationale note`; sidebar headings use `12px` secondary ink.
+- **Editor Body** (`400`, `15px`, `1.7`): Borderless plain-text body inside a `720px` centered reading column.
+- **Body** (`400`, `13px`–`14px`, `1.5`): Shell, list rows, descriptions.
+- **Label** (`500`–`600`, `11px`–`12px`, `1.5`): Form labels, filter chips, facet badges, contributor chips. Sentence case, zero tracking.
+- **Mono Tabular** (`400`, `11px`–`12px`, tabular figures): ChangeHash snapshot IDs, unreviewed counts, `IP:port` endpoints, node short IDs, and move ancestor trails.
 
 ### Named Rules
 **The Fixed Scale Rule.** Product headings use fixed pixel sizes rather than fluid scaling typography, preventing sidebar or compact-window titles from shrinking unpredictably.
@@ -284,14 +296,15 @@ Cool architectural slates frame a high-contrast writing field, reserving saturat
 
 ## Layout
 
-The application occupies the full viewport height inside a non-scrolling outer frame, stacking a fixed `34px` frameless title bar above a multi-column workspace grid:
+The application occupies the full viewport height inside a non-scrolling outer frame, stacking a fixed `36px` frameless title bar above a multi-column workspace grid:
 
-- **Review Mode Grid:** `280px` left sidebar | flexible center editor (`minmax(0, 1fr)`) | `360px` right review drawer (`44px` strip when collapsed).
+- **Review Mode Grid:** `280px` left sidebar | flexible center editor (`minmax(0, 1fr)`) | `360px` right review drawer (`48px` strip when collapsed).
 - **SilentMerge Mode Grid:** `280px` left sidebar | flexible center editor (review drawer unmounted completely, keeping authoring and LAN sync spatial rhythm intact).
-- **Editor Measure & Padding:** The inner editor column caps content at `68ch` plus `64px` horizontal padding (`20px 32px 32px` at full size), left-aligned so dense outlines do not drift across wide monitors.
+- **Editor Column:** A `720px` (`--editor-column`) reading column centered in the editor pane with `24px 40px 48px` padding. Breadcrumb and save state, title, a single-row structure toolbar, the borderless body, then the rationale checkpoint separated by a hairline. Title, body, and toolbar icons share one optical left edge.
+- **Spacing:** Every margin, padding, gap, and fixed height sits on the `4px` grid. Navigation rows are `32px` (documents) and `28px` (outline) with `2px` gaps.
 - **Responsive Breakpoints:**
-  - **Compact width (`1120px` and below):** narrows the left sidebar to `244px`, narrows the right review drawer to `300px`, and tightens editor padding to `16px 20px 24px` so `1024x700` viewports keep all three panes readable without horizontal clipping.
-  - **Compact height (`760px` and below):** tightens vertical editor padding (`14px 20px 20px`, `11px` stack gap) alongside a responsive body textarea minimum height (`190px`–`300px` clamped to `32vh`) so the `"Save rationale checkpoint"` button stays visible above the fold at `1024x700`.
+  - **Compact width (`1120px` and below):** sidebar `248px`, review drawer `304px`, editor padding `20px 24px 32px`; the breadcrumb truncates instead of wrapping.
+  - **Compact height (`760px` and below):** tighter editor padding and an `180px`–`300px` (`32vh`) body minimum so `Save rationale checkpoint` stays above the fold at `1024x700`.
 
 ## Elevation & Depth
 
@@ -306,41 +319,47 @@ Surfaces are completely flat at rest, relying on stepped neutral background tint
 
 ## Shapes
 
-Three crisp, restrained border radii step cleanly from micro-controls to floating overlays, avoiding pill inflation:
+Radius scales with size and nests (inner = outer − padding, never below `4px`):
 
-- **Small (`4px`):** Standard and compact buttons, titlebar action pills, text inputs, selects, tree rows, document list items, facet badges, filter chips, and diff excerpts.
-- **Medium (`6px`):** Grouped structural containers (node toolbar, inline confirmation panels, rationale panel, digest cards, LAN sections, tombstone body frame, segmented controls).
-- **Large (`8px`):** Floating overlays only (settings popover and modal dialogs).
+- **XS (`4px`):** Facet badges, tombstone tags, excerpts, rationale notes, tree carets, breadcrumb buttons.
+- **Small (`6px`):** Buttons, inputs, selects, tree rows, document rows, filter chips, segmented buttons.
+- **Medium (`8px`):** Digest cards, inline panels, grouped LAN lists, segmented-control track.
+- **Large (`12px`):** Floating overlays only (settings popover and modal dialogs).
+- **Counts:** Unreviewed counts and contributor chips use a full round end (`10px`/`12px`) because they are short tokens, not containers.
 - **Weft Thread Geometry:** `4px`-wide vertical bar segments (`2px` corner radius) stacked with a `2px` gap inside outline provenance pips and review card rails.
+
+## Motion
+
+One curve everywhere, `cubic-bezier(0.22, 1, 0.36, 1)`. Feedback (hover, press, toggles) `140ms`; menus, popovers, inline panels, and tree groups `180ms` fade-and-drop of `4px`; entrances (editor column on section change, modals, digest cards) `280ms` fade-and-rise of `6px`–`8px`, with digest cards staggered `40ms` for at most six cards. Presses scale to `0.98`. Only color, background, border, box-shadow, opacity, and transform animate; nothing loops except the refresh icon while a refresh is actually running. `prefers-reduced-motion: reduce` collapses all of it to instant.
 
 ## Components
 
-Every interactive control carries explicit default, hover, active/pressed, disabled, and `2px` focus-ring (`2px` offset) keyboard states with `150ms cubic-bezier(0.22, 1, 0.36, 1)` transitions.
+Every interactive control carries explicit default, hover, active/pressed, disabled, and keyboard focus states. Buttons use the global `2px` focus ring; text fields swap it for an accent border plus a `3px` selection-tint halo.
 
 ### Buttons
-- **Shape:** Compact rectangular (`4px` radius, `32px` standard height, `26px` compact button height, `24px` titlebar action height).
-- **Primary:** Slate-teal fill (`slate-teal-accent` / `dark-slate-teal-accent`) with crisp inverse ink and `0 11px` horizontal padding; `LAN Sync` in the title bar pairs `titlebar-bright-teal` against deep slate ink (`titlebar-bright-teal-ink`).
-- **Hover / Focus:** Shifts to hover accent (`slate-teal-accent-hover` light / `dark-slate-teal-accent-hover` dark); keyboard focus draws a `2px` focus ring offset by `2px`.
-- **Secondary / Ghost / Danger:** Secondary buttons use elevated surface fill with strong hairline borders; icon buttons stay transparent until hovered; destructive actions use ghost crimson styling escalating to solid crimson fill inside confirmation panels.
+- **Shape:** `6px` radius, `32px` standard, `28px` small and ghost, `28px` titlebar actions; `36px` for `Mark reviewed`.
+- **Primary:** Slate-teal fill with inverse ink. Used for `Add section`, `Fetch catalog`, `Sync`, `Mark reviewed`, the title save once the title is dirty, and `Save rationale checkpoint` once a note is typed.
+- **Secondary:** Elevated surface, strong hairline, `0 1px 2px` control shadow.
+- **Ghost:** Transparent until hovered; the editor structure toolbar, archive actions, and cancel buttons. Move up/down are icon-only with labels in `aria-label` and tooltips.
+- **Danger:** Ghost crimson in the toolbar (`Delete`, labeled `Delete subtree` for assistive tech), solid crimson only inside the confirmation panel.
 
 ### Chips
-- **Style:** `4px` radius, `1px` border, `1px 6px` padding (facet and status badges) or `24px` height with `0 8px` padding (digest facet filter chips).
-- **State:** Unselected filter chips sit on elevated surface tint with secondary ink; selected chips shift to slate-teal tint, selected border, and bold accent text. Contributor chips flag unknown actors with warning amber styling.
+- **Facet badges:** `4px` radius, `20px` height, `0 6px`, weight `500`, always text-labelled.
+- **Digest filters:** Ghost `28px` chips with a muted mono count; the selected filter lifts onto the editor surface with a hairline and its count turns accent. Filters with zero matches stay clickable but read muted.
+- **Contributor chips:** Rounded tokens; unknown actors in warning amber.
 
 ### Cards / Containers
-- **Corner Style:** `6px` radius.
-- **Background:** Digest cards sit on editor paper background inside the review drawer; inner toolbars, LAN sections, and rationale panels sit on elevated surface tint.
-- **Shadow Strategy:** Zero box shadow; relies on `1px` subtle hairlines stepping to strong border ink on hover.
-- **Internal Padding:** `10px 11px` for digest cards; `12px` for LAN sections; `14px` for rationale panels.
+- **Digest cards:** `8px` radius, `12px` padding, hairline border stepping to strong on hover, no shadow. Renames and moves render the old value struck through and muted, then an arrow, then the new value.
+- **Inline panels:** Elevated surface, `8px` radius, `12px` padding; Escape closes add-section forms.
+- **LAN modal:** One flat scroll area with sections divided by hairlines; share, peer, and catalog rows live in a single bordered list with hairline separators instead of nested boxes.
 
 ### Inputs / Fields
-- **Style:** `32px` height (`0 9px` horizontal padding) for standard single-line text inputs, inline title fields, and standard selects (matching `32px` standard buttons), paired with `26px` height (`0 8px` horizontal padding) for compact inline inputs and parent selects matching `26px` compact buttons; `4px` radius, `1px` strong border, editor background fill, and accent-colored text caret.
-- **Focus:** Border shifts to accent color paired with the global keyboard focus ring.
-- **Error / Disabled:** Inline crimson feedback appears directly beneath invalid forms; disabled controls drop to `0.5` opacity with a disabled cursor.
+- **Style:** `32px` standard and `28px` compact, `6px` radius, strong hairline, editor fill, accent caret. Checkboxes use the accent through `accent-color`.
+- **Error / Disabled:** Inline crimson feedback with an icon beneath invalid forms; success feedback in emerald with a check.
 
 ### Navigation
-- **Integrated TitleBar (`34px`):** Custom window drag bar with geometric Weft SVG mark, active document title, `LAN Sync` primary trigger, `Settings` popover trigger, and `42px`-wide native-style window controls.
-- **WorkspaceSidebar (`280px` / `244px` compact):** Vertically splits the workspace document switcher (single-line truncated titles with clean ellipsis and `.weft` archive bar) above a keyboard-navigable ARIA tree (`ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `Enter`) and pinned LAN endpoint footer.
+- **Integrated TitleBar (`36px`):** Weft mark and name, active document title in the drag region, ghost `LAN Sync` and `Settings` triggers, and `46px`-wide window controls with `1.5` stroke glyphs.
+- **WorkspaceSidebar (`280px` / `248px` compact):** Icon-only `+` actions (labelled for assistive tech) beside sentence-case section headings; documents show a compact mono unreviewed count (`Unreviewed ·` kept as screen-reader text); the outline tree draws a hairline indent guide per level, a rotating caret, a surface-step selection without borders, and supports `ArrowUp/Down/Left/Right`, `Home`, `End`, `Enter`, `Space`, and first-letter typeahead. The footer shows the live listen endpoint with a green status dot (the one signature detail) and the discovery mode.
 
 ### Weft Provenance Thread
 - Connects changed outline nodes in `DocumentTree` (`8px` slot housing `4px`-wide stacked provenance pips) directly to the `4px` vertical thread rail along the left edge of each `ReviewDigestPanel` card. Single-facet entries display one continuous vertical thread segment; compound or multi-author nodes stack each unique facet color vertically in `2px`-gapped `4px` bars alongside a `Compound / Conflict` warning badge. Collapsed parent rows in `Review` mode aggregate unique descendant facets onto their own provenance pip so nested unreviewed edits remain visible until reviewed, while `SilentMerge` omits all pips cleanly.

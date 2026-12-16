@@ -799,7 +799,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     // (a) Rapid typing: type "A", then "AB" before "A"'s IPC resolves
     fireEvent.change(bodyInput, { target: { value: "A" } });
     expect(bodyInput).toHaveValue("A");
-    expect(screen.getByText("Saving edits...")).toBeInTheDocument();
+    expect(screen.getByText("Saving edits…")).toBeInTheDocument();
 
     fireEvent.change(bodyInput, { target: { value: "AB" } });
     expect(bodyInput).toHaveValue("AB");

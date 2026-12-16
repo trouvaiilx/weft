@@ -92,7 +92,7 @@ export function TombstoneModal({
             aria-label="Dismiss deleted node details"
             onClick={onClose}
           >
-            <X size={15} aria-hidden="true" />
+            <X size={16} aria-hidden="true" />
           </button>
         </div>
 
@@ -102,7 +102,7 @@ export function TombstoneModal({
             <span>Tombstoned</span>
           </span>
           <span className="tombstone-meta-item">
-            Last parent: <strong>{lastParentTitle}</strong>
+            Last parent <strong>{lastParentTitle}</strong>
           </span>
           {nodeId && (
             <span className="tombstone-meta-item mono-tabular">
@@ -112,7 +112,7 @@ export function TombstoneModal({
         </div>
 
         <div className="tombstone-section">
-          <span className="setting-label">Preserved plain-text content</span>
+          <span className="setting-label">Preserved text</span>
           <pre className="tombstone-body">
             {preservedBody.trim()
               ? preservedBody
@@ -122,7 +122,7 @@ export function TombstoneModal({
 
         {entry && (
           <div className="tombstone-section">
-            <span className="setting-label">Change attribution & rationale</span>
+            <span className="setting-label">Attribution and rationale</span>
             <DigestBadgeRow
               facets={entry.facets}
               isCompoundOrConflict={entry.is_compound_or_conflict}
@@ -136,7 +136,7 @@ export function TombstoneModal({
           <button
             ref={closeBtnRef}
             type="button"
-            className="btn btn-primary"
+            className="btn"
             onClick={onClose}
           >
             Close
