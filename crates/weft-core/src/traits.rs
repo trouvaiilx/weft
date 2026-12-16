@@ -79,6 +79,14 @@ pub trait LocalStore: Send + Sync {
 
     /// Lists all `DocumentId` values present in local storage (`FR-002`, `FR-004`).
     fn list_document_ids(&self) -> Result<Vec<DocumentId>, WeftError>;
+
+    /// Removes everything stored for `doc_id` on this computer: document bytes, every local
+    /// user's `last_seen_heads` and every per-peer `sync::State` (`FR-034`, `ADR-0009`).
+    ///
+    /// Removal must be all-or-nothing from a reader's view: after an interruption at any
+    /// point, `load_doc_bytes` and `list_document_ids` see either the whole document or none
+    /// of it. Removing a document that is not stored succeeds.
+    fn delete_document(&self, doc_id: &DocumentId) -> Result<(), WeftError>;
 }
 
 /// Callback port passed into `SyncTransport::exchange_sync_messages` (and used by

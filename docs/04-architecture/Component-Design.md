@@ -2,7 +2,7 @@
 title: Component Design
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-17
 tags:
   - weft
   - stage-3
@@ -21,6 +21,7 @@ related:
   - "[[2026-12-09-weft-design]]"
   - "[[Architecture-Overview]]"
   - "[[System-Context]]"
+  - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
 ---
 
 # Component Design
@@ -389,6 +390,11 @@ pub trait LocalStore: Send + Sync {
 
     /// Lists all `DocumentId` values present in local storage (`FR-002`, `FR-004`).
     fn list_document_ids(&self) -> Result<Vec<DocumentId>, WeftError>;
+
+    /// Removes everything stored for `doc_id` on this computer: document bytes, every local
+    /// user's `last_seen_heads` and every per-peer `sync::State` (`FR-034`, `ADR-0009`).
+    /// All-or-nothing from a reader's view; removing an absent document succeeds.
+    fn delete_document(&self, doc_id: &DocumentId) -> Result<(), WeftError>;
 }
 
 /// Callback port passed into `SyncTransport::exchange_sync_messages` (and used by
@@ -463,6 +469,9 @@ impl WeftDocument {
 
     /// Reads the document-level scalar `title` via `&self` `ReadDoc::get` (`FR-001`, `FR-018`).
     pub fn title(&self) -> Result<String, WeftError>;
+
+    /// Writes a trimmed, non-blank `root.title`; returns `false` without writing when unchanged (`FR-033`, `ADR-0009`).
+    pub fn set_title(&mut self, new_title: &str) -> Result<bool, WeftError>;
 
     /// Inserts or updates `actors[local_actor_hex]` with a trimmed `display_name` while preserving `first_seen_ms` (`FR-015`, `ADR-0006`).
     pub fn upsert_actor(&mut self, display_name: &str, now_ms: i64) -> Result<(), WeftError>;
@@ -627,6 +636,14 @@ impl<S: LocalStore> WeftService<S> {
     /// Creates a new document, registers the local actor in `actors`, initializes
     /// `last_seen_heads`, and persists atomically (`FR-001`, `FR-012`).
     pub fn create_document(&mut self, title: &str) -> Result<DocumentId, WeftError>;
+
+    /// Renames `doc_id` as an attributed `root.title` commit (pending edits flushed first, same
+    /// title commits nothing) and persists atomically; returns the stored title (`FR-033`, `ADR-0009`).
+    pub fn rename_document(&mut self, doc_id: DocumentId, new_title: &str) -> Result<String, WeftError>;
+
+    /// Removes `doc_id` from this computer only: unshares it, commits pending edits, calls
+    /// `LocalStore::delete_document`, then drops in-memory state. Peers keep their copies (`FR-034`, `ADR-0009`).
+    pub fn delete_document(&mut self, doc_id: DocumentId) -> Result<(), WeftError>;
 
     /// Opens a persisted document by `DocumentId` and restores its `last_seen_heads` (`FR-002`).
     pub fn open_document(&mut self, doc_id: DocumentId) -> Result<ProjectedTree, WeftError>;
