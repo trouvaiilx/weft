@@ -1,14 +1,24 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Check, Copy, Moon, Sun, X } from "lucide-react";
+import { Check, Copy, Monitor, Moon, Sun, X } from "lucide-react";
+import type { ResolvedTheme, ThemePreference } from "../theme";
 import type { LocalProfile, StudyMode } from "../types/ipc";
 
-export type ThemeMode = "light" | "dark";
+const THEME_OPTIONS: Array<{
+  value: ThemePreference;
+  label: string;
+  Icon: typeof Sun;
+}> = [
+  { value: "system", label: "System", Icon: Monitor },
+  { value: "light", label: "Light", Icon: Sun },
+  { value: "dark", label: "Dark", Icon: Moon },
+];
 
 interface SettingsPopoverProps {
   isOpen: boolean;
   onClose: () => void;
-  theme: ThemeMode;
-  onChangeTheme: (theme: ThemeMode) => void;
+  themePreference: ThemePreference;
+  resolvedTheme: ResolvedTheme;
+  onChangeTheme: (preference: ThemePreference) => void;
   studyMode: StudyMode;
   onChangeStudyMode: (mode: StudyMode) => Promise<void>;
   localProfile: LocalProfile | null;
@@ -19,7 +29,8 @@ interface SettingsPopoverProps {
 export function SettingsPopover({
   isOpen,
   onClose,
-  theme,
+  themePreference,
+  resolvedTheme,
   onChangeTheme,
   studyMode,
   onChangeStudyMode,
@@ -138,25 +149,24 @@ export function SettingsPopover({
       <div className="setting-group">
         <span className="setting-label">Appearance</span>
         <div className="segmented-control" role="group" aria-label="Theme">
-          <button
-            type="button"
-            className="segmented-btn"
-            aria-pressed={theme === "light"}
-            onClick={() => onChangeTheme("light")}
-          >
-            <Sun size={14} aria-hidden="true" />
-            <span>Light</span>
-          </button>
-          <button
-            type="button"
-            className="segmented-btn"
-            aria-pressed={theme === "dark"}
-            onClick={() => onChangeTheme("dark")}
-          >
-            <Moon size={14} aria-hidden="true" />
-            <span>Dark</span>
-          </button>
+          {THEME_OPTIONS.map(({ value, label, Icon }) => (
+            <button
+              key={value}
+              type="button"
+              className="segmented-btn"
+              aria-pressed={themePreference === value}
+              onClick={() => onChangeTheme(value)}
+            >
+              <Icon size={14} aria-hidden="true" />
+              <span>{label}</span>
+            </button>
+          ))}
         </div>
+        {themePreference === "system" && (
+          <p className="setting-hint">
+            Following your system, currently {resolvedTheme}
+          </p>
+        )}
       </div>
 
       <div className="setting-group">
