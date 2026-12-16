@@ -2,13 +2,14 @@
 title: Stage 6 Implementation Development Log
 status: Active
 created: 2026-12-10
-updated: 2026-12-16
+updated: 2026-12-17
 tags:
   - weft
   - stage-6
   - stage-6a
   - stage-6b
   - stage-6c
+  - stage-6d
   - implementation
   - development-log
 related:
@@ -19,6 +20,7 @@ related:
   - "[[2026-12-10-stage-6a-weft-core-and-eval]]"
   - "[[2026-12-10-stage-6b-weft-sync]]"
   - "[[2026-12-10-stage-6c-desktop-app]]"
+  - "[[2026-12-17-stage-6d-document-lifecycle]]"
   - "[[Component-Design]]"
   - "[[Data-Model]]"
   - "[[Synchronization-Design]]"
@@ -32,6 +34,7 @@ related:
   - "[[ADR-0006-Identity-Attribution-and-Automerge-Author]]"
   - "[[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]]"
   - "[[ADR-0008-LAN-Transport-and-Frontend-Stack]]"
+  - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[Test-Strategy]]"
   - "[[Correctness-Evaluation]]"
   - "[[Diff-Accuracy-Evaluation]]"
@@ -42,9 +45,9 @@ related:
 
 # Stage 6 Implementation Development Log
 
-> **Status:** `Active` (**Stage 6a `weft-core` / `weft-eval`, Stage 6b `weft-sync`, & Stage 6c `apps/desktop` Complete** on branches `stage-6a-weft-core-and-eval` [merged `d3fcd1f`], `stage-6b-weft-sync` [merged `a0d4086`], and `stage-6c-desktop-app`; the full `--release` Stage 7 empirical & ethics-gated usability evaluation campaign in [[Evaluation-Results]] remains `Pending Stage 7 Execution`.)
+> **Status:** `Active` (**Stage 6a `weft-core` / `weft-eval`, Stage 6b `weft-sync`, & Stage 6c `apps/desktop` Complete** on branches `stage-6a-weft-core-and-eval` [merged `d3fcd1f`], `stage-6b-weft-sync` [merged `a0d4086`], and `stage-6c-desktop-app` [merged `01abbb2`, PR #4]; **Stage 6d document rename & local delete in progress** on `stage-6d-document-lifecycle`; the full `--release` Stage 7 empirical & ethics-gated usability evaluation campaign in [[Evaluation-Results]] remains `Pending Stage 7 Execution`.)
 
-This note records the concrete implementation deliverables, architectural alignments, and observed verification gate outputs for Stage 6a ([[2026-12-10-stage-6a-weft-core-and-eval]]), Stage 6b ([[2026-12-10-stage-6b-weft-sync]]), and Stage 6c ([[2026-12-10-stage-6c-desktop-app]]).
+This note records the concrete implementation deliverables, architectural alignments, and observed verification gate outputs for Stage 6a ([[2026-12-10-stage-6a-weft-core-and-eval]]), Stage 6b ([[2026-12-10-stage-6b-weft-sync]]), Stage 6c ([[2026-12-10-stage-6c-desktop-app]]), and Stage 6d ([[2026-12-17-stage-6d-document-lifecycle]]).
 
 ---
 
@@ -162,11 +165,21 @@ This note records the concrete implementation deliverables, architectural alignm
 
 ---
 
-## 7. Pending Work Beyond Stage 6c (Stage 7)
+## 7. Stage 6d Deliverables Summary (`M7a.1`: Document Rename & Local Delete)
+
+Stage 6c was merged into `main` by the user on `2026-12-17` (PR #4, merge commit `01abbb2`). Stage 6d is built on `stage-6d-document-lifecycle`, cut from that merge, following [[2026-12-17-stage-6d-document-lifecycle]] and [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]].
+
+| Plan Task | Commit | Delivered Modules & Verification Focus | Key Contracts Implemented |
+|---|---|---|---|
+| **Task 1** | Docs (Task 1) | `docs/superpowers/plans/2026-12-17-stage-6d-document-lifecycle.md`, `docs/02-requirements/*`, `docs/03-planning/{Work-Breakdown-Structure,Milestones-and-Roadmap,Risk-Register}.md`, `docs/04-architecture/{Architecture-Overview.md,Architecture-Decisions/ADR-0009-Document-Lifecycle-Rename-and-Local-Delete.md}`, `docs/05-quality-and-evaluation/Test-Strategy.md`, vault indexes | `FR-033`, `FR-034`, `UC-037`..`UC-039`, `AC-045`..`AC-047`, `ADR-0009`, `WBS-5.6`, `M7a.1`, `RISK-13`, planned `TEST-049`..`TEST-053`; no code changes |
+
+---
+
+## 8. Pending Work Beyond Stage 6d (Stage 7)
 
 - **Reproducibility anchor:** every Stage 7 artefact must record that it was produced from the frozen Stage 6 code baseline `af009ac` (§5); a code change after the freeze requires a new recorded baseline.
 
-- **Document rename & delete (post-Stage 7 follow-up):** needs new `weft-core` APIs (`rename_document`, `delete_document`, `LocalStore` delete) and so stays out of the frozen baseline; scope and rationale in [[Known-Limitations]] §15.
+- **Document rename & delete:** moved ahead of Stage 7 by user decision (`2026-12-17`) and built as Stage 6d (§7); the frozen Stage 6 code baseline will be re-recorded when Stage 6d's final code commit lands. Stage 7 starts only after the user says everything is polished.
 
 - **Stage 7 Empirical & Usability Campaign (`WBS-6.1`–`WBS-6.5`, `WBS-7.1`–`WBS-7.2`, `M7b`–`M7c`):**
   - Full `--release` `criterion 0.8.2` sweeps (`50/500/2000` × `100/1000/10000`), full `--release` Track C `probe` matrix, and `--release` Track B `lan_probe` loopback + physical two-host LAN matrix (`NFR-009`).

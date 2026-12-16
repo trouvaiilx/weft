@@ -2,7 +2,7 @@
 title: Test Strategy
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-17
 tags:
   - weft
   - stage-5
@@ -32,11 +32,12 @@ related:
   - "[[Diff-Accuracy-Evaluation]]"
   - "[[Usability-Study-Plan]]"
   - "[[Evaluation-Results]]"
+  - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
 ---
 
 # Test Strategy
 
-> **Status:** `Proposed` (Defines Weft's five-tier verification pyramid, workspace quality gates, and exhaustive `TEST-001`..`TEST-048` traceability matrix covering 100% of `FR-001`..`FR-032`, `NFR-001`..`NFR-012`, and `AC-001`..`AC-044` ahead of Stage 6 implementation `WBS-5.1`–`WBS-5.5` and Stage 7 execution `WBS-6.1`–`WBS-6.5`.)
+> **Status:** `Proposed` (Defines Weft's five-tier verification pyramid, workspace quality gates, and exhaustive `TEST-001`..`TEST-053` traceability matrix covering 100% of `FR-001`..`FR-034`, `NFR-001`..`NFR-012`, and `AC-001`..`AC-047` ahead of Stage 6 implementation `WBS-5.1`–`WBS-5.6` and Stage 7 execution `WBS-6.1`–`WBS-6.5`.)
 
 Weft's test architecture leverages the strict core/UI separation established in [[Architecture-Overview]] and [[Component-Design]]: all domain, CRDT, projection, diff, attribution, and local-store logic is verifiable headlessly in `crates/weft-core` and `crates/weft-eval` without instantiating Tauri, while network framing (`crates/weft-sync`), desktop IPC (`apps/desktop`), and human evaluation (`OQ-05`) occupy isolated outer verification tiers.
 
@@ -82,9 +83,9 @@ Every Stage 6 pull request / task commit and Stage 7 release freeze enforces the
 
 ---
 
-## 3. Master Verification & Test Traceability Matrix (`TEST-001`..`TEST-048`)
+## 3. Master Verification & Test Traceability Matrix (`TEST-001`..`TEST-053`)
 
-`TEST-001`..`TEST-032` map 1:1 to `FR-001`..`FR-032` (`AC-001`..`AC-032`), `TEST-033`..`TEST-044` map 1:1 to `NFR-001`..`NFR-012` (`AC-033`..`AC-044`), and `TEST-045`..`TEST-048` bind cross-cutting Stage 3 ADR edge cases (`H_A || H_C` multi-peer DAGs, `ServiceSyncSession` lock-free concurrency, `SyncTurnIdle` mutual-quiescence wire protocol, and equal-key/`Author` corner cases).
+`TEST-001`..`TEST-032` map 1:1 to `FR-001`..`FR-032` (`AC-001`..`AC-032`), `TEST-033`..`TEST-044` map 1:1 to `NFR-001`..`NFR-012` (`AC-033`..`AC-044`), and `TEST-045`..`TEST-048` bind cross-cutting Stage 3 ADR edge cases (`H_A || H_C` multi-peer DAGs, `ServiceSyncSession` lock-free concurrency, `SyncTurnIdle` mutual-quiescence wire protocol, and equal-key/`Author` corner cases). `TEST-049`..`TEST-053` (Stage 6d) verify `FR-033` and `FR-034` (`AC-045`..`AC-047`).
 
 | Test ID | Test Suite / Target Path | Tier & Method | Mapped Reqs & ACs | WBS / Milestone | Observable Oracle / Pass Condition |
 |---|---|---|---|---|---|
@@ -136,10 +137,15 @@ Every Stage 6 pull request / task commit and Stage 7 release freeze enforces the
 | **TEST-046** | `weft_core` + `weft_sync` delete-vs-preexisting-move & lock-free concurrency | Unit + Concurrency (`ADR-0003`, `Synchronization-Design`) | `FR-008`, `FR-013`, `FR-019`, `AC-008`, `AC-013`, `AC-019` | `WBS-5.1`, `WBS-5.3` (`M5`, `M6`) | Confirms pre-existing child `C_old` moved out concurrently stays tombstoned when `P` deletes subtree (`ADR-0003` boundary), and confirms local mutations execute concurrently while `ServiceSyncSession` sleeps on mock slow I/O. |
 | **TEST-047** | `weft_sync::tests::protocol::sync_turn_idle_quiescence_and_corrupt_cache_recovery` | Integration + Fault (`Persistence-and-Transport`) | `FR-019`, `FR-020`, `NFR-004`, `AC-019`, `AC-020`, `AC-036` | `WBS-5.3` (`M6`) | Exercises asymmetric client-quiescent, server-quiescent, and already-synced `SyncTurnIdle -> SyncEnd` handshakes plus corrupted `sync_states/*.bin` decode recovery without data loss. |
 | **TEST-048** | `weft_core::tests::edge_cases::equal_order_key_recovery_and_author_header` | Unit (`ADR-0002`, `ADR-0006`) | `FR-010`, `FR-028`, `NFR-007`, `AC-010`, `AC-039` | `WBS-5.1`, `WBS-5.4` (`M5`) | Verifies `reorder_node` minimally normalizes tied sibling `order_key` runs (`UC-009` `7a`) and external Automerge commits with raw `Change::author()` without `actors` entry render `"Unknown actor (<short-id>)"`. |
+| **TEST-049** | `crates/weft-core/tests/document_lifecycle_tests.rs` (rename) | Integration | `FR-033`, `AC-045` | `WBS-5.6` (`M7a.1`) | `rename_document` trims the title, rejects blank (`InvalidOperation`, heads unchanged), commits nothing for an unchanged title, commits pending edits first, writes `root.title` in a change by the local `ActorId` present in `root.actors`, persists atomically, and `list_documents` / `shared_doc_summaries` return the new title. |
+| **TEST-050** | `document_lifecycle_tests.rs` (concurrent rename) + `weft-eval` `convergence_proptest` `RenameDocument` action | Integration + Property-Based | `FR-033`, `FR-021`, `NFR-001`, `AC-045`, `AC-033` | `WBS-5.6` (`M7a.1`) | Concurrent renames on two replicas converge to the same title in both sync orders; randomized schedules with document renames keep byte-identical heads and identical titles across replicas. |
+| **TEST-051** | `crates/weft-core/tests/semantic_diff_tests.rs` (document rename) + `weft-eval` diff-accuracy corpus Category G | Unit + Oracle | `FR-033`, `FR-025`, `FR-028`, `FR-030`, `NFR-006`, `AC-046`, `AC-038` | `WBS-5.6` (`M7a.1`) | `DiffDigest::document_rename` reports old/new title, contributors, conflict flag on concurrent or churned renames, rationale or `NotProvided`; own renames produce no entry; `Unreviewed` counts the entry; "Mark reviewed" clears it; Category G scenarios score at the document target. |
+| **TEST-052** | `document_lifecycle_tests.rs` (delete & crash ordering) | Integration + Fault Injection | `FR-034`, `NFR-004`, `AC-047`, `AC-036` | `WBS-5.6` (`M7a.1`) | `delete_document` removes `doc.automerge`, `last_seen.json` and every `sync_states/*.bin` (`FsLocalStore` and `InMemoryStore`), unshares first (inbound refused), flushes pending edits, leaves other documents untouched; a leftover `*.deleting.*` directory is never listed and is swept on restart; a failed store delete keeps the document loadable; a later outbound sync re-downloads it as `Synced`. |
+| **TEST-053** | `apps/desktop/src-tauri/tests/ipc_smoke_tests.rs` + `apps/desktop/src/__tests__/workspace.test.tsx` | Desktop Integration | `FR-033`, `FR-034`, `NFR-010`, `AC-045`, `AC-047`, `AC-042` | `WBS-5.6` (`M7a.1`) | IPC rename/delete round-trip with redacted errors; `Rename…`/`Delete…` in row right-click and `⋯` menus; `F2` and `Delete` keys; inline rename (`Enter` saves, `Escape` cancels, blank refused); dialog wording and "Export .weft first…"; deleting the open document opens the next one or the empty state; renamed title shown in the title bar and LAN Sync list. |
 
 ---
 
-## 4. Risk-to-Test Coverage Mapping (`RISK-01`..`RISK-12`)
+## 4. Risk-to-Test Coverage Mapping (`RISK-01`..`RISK-13`)
 
 | Risk ID ([[Risk-Register]]) | Primary Mitigating Tests (`TEST-*`) | Stage Gate |
 |---|---|---|
@@ -155,3 +161,4 @@ Every Stage 6 pull request / task commit and Stage 7 release freeze enforces the
 | `RISK-10` (Participant recruitment / order bias) | `TEST-044` (AB/BA counterbalancing + Wilcoxon) | `M7b` |
 | `RISK-11` (`order_key` length growth) | `TEST-010`, `TEST-034`, `TEST-037`, `TEST-048` | `M5`, `M7b` |
 | `RISK-12` (Log privacy / identity trust limits) | `TEST-015`, `TEST-028`, `TEST-039`, `TEST-042`, `TEST-048` | `M5`–`M7c` |
+| `RISK-13` (Accidental local document deletion) | `TEST-052`, `TEST-053` | `M7a.1` |
