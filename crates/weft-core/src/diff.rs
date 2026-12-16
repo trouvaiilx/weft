@@ -16,10 +16,12 @@ use crate::projection::{
     NODES_KEY,
 };
 use crate::types::{
-    CheckpointRecord, DiffDigest, DiffEntry, DocumentId, NodeId, ProjectedTree, ProjectionAnomaly,
-    RationaleStatus, SemanticFacet,
+    CheckpointRecord, DiffDigest, DiffEntry, DocumentId, DocumentRenameEntry, NodeId,
+    ProjectedTree, ProjectionAnomaly, RationaleStatus, SemanticFacet,
 };
 
+/// Root key of the document title (`root.title`, `FR-033`).
+const DOC_TITLE_KEY: &str = "title";
 const CONFLICT_CHECK_FIELDS: [&str; 4] = ["title", "parent_id", "order_key", "deleted"];
 const MAX_EXCERPT_CHARS: usize = 160;
 const EXCERPT_CONTEXT_CHARS: usize = 36;
@@ -67,6 +69,7 @@ pub(crate) fn compute_digest_impl(
             target_heads: target_heads_hex,
             solo_local_nodes_excluded: 0,
             entries: Vec::new(),
+            document_rename: None,
         });
     }
 
@@ -99,6 +102,7 @@ pub(crate) fn compute_digest_impl(
         &valid_checkpoints,
         &delta_inspection.delta_hashes,
         &delta_inspection.per_change_touched,
+        &delta_inspection.title_change_hashes(),
     )?;
 
     // 5. Resolve actor directory across `actors` at `target_heads`, `Δ`, and checkpoints.
@@ -156,8 +160,11 @@ pub(crate) fn compute_digest_impl(
         }
 
         let contributors = actor_dir.resolve_many(&actors_for_node);
-        let rationales =
-            resolve_node_rationales(node_id, &matched_checkpoints, &actors_for_node, &actor_dir);
+        let rationales = resolve_rationales(
+            matched_checkpoints.by_node.get(&node_id).map(Vec::as_slice),
+            &actors_for_node,
+            &actor_dir,
+        );
 
         let has_structural_anomaly = classification.facets.iter().any(|f| {
             matches!(
@@ -197,13 +204,94 @@ pub(crate) fn compute_digest_impl(
         });
     }
 
+    // 7. Document-level title change (`FR-033`, `ADR-0009` §2).
+    let document_rename = classify_document_rename(
+        doc,
+        last_seen_heads,
+        target_heads,
+        &delta_inspection.title_writes,
+        &local_hex_set,
+        &actor_dir,
+        &matched_checkpoints.document_title,
+    )?;
+
     Ok(DiffDigest {
         doc_id,
         from_heads,
         target_heads: target_heads_hex,
         solo_local_nodes_excluded,
         entries,
+        document_rename,
     })
+}
+
+/// Reads `root.title` at `heads`, or `None` when the document had no title yet.
+fn read_root_title(doc: &AutoCommit, heads: &[ChangeHash]) -> Result<Option<String>, WeftError> {
+    Ok(doc
+        .get_at(ROOT, DOC_TITLE_KEY, heads)
+        .map_err(crdt_err)?
+        .and_then(|(val, _)| match val {
+            Value::Scalar(s) => match s.as_ref() {
+                ScalarValue::Str(text) => Some(text.to_string()),
+                _ => None,
+            },
+            _ => None,
+        }))
+}
+
+/// Builds the document-level rename entry from `root.title` writes in `Δ` (`ADR-0009` §2).
+///
+/// Reported when the title at `last_seen_heads` differs from the title at `target_heads`, or
+/// when a write inside the window set a different title that did not survive (rename and
+/// revert, or a concurrent write lost to last-writer-wins). Not reported when every title
+/// write was made by a local actor (`FR-025`) or when the title did not exist at
+/// `last_seen_heads` (document creation is not a rename).
+fn classify_document_rename(
+    doc: &AutoCommit,
+    last_seen_heads: &[ChangeHash],
+    target_heads: &[ChangeHash],
+    title_writes: &[DocTitleWrite],
+    local_hex_set: &HashSet<String>,
+    actor_dir: &ActorDirectory,
+    title_checkpoints: &[MatchedCheckpoint<'_>],
+) -> Result<Option<DocumentRenameEntry>, WeftError> {
+    if title_writes.is_empty() {
+        return Ok(None);
+    }
+    let Some(before) = read_root_title(doc, last_seen_heads)? else {
+        return Ok(None);
+    };
+    let after = read_root_title(doc, target_heads)?.unwrap_or_default();
+
+    let mut actors: BTreeMap<String, Option<i64>> = BTreeMap::new();
+    for write in title_writes {
+        NodeDeltaTrace::record_actor(&mut actors, &write.actor_hex, write.ts_ms);
+    }
+    if !actors.keys().any(|hex| !local_hex_set.contains(hex)) {
+        return Ok(None);
+    }
+
+    let (new_title, overridden) = if before != after {
+        (after, false)
+    } else if let Some(lost) = title_writes.iter().rev().find(|w| w.value != before) {
+        (lost.value.clone(), true)
+    } else {
+        return Ok(None);
+    };
+
+    let concurrent_at_target = doc
+        .get_all_at(ROOT, DOC_TITLE_KEY, target_heads)
+        .map_err(crdt_err)?
+        .len()
+        > 1;
+
+    Ok(Some(DocumentRenameEntry {
+        old_title: before,
+        new_title,
+        contributors: actor_dir.resolve_many(&actors),
+        is_conflict: overridden || concurrent_at_target || actors.len() > 1,
+        rationales: resolve_rationales(Some(title_checkpoints), &actors, actor_dir),
+    }))
 }
 
 fn same_head_set(a: &[ChangeHash], b: &[ChangeHash]) -> bool {
@@ -381,11 +469,26 @@ fn merge_opt_ts(a: Option<i64>, b: Option<i64>) -> Option<i64> {
     }
 }
 
+/// One `root.title` write observed in `Δ`, in causal (toposorted) order.
+struct DocTitleWrite {
+    change: ChangeHash,
+    actor_hex: String,
+    ts_ms: Option<i64>,
+    value: String,
+}
+
 struct DeltaInspection {
     delta_hashes: HashSet<ChangeHash>,
     delta_actor_hexes: BTreeSet<String>,
     traces: BTreeMap<NodeId, NodeDeltaTrace>,
     per_change_touched: HashMap<ChangeHash, (String, BTreeSet<NodeId>)>,
+    title_writes: Vec<DocTitleWrite>,
+}
+
+impl DeltaInspection {
+    fn title_change_hashes(&self) -> HashSet<ChangeHash> {
+        self.title_writes.iter().map(|w| w.change).collect()
+    }
 }
 
 fn inspect_delta_changes(delta_changes: &[Change], obj_index: &mut ObjIndex) -> DeltaInspection {
@@ -393,6 +496,7 @@ fn inspect_delta_changes(delta_changes: &[Change], obj_index: &mut ObjIndex) -> 
     let mut delta_actor_hexes = BTreeSet::new();
     let mut traces: BTreeMap<NodeId, NodeDeltaTrace> = BTreeMap::new();
     let mut per_change_touched: HashMap<ChangeHash, (String, BTreeSet<NodeId>)> = HashMap::new();
+    let mut title_writes = Vec::new();
 
     for change in delta_changes {
         let ch_hash = change.hash();
@@ -414,6 +518,15 @@ fn inspect_delta_changes(delta_changes: &[Change], obj_index: &mut ObjIndex) -> 
                         && matches!(op.action, legacy::OpType::Make(ObjType::Map))
                     {
                         obj_index.nodes_objs.insert(legacy::ObjectId::Id(op_id));
+                    } else if k.as_str() == DOC_TITLE_KEY {
+                        if let Some(ScalarValue::Str(s)) = op.primitive_value() {
+                            title_writes.push(DocTitleWrite {
+                                change: ch_hash,
+                                actor_hex: actor_hex.clone(),
+                                ts_ms,
+                                value: s.to_string(),
+                            });
+                        }
                     }
                 }
                 continue;
@@ -541,6 +654,7 @@ fn inspect_delta_changes(delta_changes: &[Change], obj_index: &mut ObjIndex) -> 
         delta_actor_hexes,
         traces,
         per_change_touched,
+        title_writes,
     }
 }
 
@@ -549,14 +663,22 @@ struct MatchedCheckpoint<'a> {
     author_ts_ms: Option<i64>,
 }
 
+/// Rationale checkpoints matched to the nodes, and to the document title, whose changes they cover.
+struct MatchedCheckpoints<'a> {
+    by_node: BTreeMap<NodeId, Vec<MatchedCheckpoint<'a>>>,
+    document_title: Vec<MatchedCheckpoint<'a>>,
+}
+
 fn match_checkpoints<'a>(
     doc: &mut AutoCommit,
     last_committed_heads: &mut Vec<ChangeHash>,
     checkpoints: &'a [CheckpointRecord],
     delta_hashes: &HashSet<ChangeHash>,
     per_change_touched: &HashMap<ChangeHash, (String, BTreeSet<NodeId>)>,
-) -> Result<BTreeMap<NodeId, Vec<MatchedCheckpoint<'a>>>, WeftError> {
+    title_change_hashes: &HashSet<ChangeHash>,
+) -> Result<MatchedCheckpoints<'a>, WeftError> {
     let mut matched: BTreeMap<NodeId, Vec<MatchedCheckpoint<'a>>> = BTreeMap::new();
+    let mut document_title = Vec::new();
 
     for cp in checkpoints {
         let cp_changes = changes_between_impl(doc, &cp.start_heads, &cp.end_heads)?;
@@ -564,6 +686,7 @@ fn match_checkpoints<'a>(
 
         let cp_author = cp.author_actor.to_ascii_lowercase();
         let mut node_ts: BTreeMap<NodeId, Option<i64>> = BTreeMap::new();
+        let mut title_ts: Option<Option<i64>> = None;
 
         for change in cp_changes {
             let hash = change.hash();
@@ -581,6 +704,9 @@ fn match_checkpoints<'a>(
                 let entry = node_ts.entry(node_id).or_insert(ts_ms);
                 *entry = merge_opt_ts(*entry, ts_ms);
             }
+            if title_change_hashes.contains(&hash) {
+                title_ts = Some(merge_opt_ts(title_ts.flatten(), ts_ms));
+            }
         }
 
         for (node_id, ts_ms) in node_ts {
@@ -589,9 +715,18 @@ fn match_checkpoints<'a>(
                 author_ts_ms: ts_ms,
             });
         }
+        if let Some(ts_ms) = title_ts {
+            document_title.push(MatchedCheckpoint {
+                record: cp,
+                author_ts_ms: ts_ms,
+            });
+        }
     }
 
-    Ok(matched)
+    Ok(MatchedCheckpoints {
+        by_node: matched,
+        document_title,
+    })
 }
 
 fn collect_candidates(
@@ -1045,13 +1180,12 @@ fn classify_node_facets(
     })
 }
 
-fn resolve_node_rationales(
-    node_id: NodeId,
-    matched_checkpoints: &BTreeMap<NodeId, Vec<MatchedCheckpoint<'_>>>,
+fn resolve_rationales(
+    matches: Option<&[MatchedCheckpoint<'_>]>,
     actors_for_node: &BTreeMap<String, Option<i64>>,
     actor_dir: &ActorDirectory,
 ) -> Vec<RationaleStatus> {
-    let Some(matches) = matched_checkpoints.get(&node_id) else {
+    let Some(matches) = matches else {
         return vec![RationaleStatus::NotProvided];
     };
 

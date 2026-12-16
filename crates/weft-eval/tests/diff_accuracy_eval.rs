@@ -1,13 +1,14 @@
 use std::collections::BTreeSet;
 
 use weft_eval::diff_accuracy::{
-    run_diff_accuracy_corpus, AmbiguityCategory, AuxOracleKind, FacetLabel,
+    run_diff_accuracy_corpus, AmbiguityCategory, AuxOracleKind, FacetLabel, ScenarioCategory,
 };
 
-const EXPECTED_SCENARIO_IDS: [&str; 24] = [
+const EXPECTED_SCENARIO_IDS: [&str; 28] = [
     "SC-A01", "SC-A02", "SC-A03", "SC-A04", "SC-A05", "SC-A06", "SC-B01", "SC-B02", "SC-B03",
     "SC-B04", "SC-C01", "SC-C02", "SC-C03", "SC-C04", "SC-C05", "SC-D01", "SC-D02", "SC-E01",
-    "SC-E02", "SC-E03", "SC-F01", "SC-F02", "SC-F03", "SC-F04",
+    "SC-E02", "SC-E03", "SC-F01", "SC-F02", "SC-F03", "SC-F04", "SC-G01", "SC-G02", "SC-G03",
+    "SC-G04",
 ];
 
 #[test]
@@ -18,7 +19,7 @@ fn ground_truth_corpus_f1_and_auxiliary_oracles_meet_targets() {
     let observed_ids: Vec<&str> = report.scenarios.iter().map(|s| s.id.as_str()).collect();
     assert_eq!(
         observed_ids, EXPECTED_SCENARIO_IDS,
-        "corpus must execute all 24 ground-truth scenarios SC-A01..SC-F04"
+        "corpus must execute all 28 ground-truth scenarios SC-A01..SC-G04"
     );
 
     // Every scenario must evaluate at least one ground-truth or predicted label pair.
@@ -105,6 +106,43 @@ fn ground_truth_corpus_f1_and_auxiliary_oracles_meet_targets() {
             && a.scenario_ids.iter().any(|id| id == "SC-C04")),
         "SC-C04 must be tagged with AmbiguityCategory 4"
     );
+
+    // Category G (Stage 6d): document renames are scored against the document target.
+    let category_g: Vec<_> = report
+        .scenarios
+        .iter()
+        .filter(|s| s.category == ScenarioCategory::G)
+        .collect();
+    assert_eq!(category_g.len(), 4);
+    for s in &category_g {
+        assert_eq!(
+            (s.tp, s.fp, s.fn_count),
+            (s.ground_truth_pairs, 0, 0),
+            "Category G scenario {} must detect its document rename exactly",
+            s.id
+        );
+        assert_eq!(
+            (s.conflict_fp, s.conflict_fn),
+            (0, 0),
+            "{} conflict flag",
+            s.id
+        );
+    }
+    for (amb, id) in [
+        (AmbiguityCategory::LwwOverriddenConcurrentWrite, "SC-G02"),
+        (
+            AmbiguityCategory::IntraWindowEditRevertCancellation,
+            "SC-G03",
+        ),
+    ] {
+        assert!(
+            report
+                .ambiguity_breakdown
+                .iter()
+                .any(|a| a.category == amb && a.scenario_ids.iter().any(|s| s == id)),
+            "{id} must be tagged with {amb:?}"
+        );
+    }
     assert_eq!(
         report.move_vs_anomaly_confusions, 0,
         "automatic rescue/cycle displacement must not be confused with Move"

@@ -341,6 +341,23 @@ pub struct DiffEntry {
     pub rationales: Vec<RationaleStatus>,
 }
 
+/// Document-level rename reported by the review digest (`FR-033`, `ADR-0009` §2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentRenameEntry {
+    /// Document title at `last_seen_heads`.
+    pub old_title: String,
+    /// Document title at `target_heads`, or the intermediate title of a rename that was
+    /// reverted inside the window.
+    pub new_title: String,
+    /// Distinct attributed authors of title writes in the review window.
+    pub contributors: Vec<ContributorInfo>,
+    /// True when several authors renamed the document, concurrent titles exist at
+    /// `target_heads`, or a rename was reverted inside the window.
+    pub is_conflict: bool,
+    /// Explicit rationale statuses matching the title writes.
+    pub rationales: Vec<RationaleStatus>,
+}
+
 /// Snapshot-locked attributed review digest between `last_seen_heads` and `target_heads` (`FR-027`..`FR-030`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiffDigest {
@@ -354,6 +371,21 @@ pub struct DiffDigest {
     pub solo_local_nodes_excluded: usize,
     /// Ordered semantic diff entries for nodes requiring review.
     pub entries: Vec<DiffEntry>,
+    /// Document title change requiring review, if any (`FR-033`).
+    #[serde(default)]
+    pub document_rename: Option<DocumentRenameEntry>,
+}
+
+impl DiffDigest {
+    /// Number of review items: one per section entry plus one for a document rename.
+    pub fn review_item_count(&self) -> usize {
+        self.entries.len() + usize::from(self.document_rename.is_some())
+    }
+
+    /// True when the digest has nothing to review.
+    pub fn is_empty(&self) -> bool {
+        self.review_item_count() == 0
+    }
 }
 
 /// Lightweight document entry advertised during LAN session catalog exchange (`FR-018`).
