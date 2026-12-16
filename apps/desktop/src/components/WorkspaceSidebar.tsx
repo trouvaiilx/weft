@@ -116,14 +116,16 @@ export function WorkspaceSidebar({
           <div className="sidebar-header-actions">
             <button
               type="button"
-              className="icon-btn"
+              className="icon-btn icon-btn--square"
+              aria-label="New document"
+              title="New document"
+              aria-expanded={creatingDoc}
               onClick={() => {
                 setCreatingDoc((prev) => !prev);
                 setDocFormError(null);
               }}
             >
-              <Plus size={14} aria-hidden="true" />
-              <span>New document</span>
+              <Plus size={16} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -143,6 +145,14 @@ export function WorkspaceSidebar({
                 setNewDocTitle(e.target.value);
                 if (docFormError) setDocFormError(null);
               }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.stopPropagation();
+                  setCreatingDoc(false);
+                  setNewDocTitle("");
+                  setDocFormError(null);
+                }
+              }}
               autoFocus
               disabled={submittingDoc}
             />
@@ -154,7 +164,7 @@ export function WorkspaceSidebar({
             <div className="new-doc-form-actions">
               <button
                 type="button"
-                className="btn btn-sm"
+                className="btn btn-ghost btn-sm"
                 onClick={() => {
                   setCreatingDoc(false);
                   setNewDocTitle("");
@@ -177,7 +187,7 @@ export function WorkspaceSidebar({
         <ul className="doc-list" aria-label="Document list">
           {documents.length === 0 ? (
             <li className="tree-empty">
-              No local documents yet. Create a document or import a .weft archive.
+              No documents yet. Create one or import a .weft archive.
             </li>
           ) : (
             documents.map((doc) => {
@@ -198,7 +208,7 @@ export function WorkspaceSidebar({
                     onClick={() => onOpenDocument(doc.doc_id)}
                   >
                     <span className="doc-list-title">
-                      <FileText size={13} aria-hidden="true" />
+                      <FileText size={16} aria-hidden="true" />
                       <span className="doc-list-title-text">{doc.title}</span>
                     </span>
 
@@ -206,8 +216,10 @@ export function WorkspaceSidebar({
                       <span
                         className="doc-badge doc-badge--unreviewed"
                         data-review-badge="unreviewed"
+                        title={`${unreviewedCount} unreviewed ${unreviewedCount === 1 ? "change" : "changes"}`}
                       >
-                        Unreviewed · {unreviewedCount}
+                        <span className="sr-only">Unreviewed · </span>
+                        {unreviewedCount}
                       </span>
                     )}
 
@@ -222,30 +234,34 @@ export function WorkspaceSidebar({
         </ul>
 
         <div className="archive-bar">
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={onImportWeft}
-          >
-            <Upload size={13} aria-hidden="true" />
-            <span>Import .weft</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            disabled={!activeDocId}
-            onClick={() => onExportWeft(includeLastSeen)}
-          >
-            <Download size={13} aria-hidden="true" />
-            <span>Export .weft</span>
-          </button>
+          <div className="archive-bar-actions">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={onImportWeft}
+            >
+              <Upload size={14} aria-hidden="true" />
+              <span>Import .weft</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={!activeDocId}
+              onClick={() => onExportWeft(includeLastSeen)}
+            >
+              <Download size={14} aria-hidden="true" />
+              <span>Export .weft</span>
+            </button>
+          </div>
           <label className="archive-option">
             <input
               type="checkbox"
               checked={includeLastSeen}
               onChange={(e) => setIncludeLastSeen(e.target.checked)}
             />
-            <span>Include local review frontier on export</span>
+            <span title="Adds your private last-seen review point to the exported archive">
+              Include my review frontier
+            </span>
           </label>
         </div>
       </section>
@@ -255,15 +271,17 @@ export function WorkspaceSidebar({
           <h2 className="sidebar-heading">Outline</h2>
           <button
             type="button"
-            className="icon-btn"
+            className="icon-btn icon-btn--square"
+            aria-label="Add root"
+            title="Add top-level section"
+            aria-expanded={addingRoot}
             disabled={!activeDocId}
             onClick={() => {
               setAddingRoot((prev) => !prev);
               setRootError(null);
             }}
           >
-            <Plus size={14} aria-hidden="true" />
-            <span>Add root</span>
+            <Plus size={16} aria-hidden="true" />
           </button>
         </div>
 
@@ -282,6 +300,14 @@ export function WorkspaceSidebar({
                 setRootTitle(e.target.value);
                 if (rootError) setRootError(null);
               }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.stopPropagation();
+                  setAddingRoot(false);
+                  setRootTitle("");
+                  setRootError(null);
+                }
+              }}
               autoFocus
               disabled={submittingRoot}
             />
@@ -293,7 +319,7 @@ export function WorkspaceSidebar({
             <div className="new-doc-form-actions">
               <button
                 type="button"
-                className="btn btn-sm"
+                className="btn btn-ghost btn-sm"
                 disabled={submittingRoot}
                 onClick={() => {
                   setAddingRoot(false);
@@ -317,11 +343,11 @@ export function WorkspaceSidebar({
         <div className="tree-scroll-container">
           {!activeDocId || !projectedTree ? (
             <div className="tree-empty">
-              Select or create a document to inspect its outline.
+              Open a document to see its outline.
             </div>
           ) : projectedTree.roots.length === 0 ? (
             <div className="tree-empty">
-              This document has no sections yet. Add a root section to start writing.
+              No sections yet. Use + to add the first one.
             </div>
           ) : (
             <DocumentTree
@@ -339,12 +365,12 @@ export function WorkspaceSidebar({
       </section>
 
       <footer className="sidebar-footer">
-        <span className="sidebar-footer-endpoint">
+        <span className="sidebar-footer-endpoint" title="This device's LAN listen endpoint">
           <span className="status-dot" aria-hidden="true" />
           <code className="mono-tabular">{localListenAddr}</code>
         </span>
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-          <Radio size={12} aria-hidden="true" />
+        <span className="sidebar-footer-mode">
+          <Radio size={14} aria-hidden="true" />
           <span>{mdnsEnabled ? "mDNS on" : "Manual LAN"}</span>
         </span>
       </footer>

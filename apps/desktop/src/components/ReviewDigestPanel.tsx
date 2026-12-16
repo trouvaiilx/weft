@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -111,7 +111,7 @@ export function DigestBadgeRow({
       ))}
       {isCompoundOrConflict && (
         <span className="conflict-badge">
-          <AlertTriangle size={11} aria-hidden="true" />
+          <AlertTriangle size={12} aria-hidden="true" />
           <span>Compound / Conflict</span>
         </span>
       )}
@@ -198,9 +198,15 @@ function FacetDetailBlock({
       <div className="digest-detail-row">
         <span className="digest-detail-label">Renamed</span>
         <span className="digest-trail">
-          <span>{facet.Rename.old_title}</span>
-          <ArrowRight size={12} aria-hidden="true" />
-          <span>{facet.Rename.new_title}</span>
+          <span className="digest-trail-old">
+            <span className="sr-only">from </span>
+            {facet.Rename.old_title}
+          </span>
+          <ArrowRight size={12} aria-hidden="true" className="digest-trail-arrow" />
+          <span className="digest-trail-new">
+            <span className="sr-only">to </span>
+            {facet.Rename.new_title}
+          </span>
         </span>
       </div>
     );
@@ -215,9 +221,15 @@ function FacetDetailBlock({
       <div className="digest-detail-row">
         <span className="digest-detail-label">Moved</span>
         <span className="digest-trail">
-          <span className="mono-tabular">{oldTrail}</span>
-          <ArrowRight size={12} aria-hidden="true" />
-          <span className="mono-tabular">{newTrail}</span>
+          <span className="mono-tabular digest-trail-old">
+            <span className="sr-only">from </span>
+            {oldTrail}
+          </span>
+          <ArrowRight size={12} aria-hidden="true" className="digest-trail-arrow" />
+          <span className="mono-tabular digest-trail-new">
+            <span className="sr-only">to </span>
+            {newTrail}
+          </span>
         </span>
       </div>
     );
@@ -320,6 +332,20 @@ export function ReviewDigestPanel({
     [entries, activeFilter]
   );
 
+  const filterCounts = useMemo(() => {
+    const counts = new Map<DigestFilter, number>();
+    for (const filter of DIGEST_FILTERS) {
+      counts.set(
+        filter,
+        entries.reduce(
+          (n, entry) => (matchesDigestFilter(entry, filter) ? n + 1 : n),
+          0
+        )
+      );
+    }
+    return counts;
+  }, [entries]);
+
   const canMarkReviewed = Boolean(
     docId && digest && digest.target_heads.length > 0 && entries.length > 0
   );
@@ -390,7 +416,7 @@ export function ReviewDigestPanel({
           aria-label="Expand review digest"
           onClick={onToggleCollapsed}
         >
-          <PanelRightOpen size={15} aria-hidden="true" />
+          <PanelRightOpen size={16} aria-hidden="true" />
         </button>
         {entries.length > 0 && (
           <span
@@ -417,21 +443,27 @@ export function ReviewDigestPanel({
           {docId && onRefreshDigest && (
             <button
               type="button"
-              className="icon-btn"
+              className="icon-btn icon-btn--square"
               aria-label="Refresh digest"
+              title="Refresh digest"
               disabled={refreshing}
               onClick={() => void handleRefresh()}
             >
-              <RefreshCw size={14} aria-hidden="true" />
+              <RefreshCw
+                size={16}
+                aria-hidden="true"
+                className={refreshing ? "icon-spin" : undefined}
+              />
             </button>
           )}
           <button
             type="button"
-            className="icon-btn"
+            className="icon-btn icon-btn--square"
             aria-label="Collapse review digest"
+            title="Collapse"
             onClick={onToggleCollapsed}
           >
-            <PanelRightClose size={15} aria-hidden="true" />
+            <PanelRightClose size={16} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -439,32 +471,38 @@ export function ReviewDigestPanel({
       <div className="review-drawer-body">
         {!docId || !digest ? (
           <div className="digest-empty-state">
-            Open or create a document to inspect remote and multi-author changes.
+            Open a document to see what collaborators changed since you last
+            reviewed it.
           </div>
         ) : (
           <>
             <div className="digest-summary-strip">
-              {entries.length > 0 ? (
-                <span className="review-drawer-summary-pill">
-                  {entries.length} unreviewed{" "}
-                  {entries.length === 1 ? "node" : "nodes"}
-                </span>
-              ) : (
-                <span className="digest-reviewed-pill">
-                  <CheckCheck size={13} aria-hidden="true" />
-                  <span>All changes reviewed</span>
-                </span>
-              )}
+              <div className="digest-summary-main">
+                {entries.length > 0 ? (
+                  <span className="review-drawer-summary-pill tabular-nums">
+                    {entries.length} unreviewed{" "}
+                    {entries.length === 1 ? "node" : "nodes"}
+                  </span>
+                ) : (
+                  <span className="digest-reviewed-pill">
+                    <CheckCheck size={14} aria-hidden="true" />
+                    <span>All changes reviewed</span>
+                  </span>
+                )}
 
-              <span className="digest-snapshot-meta mono-tabular">
-                Snapshot: {snapshotShort}
-              </span>
+                <span
+                  className="digest-snapshot-meta mono-tabular"
+                  title="Review snapshot (frozen target heads)"
+                >
+                  Snapshot {snapshotShort}
+                </span>
+              </div>
 
               {digest.solo_local_nodes_excluded > 0 && (
                 <span className="digest-solo-excluded tabular-nums">
                   {digest.solo_local_nodes_excluded} solo local{" "}
                   {digest.solo_local_nodes_excluded === 1 ? "node" : "nodes"}{" "}
-                  excluded
+                  excluded (only your own edits)
                 </span>
               )}
             </div>
@@ -475,35 +513,42 @@ export function ReviewDigestPanel({
                 role="group"
                 aria-label="Filter changes by facet"
               >
-                {DIGEST_FILTERS.map((filter) => (
-                  <button
-                    key={filter}
-                    type="button"
-                    className="digest-filter-chip"
-                    aria-pressed={activeFilter === filter}
-                    onClick={() => setActiveFilter(filter)}
-                  >
-                    {filter}
-                  </button>
-                ))}
+                {DIGEST_FILTERS.map((filter) => {
+                  const count = filterCounts.get(filter) ?? 0;
+                  return (
+                    <button
+                      key={filter}
+                      type="button"
+                      className="digest-filter-chip"
+                      aria-pressed={activeFilter === filter}
+                      data-empty={count === 0 ? "true" : undefined}
+                      title={`${count} ${count === 1 ? "change" : "changes"}`}
+                      onClick={() => setActiveFilter(filter)}
+                    >
+                      {filter}
+                      <span className="digest-filter-count" aria-hidden="true">
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )}
 
             {actionError && (
               <div className="digest-error-banner" role="alert">
-                <AlertCircle size={14} aria-hidden="true" />
+                <AlertCircle size={16} aria-hidden="true" />
                 <span>{actionError}</span>
               </div>
             )}
 
             {entries.length === 0 ? (
               <div className="digest-empty-state">
-                All changes in this document are reviewed up to the current
-                snapshot.
+                Nothing new from collaborators since your last review.
               </div>
             ) : filteredEntries.length === 0 ? (
               <div className="digest-empty-state">
-                <p style={{ margin: 0 }}>
+                <p className="digest-empty-text">
                   No changes match the {activeFilter} filter.
                 </p>
                 <button
@@ -515,8 +560,8 @@ export function ReviewDigestPanel({
                 </button>
               </div>
             ) : (
-              <div className="digest-card-list">
-                {filteredEntries.map((entry) => {
+              <div className="digest-card-list" key={activeFilter}>
+                {filteredEntries.map((entry, cardIndex) => {
                   const segments = uniqueFacetSegments(entry.facets);
                   const tombstone = tree?.tombstones[entry.node_id] ?? null;
                   const isTombstoned =
@@ -528,6 +573,7 @@ export function ReviewDigestPanel({
                       key={entry.node_id}
                       className="digest-card"
                       data-digest-node={entry.node_id}
+                      style={{ "--stagger": Math.min(cardIndex, 5) } as CSSProperties}
                     >
                       <div className="digest-thread-rail" aria-hidden="true">
                         {segments.map((seg) => (
@@ -552,9 +598,9 @@ export function ReviewDigestPanel({
                             }}
                           >
                             {isTombstoned ? (
-                              <Trash2 size={13} aria-hidden="true" />
+                              <Trash2 size={14} aria-hidden="true" />
                             ) : (
-                              <FileText size={13} aria-hidden="true" />
+                              <FileText size={14} aria-hidden="true" />
                             )}
                             <span className="digest-node-title">
                               {entry.display_title}
@@ -606,14 +652,19 @@ export function ReviewDigestPanel({
 
       {docId && digest && (
         <div className="review-drawer-footer">
+          <p className="review-drawer-footer-note">
+            {entries.length > 0
+              ? "Moves only your own review frontier to this snapshot. Peers are not notified."
+              : "Your review frontier is up to date."}
+          </p>
           <button
             type="button"
             className="btn btn-primary review-mark-btn"
             disabled={!canMarkReviewed || marking}
             onClick={() => void handleMarkReviewed()}
           >
-            <CheckCheck size={14} aria-hidden="true" />
-            <span>{marking ? "Marking reviewed..." : "Mark reviewed"}</span>
+            <CheckCheck size={16} aria-hidden="true" />
+            <span>{marking ? "Marking reviewed…" : "Mark reviewed"}</span>
           </button>
         </div>
       )}

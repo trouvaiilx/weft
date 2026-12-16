@@ -4,6 +4,7 @@ import {
   ArrowUp,
   Check,
   ChevronRight,
+  CornerDownRight,
   GitCommitHorizontal,
   Plus,
   Trash2,
@@ -83,10 +84,10 @@ export function NodeEditor(props: NodeEditorProps) {
     return (
       <main className="node-editor" aria-label="Editor">
         <div className="editor-empty">
-          <h2>Open or create a document</h2>
+          <h2>No document open</h2>
           <p>
-            Choose a document in the Workspace sidebar, create a new document, or import
-            a portable <code className="mono-tabular">.weft</code> archive to begin.
+            Pick a document in the sidebar, create a new one, or import a{" "}
+            <code className="mono-tabular">.weft</code> archive from a collaborator.
           </p>
         </div>
       </main>
@@ -117,28 +118,27 @@ export function NodeEditor(props: NodeEditorProps) {
     return (
       <main className="node-editor" aria-label="Editor">
         <div className="editor-empty">
-          <h2>{docTitle ?? "Untitled Document"}</h2>
+          <h2>{docTitle ?? "Untitled document"}</h2>
           <p>
             {tree.roots.length === 0
-              ? "This document has no sections yet. Add a root section to start writing."
-              : "Select a section from the outline tree to edit its title and content."}
+              ? "This document has no sections yet. Add a top-level section to start writing."
+              : "Select a section in the outline to edit its title and text."}
           </p>
           {!emptyAddingRoot ? (
             <button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-primary editor-empty-action"
               onClick={() => {
                 setEmptyAddingRoot(true);
                 setEmptyAddError(null);
               }}
             >
-              <Plus size={14} aria-hidden="true" />
+              <Plus size={16} aria-hidden="true" />
               <span>Add root section</span>
             </button>
           ) : (
             <form
-              className="inline-panel"
-              style={{ width: "100%", textAlign: "left" }}
+              className="inline-panel editor-empty-form"
               onSubmit={handleEmptyCreate}
             >
               <label htmlFor="empty-new-section-title" className="setting-label">
@@ -167,7 +167,7 @@ export function NodeEditor(props: NodeEditorProps) {
                 </button>
                 <button
                   type="button"
-                  className="btn btn-sm"
+                  className="btn btn-ghost btn-sm"
                   onClick={() => setEmptyAddingRoot(false)}
                 >
                   Cancel
@@ -422,7 +422,7 @@ function NodeEditorDetail({
     try {
       await onAddRationaleCheckpoint(trimmed);
       setRationaleNote("");
-      setRationaleStatus("Rationale checkpoint saved.");
+      setRationaleStatus("Checkpoint saved");
     } catch (err) {
       setRationaleError(getErrorMessage(err, "Could not record rationale checkpoint."));
     } finally {
@@ -436,22 +436,41 @@ function NodeEditorDetail({
       ? checkpointBaselineHeads.map((h) => h.slice(0, 8)).join(", ")
       : "initial";
 
+  const saveState: "saving" | "error" | "pending" | "saved" | "idle" =
+    saveIndicator === "saving"
+      ? "saving"
+      : saveIndicator === "error"
+        ? "error"
+        : tree.has_uncommitted_ops
+          ? "pending"
+          : saveIndicator === "saved"
+            ? "saved"
+            : "idle";
+  const saveLabel =
+    saveState === "saving"
+      ? "Saving edits…"
+      : saveState === "error"
+        ? "Unsaved — retry needed"
+        : saveState === "pending"
+          ? "Auto-commit pending"
+          : saveState === "saved"
+            ? "Saved locally"
+            : "Synced to local store";
+  const hasRationaleDraft = rationaleNote.trim().length > 0;
+
   return (
     <main className="node-editor" aria-label="Editor" data-doc-id={docId}>
       <div className="node-editor-inner">
         <div className="editor-meta-row">
           <nav className="editor-breadcrumb" aria-label="Section path">
-            <span>{docTitle ?? "Document"}</span>
-            {breadcrumb.map((crumb) => (
-              <span
-                key={crumb.id}
-                style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
-              >
+            <span className="editor-breadcrumb-doc">{docTitle ?? "Document"}</span>
+            {breadcrumb.map((crumb, index) => (
+              <span key={crumb.id} className="editor-breadcrumb-step">
                 <ChevronRight size={12} aria-hidden="true" />
                 <button
                   type="button"
-                  className="icon-btn"
-                  style={{ height: 22, padding: "0 5px" }}
+                  className="editor-breadcrumb-btn"
+                  aria-current={index === breadcrumb.length - 1 ? "page" : undefined}
                   onClick={() => onSelectNode(crumb.id)}
                 >
                   {crumb.title}
@@ -462,18 +481,12 @@ function NodeEditorDetail({
 
           <div className="editor-save-wrap">
             <span
-              className={`editor-save-state${saveIndicator === "error" ? " editor-save-state--error" : ""}`}
+              className="editor-save-state"
+              data-state={saveState}
               aria-live="polite"
             >
-              {saveIndicator === "saving"
-                ? "Saving edits..."
-                : saveIndicator === "error"
-                  ? "Unsaved — retry needed"
-                  : tree.has_uncommitted_ops
-                    ? "Auto-commit pending"
-                    : saveIndicator === "saved"
-                      ? "Saved locally"
-                      : "Synced to local store"}
+              <span className="editor-save-dot" aria-hidden="true" />
+              {saveLabel}
             </span>
             {saveIndicator === "error" && (
               <button
@@ -496,6 +509,8 @@ function NodeEditorDetail({
             type="text"
             className="editor-title-input"
             value={draftTitle}
+            autoComplete="off"
+            spellCheck={false}
             onChange={(e) => {
               titleEditSeqRef.current += 1;
               titleDirtyRef.current = e.target.value !== node.title;
@@ -510,10 +525,10 @@ function NodeEditorDetail({
           />
           <button
             type="submit"
-            className="btn"
+            className={`btn btn-sm editor-title-save${isTitleDirty && draftTitle.trim() !== "" ? " editor-title-save--dirty" : ""}`}
             disabled={!isTitleDirty || draftTitle.trim() === ""}
           >
-            <Check size={13} aria-hidden="true" />
+            <Check size={14} aria-hidden="true" />
             <span>Save title</span>
           </button>
         </form>
@@ -527,27 +542,56 @@ function NodeEditorDetail({
           <div className="editor-toolbar-group">
             <button
               type="button"
-              className="btn btn-sm"
+              className="btn btn-ghost btn-sm"
+              data-active={addFormParent === null ? "true" : undefined}
               onClick={() => {
                 setAddFormParent(null);
                 setAddError(null);
               }}
             >
-              <Plus size={13} aria-hidden="true" />
+              <Plus size={14} aria-hidden="true" />
               <span>Add root</span>
             </button>
             <button
               type="button"
-              className="btn btn-sm"
+              className="btn btn-ghost btn-sm"
+              data-active={addFormParent === node.id ? "true" : undefined}
               onClick={() => {
                 setAddFormParent(node.id);
                 setAddError(null);
               }}
             >
-              <Plus size={13} aria-hidden="true" />
+              <CornerDownRight size={14} aria-hidden="true" />
               <span>Add child</span>
             </button>
           </div>
+
+          <span className="editor-toolbar-divider" aria-hidden="true" />
+
+          <div className="editor-toolbar-group">
+            <button
+              type="button"
+              className="icon-btn icon-btn--square"
+              aria-label="Move up"
+              title="Move up"
+              disabled={siblingIndex <= 0}
+              onClick={() => void handleMoveUp()}
+            >
+              <ArrowUp size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="icon-btn icon-btn--square"
+              aria-label="Move down"
+              title="Move down"
+              disabled={siblingIndex < 0 || siblingIndex >= siblings.length - 1}
+              onClick={() => void handleMoveDown()}
+            >
+              <ArrowDown size={16} aria-hidden="true" />
+            </button>
+          </div>
+
+          <span className="editor-toolbar-divider" aria-hidden="true" />
 
           <div className="editor-parent-control">
             <label htmlFor="node-parent-select">Parent</label>
@@ -560,7 +604,7 @@ function NodeEditorDetail({
                 void onMoveNode(node.id, nextVal === "__root__" ? null : nextVal);
               }}
             >
-              <option value="__root__">Top-level (Root)</option>
+              <option value="__root__">Top level</option>
               {validMoveParents.map((opt) => (
                 <option key={opt.id} value={opt.id}>
                   {opt.label}
@@ -569,35 +613,20 @@ function NodeEditorDetail({
             </select>
           </div>
 
-          <div className="editor-toolbar-group">
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={siblingIndex <= 0}
-              onClick={() => void handleMoveUp()}
-            >
-              <ArrowUp size={13} aria-hidden="true" />
-              <span>Move up</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={siblingIndex < 0 || siblingIndex >= siblings.length - 1}
-              onClick={() => void handleMoveDown()}
-            >
-              <ArrowDown size={13} aria-hidden="true" />
-              <span>Move down</span>
-            </button>
-          </div>
-
           <button
             type="button"
-            className="btn btn-sm btn-danger-ghost"
-            style={{ marginLeft: "auto" }}
+            className="btn btn-ghost btn-sm btn-danger-ghost editor-toolbar-delete"
+            aria-label="Delete subtree"
+            title={
+              descendantCount > 0
+                ? `Delete this section and ${descendantCount} child section${descendantCount === 1 ? "" : "s"}`
+                : "Delete this section"
+            }
+            data-active={confirmDelete ? "true" : undefined}
             onClick={() => setConfirmDelete(true)}
           >
-            <Trash2 size={13} aria-hidden="true" />
-            <span>Delete subtree</span>
+            <Trash2 size={14} aria-hidden="true" />
+            <span>Delete</span>
           </button>
         </div>
 
@@ -605,8 +634,8 @@ function NodeEditorDetail({
           <form className="inline-panel" onSubmit={handleCreateSection}>
             <span className="setting-label">
               {addFormParent === null
-                ? "New root section"
-                : `New child section under "${node.title}"`}
+                ? "New top-level section"
+                : `New section inside \u201c${node.title}\u201d`}
             </span>
             <div className="inline-panel-row">
               <label htmlFor="new-section-title-input" className="sr-only">
@@ -622,6 +651,14 @@ function NodeEditorDetail({
                   setNewSectionTitle(e.target.value);
                   if (addError) setAddError(null);
                 }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.stopPropagation();
+                    setAddFormParent(undefined);
+                    setNewSectionTitle("");
+                    setAddError(null);
+                  }
+                }}
                 autoFocus
                 disabled={submittingAdd}
               />
@@ -634,7 +671,7 @@ function NodeEditorDetail({
               </button>
               <button
                 type="button"
-                className="btn btn-sm"
+                className="btn btn-ghost btn-sm"
                 onClick={() => {
                   setAddFormParent(undefined);
                   setNewSectionTitle("");
@@ -658,13 +695,13 @@ function NodeEditorDetail({
             role="alertdialog"
             aria-label="Confirm delete subtree"
           >
-            <span>
+            <p className="inline-panel-text">
               Delete &ldquo;{node.title}&rdquo;
               {descendantCount > 0
                 ? ` and ${descendantCount} child section${descendantCount === 1 ? "" : "s"}`
                 : ""}
-              ? This creates a recoverable tombstone in document history.
-            </span>
+              ? It stays recoverable as a tombstone in document history.
+            </p>
             <div className="inline-panel-row">
               <button
                 type="button"
@@ -672,11 +709,11 @@ function NodeEditorDetail({
                 disabled={deleting}
                 onClick={() => void handleConfirmDelete()}
               >
-                {deleting ? "Deleting..." : "Confirm delete"}
+                {deleting ? "Deleting…" : "Confirm delete"}
               </button>
               <button
                 type="button"
-                className="btn btn-sm"
+                className="btn btn-ghost btn-sm"
                 onClick={() => setConfirmDelete(false)}
               >
                 Cancel
@@ -693,18 +730,28 @@ function NodeEditorDetail({
             id="node-body-editor"
             className="editor-body-textarea"
             value={draftBody}
-            placeholder="Write plain-text specification notes, outlines, or technical details..."
+            placeholder="Write this section in plain text"
             onChange={(e) => void handleBodyChange(e.target.value)}
           />
         </div>
 
         <form className="rationale-panel" onSubmit={handleRationaleSubmit}>
-          <div className="rationale-actions">
-            <h3 className="rationale-heading">Checkpoint / Add rationale note</h3>
-            <span className="rationale-meta mono-tabular">
-              Baseline: {baselineShort}
+          <div className="rationale-head">
+            <h3 className="rationale-heading">
+              <GitCommitHorizontal size={14} aria-hidden="true" />
+              <span>Checkpoint / Add rationale note</span>
+            </h3>
+            <span
+              className="rationale-meta mono-tabular"
+              title="Changes since this head are covered by the next checkpoint"
+            >
+              Baseline {baselineShort}
             </span>
           </div>
+          <p className="rationale-hint">
+            Optional. Collaborators see this note next to your changes in their review
+            digest.
+          </p>
 
           <label htmlFor="rationale-note-input" className="sr-only">
             Rationale note
@@ -713,7 +760,7 @@ function NodeEditorDetail({
             id="rationale-note-input"
             rows={2}
             className="field-textarea"
-            placeholder="Optional: explain why these structural or prose changes were made for collaborators..."
+            placeholder="Why did these changes happen?"
             value={rationaleNote}
             onChange={(e) => {
               setRationaleNote(e.target.value);
@@ -724,24 +771,26 @@ function NodeEditorDetail({
           />
 
           <div className="rationale-actions">
-            <div>
+            <div className="rationale-feedback">
               {rationaleError && (
                 <span className="inline-feedback-err" role="alert">
                   {rationaleError}
                 </span>
               )}
               {rationaleStatus && (
-                <span className="inline-feedback-ok">{rationaleStatus}</span>
+                <span className="inline-feedback-ok" role="status">
+                  <Check size={14} aria-hidden="true" />
+                  {rationaleStatus}
+                </span>
               )}
             </div>
             <button
               type="submit"
-              className="btn btn-sm"
+              className={`btn btn-sm${hasRationaleDraft ? " btn-primary" : ""}`}
               disabled={savingCheckpoint}
             >
-              <GitCommitHorizontal size={13} aria-hidden="true" />
               <span>
-                {savingCheckpoint ? "Saving..." : "Save rationale checkpoint"}
+                {savingCheckpoint ? "Saving…" : "Save rationale checkpoint"}
               </span>
             </button>
           </div>

@@ -422,9 +422,9 @@ export function LanSyncModal({
         ? "Sync transfer interrupted"
         : "Sync error";
     const guidance = isUnreachable
-      ? "Local authoring continues unaffected. Check the peer IP:port address and verify the peer is listening on the LAN."
+      ? "Your local edits are unaffected. Check the peer address and that Weft is running on that machine."
       : isInterrupted
-        ? "Local authoring continues unaffected. Retry sync to resume from saved state."
+        ? "Your local edits are unaffected. Retry to resume from the saved state."
         : null;
 
     return (
@@ -475,7 +475,7 @@ export function LanSyncModal({
       >
         <div className="modal-header-row">
           <div className="lan-title-wrap">
-            <Network size={17} aria-hidden="true" />
+            <Network size={18} aria-hidden="true" />
             <h2 id="lan-sync-modal-title" className="modal-title">
               LAN Sync
             </h2>
@@ -487,7 +487,7 @@ export function LanSyncModal({
             aria-label="Close LAN Sync"
             onClick={onClose}
           >
-            <X size={15} aria-hidden="true" />
+            <X size={16} aria-hidden="true" />
           </button>
         </div>
 
@@ -496,7 +496,7 @@ export function LanSyncModal({
 
           {syncOutcome && (
             <div className="lan-outcome-banner" role="status">
-              <Check size={15} aria-hidden="true" />
+              <Check size={16} aria-hidden="true" />
               <div className="lan-outcome-text">
                 <strong>
                   {syncOutcome.converged ? "Sync converged" : "Sync completed"}
@@ -516,7 +516,7 @@ export function LanSyncModal({
                     void handleOpenSyncedDoc(syncOutcome.doc_id);
                   }}
                 >
-                  {openingDoc ? "Opening..." : "Open document"}
+                  {openingDoc ? "Opening…" : "Open document"}
                 </button>
               )}
             </div>
@@ -524,7 +524,7 @@ export function LanSyncModal({
 
           <section className="lan-section" aria-label="Local sharing">
             <div className="lan-section-head">
-              <h3 className="lan-section-title">Local Endpoint & Sharing</h3>
+              <h3 className="lan-section-title">Share from this device</h3>
               <div className="lan-endpoint-pill">
                 <code className="mono-tabular">{localListenAddr}</code>
                 <button
@@ -534,9 +534,9 @@ export function LanSyncModal({
                   onClick={() => void handleCopyListenAddr()}
                 >
                   {copiedAddr ? (
-                    <Check size={13} aria-hidden="true" />
+                    <Check size={14} aria-hidden="true" />
                   ) : (
-                    <Copy size={13} aria-hidden="true" />
+                    <Copy size={14} aria-hidden="true" />
                   )}
                 </button>
               </div>
@@ -544,8 +544,7 @@ export function LanSyncModal({
 
             {documents.length === 0 ? (
               <p className="setting-hint">
-                No local documents yet. Create or import a document before sharing
-                over LAN.
+                No documents yet. Create or import one to share it.
               </p>
             ) : (
               <ul className="lan-share-list" aria-label="Local documents sharing">
@@ -585,7 +584,7 @@ export function LanSyncModal({
                   onChange={(e) => void handleToggleMdns(e.target.checked)}
                 />
                 <Radio size={14} aria-hidden="true" />
-                <span>Optional mDNS discovery</span>
+                <span>Discover peers with mDNS</span>
               </label>
 
               {mdnsActive && (
@@ -595,8 +594,12 @@ export function LanSyncModal({
                   disabled={peersLoading}
                   onClick={() => void loadDiscoveredPeers()}
                 >
-                  <RefreshCw size={12} aria-hidden="true" />
-                  <span>{peersLoading ? "Scanning..." : "Refresh peers"}</span>
+                  <RefreshCw
+                    size={14}
+                    aria-hidden="true"
+                    className={peersLoading ? "icon-spin" : undefined}
+                  />
+                  <span>{peersLoading ? "Scanning…" : "Refresh peers"}</span>
                 </button>
               )}
             </div>
@@ -604,8 +607,8 @@ export function LanSyncModal({
             {mdnsActive ? (
               peers.length === 0 ? (
                 <p className="setting-hint">
-                  No peers discovered on the subnet yet. You can always connect
-                  directly by IP:port below.
+                  No peers found on this subnet yet. You can still connect by
+                  address below.
                 </p>
               ) : (
                 <div className="lan-peer-picker" aria-label="Discovered peers">
@@ -630,14 +633,14 @@ export function LanSyncModal({
               )
             ) : (
               <p className="setting-hint">
-                mDNS is off. Enable it to browse nearby peers or enter a target
-                IPv4 / IPv6 address manually.
+                Off. Turn it on to list nearby peers, or enter an IPv4 or IPv6
+                address below.
               </p>
             )}
           </section>
 
           <section className="lan-section" aria-label="Connect to peer">
-            <h3 className="lan-section-title">Target Peer & Shared Catalog</h3>
+            <h3 className="lan-section-title">Connect to a peer</h3>
             <form className="lan-target-form" onSubmit={handleFetchCatalog}>
               <div className="lan-target-field lan-target-field--host">
                 <label htmlFor="lan-peer-host" className="setting-label">
@@ -679,7 +682,7 @@ export function LanSyncModal({
                 className="btn btn-primary"
                 disabled={catalogLoading}
               >
-                {catalogLoading ? "Fetching..." : "Fetch catalog"}
+                {catalogLoading ? "Fetching…" : "Fetch catalog"}
               </button>
             </form>
 
@@ -693,7 +696,7 @@ export function LanSyncModal({
                 </div>
                 {catalog.length === 0 ? (
                   <p className="setting-hint">
-                    Peer is reachable, but no documents are shared in its session.
+                    The peer is reachable but is not sharing any documents.
                   </p>
                 ) : (
                   <ul className="lan-catalog-list">
@@ -716,10 +719,10 @@ export function LanSyncModal({
                           disabled={syncingDocId === remoteDoc.doc_id}
                           onClick={() => void handleSyncDoc(remoteDoc.doc_id)}
                         >
-                          <Download size={12} aria-hidden="true" />
+                          <Download size={14} aria-hidden="true" />
                           <span>
                             {syncingDocId === remoteDoc.doc_id
-                              ? "Syncing..."
+                              ? "Syncing…"
                               : "Sync"}
                           </span>
                         </button>

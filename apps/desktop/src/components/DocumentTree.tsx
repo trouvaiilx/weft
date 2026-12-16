@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import type { NodeId, ProjectedTree, SemanticFacet, StudyMode } from "../types/ipc";
 
 interface DocumentTreeProps {
@@ -188,8 +188,31 @@ export function DocumentTree({
         }
         break;
       }
-      default:
+      default: {
+        // Typeahead: a printable character jumps to the next visible section whose
+        // title starts with it, matching native tree controls.
+        if (
+          event.key.length === 1 &&
+          event.key.trim() !== "" &&
+          !event.metaKey &&
+          !event.ctrlKey &&
+          !event.altKey
+        ) {
+          const letter = event.key.toLocaleLowerCase();
+          for (let step = 1; step <= visibleNodeIds.length; step += 1) {
+            const candidateId =
+              visibleNodeIds[(currentIdx + step) % visibleNodeIds.length];
+            const candidate = tree.nodes[candidateId];
+            if (candidate?.title.trim().toLocaleLowerCase().startsWith(letter)) {
+              event.preventDefault();
+              event.stopPropagation();
+              focusItem(candidateId);
+              break;
+            }
+          }
+        }
         break;
+      }
     }
   }
 
@@ -233,6 +256,9 @@ export function DocumentTree({
           tabIndex={isTabbable ? 0 : -1}
           className="doc-tree-item"
           onKeyDown={(e) => handleKeyDown(e, nodeId)}
+          onFocus={(e) => {
+            if (e.target === e.currentTarget) setFocusedNodeId(nodeId);
+          }}
           onClick={(e) => {
             e.stopPropagation();
             setFocusedNodeId(nodeId);
@@ -282,11 +308,12 @@ export function DocumentTree({
                   onToggleExpand(nodeId);
                 }}
               >
-                {isExpanded ? (
-                  <ChevronDown size={13} aria-hidden="true" />
-                ) : (
-                  <ChevronRight size={13} aria-hidden="true" />
-                )}
+                <ChevronRight
+                  size={14}
+                  aria-hidden="true"
+                  className="tree-toggle-icon"
+                  data-expanded={isExpanded ? "true" : undefined}
+                />
               </button>
             ) : (
               <span className="tree-leaf-spacer" aria-hidden="true" />

@@ -69,7 +69,7 @@ export function TitleBar({
       <div className="titlebar-actions">
         <button
           type="button"
-          className="titlebar-action-btn titlebar-action-btn--primary"
+          className="titlebar-action-btn"
           onClick={onOpenLanSync}
         >
           <Network size={14} aria-hidden="true" />
@@ -96,7 +96,7 @@ export function TitleBar({
           aria-label="Minimize window"
           onClick={() => invokeWindowAction(onMinimize)}
         >
-          <Minus size={14} aria-hidden="true" />
+          <Minus size={16} strokeWidth={1.5} aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -105,9 +105,9 @@ export function TitleBar({
           onClick={() => invokeWindowAction(onToggleMaximize)}
         >
           {isMaximized ? (
-            <Copy size={12} aria-hidden="true" />
+            <Copy size={14} strokeWidth={1.5} aria-hidden="true" />
           ) : (
-            <Square size={12} aria-hidden="true" />
+            <Square size={12} strokeWidth={1.5} aria-hidden="true" />
           )}
         </button>
         <button
@@ -116,7 +116,7 @@ export function TitleBar({
           aria-label="Close window"
           onClick={() => invokeWindowAction(onClose)}
         >
-          <X size={14} aria-hidden="true" />
+          <X size={16} strokeWidth={1.5} aria-hidden="true" />
         </button>
       </div>
     </header>

@@ -4,10 +4,11 @@
   --font-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "Cascadia Mono", "Consolas", "SFMono-Regular", ui-monospace, monospace;
 
-  --titlebar-height: 34px;
+  --titlebar-height: 36px;
   --sidebar-width: 280px;
   --drawer-width: 360px;
   --editor-measure: 68ch;
+  --editor-column: 720px;
 
   --titlebar-bg: #17323f;
   --titlebar-bg-hover: #214656;
@@ -98,10 +99,21 @@
   --scrollbar-thumb: rgba(20, 34, 40, 0.22);
   --scrollbar-thumb-hover: rgba(20, 34, 40, 0.36);
 
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --transition-fast: 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+
+  /* One easing curve, three durations (feedback, menus, entrances). */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 140ms;
+  --dur-menu: 180ms;
+  --dur-enter: 280ms;
+  --transition-fast: var(--dur-fast) var(--ease-out);
+
+  /* Quiet top highlight for filled controls on the dark chrome. */
+  --highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --shadow-control: 0 1px 2px rgba(14, 31, 40, 0.06);
 }
 
 [data-theme="dark"] {
@@ -193,6 +205,7 @@
   --backdrop: rgba(6, 12, 16, 0.68);
   --shadow-popover: 0 14px 32px -6px rgba(0, 0, 0, 0.52), 0 4px 12px -2px rgba(0, 0, 0, 0.34);
   --shadow-modal: 0 24px 48px -8px rgba(0, 0, 0, 0.64);
+  --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.32);
   --scrollbar-thumb: rgba(233, 240, 243, 0.2);
   --scrollbar-thumb-hover: rgba(233, 240, 243, 0.34);
 }

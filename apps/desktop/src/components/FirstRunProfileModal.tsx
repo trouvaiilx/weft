@@ -19,7 +19,7 @@ export function FirstRunProfileModal({ onSaveProfile }: FirstRunProfileModalProp
     event.preventDefault();
     const trimmed = displayName.trim();
     if (!trimmed) {
-      setValidationError("Please enter a non-blank display name to continue.");
+      setValidationError("Enter a display name to continue");
       return;
     }
 
@@ -50,8 +50,8 @@ export function FirstRunProfileModal({ onSaveProfile }: FirstRunProfileModalProp
           Set your collaborator display name
         </h2>
         <p className="modal-description">
-          Your display name labels your document edits and rationale notes when syncing
-          with peers on your local network. You can update it anytime in Settings.
+          Collaborators on your local network see this name next to your edits and
+          rationale notes. You can change it later in Settings.
         </p>
 
         <form onSubmit={handleSubmit} className="setting-group" noValidate>
@@ -75,17 +75,15 @@ export function FirstRunProfileModal({ onSaveProfile }: FirstRunProfileModalProp
 
           {validationError && (
             <div className="inline-feedback-err" role="alert">
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <AlertCircle size={14} aria-hidden="true" />
-                {validationError}
-              </span>
+              <AlertCircle size={14} aria-hidden="true" />
+              <span>{validationError}</span>
             </div>
           )}
 
           <div className="modal-footer">
             <button type="submit" className="btn btn-primary" disabled={submitting}>
               <UserCheck size={14} aria-hidden="true" />
-              <span>{submitting ? "Saving..." : "Continue to workspace"}</span>
+              <span>{submitting ? "Saving…" : "Continue to workspace"}</span>
             </button>
           </div>
         </form>

@@ -131,7 +131,7 @@ export function SettingsPopover({
           aria-label="Close settings"
           onClick={onClose}
         >
-          <X size={14} aria-hidden="true" />
+          <X size={16} aria-hidden="true" />
         </button>
       </div>
 
@@ -160,7 +160,7 @@ export function SettingsPopover({
       </div>
 
       <div className="setting-group">
-        <span className="setting-label">Study Mode</span>
+        <span className="setting-label">Study mode</span>
         <div className="segmented-control" role="radiogroup" aria-label="Study mode">
           <button
             type="button"
@@ -185,8 +185,8 @@ export function SettingsPopover({
         </div>
         <p className="setting-hint">
           {studyMode === "Review"
-            ? "Shows attributed semantic diff cards and outline provenance markers."
-            : "Hides review digest cards and provenance markers while keeping editing and sync identical."}
+            ? "Shows the review digest and outline change markers"
+            : "Hides the review digest and change markers. Editing and sync stay identical"}
         </p>
       </div>
 
@@ -208,12 +208,12 @@ export function SettingsPopover({
             disabled={savingName}
           />
           <button type="submit" className="btn btn-sm" disabled={savingName}>
-            {savingName ? "Saving..." : "Save name"}
+            {savingName ? "Saving…" : "Save name"}
           </button>
         </div>
         {localProfile && (
           <span className="setting-hint mono-tabular">
-            Actor ID: {localProfile.actor_id_hex.slice(0, 12)}
+            Actor {localProfile.actor_id_hex.slice(0, 12)}
           </span>
         )}
         {nameError && (
@@ -221,11 +221,16 @@ export function SettingsPopover({
             {nameError}
           </span>
         )}
-        {nameStatus && <span className="inline-feedback-ok">{nameStatus}</span>}
+        {nameStatus && (
+          <span className="inline-feedback-ok" role="status">
+            <Check size={14} aria-hidden="true" />
+            {nameStatus}
+          </span>
+        )}
       </form>
 
       <div className="setting-group">
-        <span className="setting-label">LAN Listen Endpoint</span>
+        <span className="setting-label">LAN listen endpoint</span>
         <div className="endpoint-row">
           <code className="mono-tabular">{localListenAddr}</code>
           <button
