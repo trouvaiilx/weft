@@ -203,7 +203,18 @@ Stage 6c was merged into `main` by the user on `2026-12-17` (PR #4, merge commit
 
 ---
 
-## 8. Pending Work Beyond Stage 6d (Stage 7)
+## 8. UX Polish Before Stage 7 (`ux-polish`)
+
+Stage 6d was merged into `main` by the user on `2026-12-17` (PR #5, merge commit `38b371a` after the rewrite below). The polish pass runs on `ux-polish`, cut from that `main`, one commit per item. It changes only `apps/desktop` (frontend and window configuration) and its docs: no `weft-core`, `weft-sync` or `weft-eval` code, no IPC command, no new npm or Cargo dependency, and `Cargo.lock` and `apps/desktop/pnpm-lock.yaml` are unchanged.
+
+| Item | Commit | Delivered Modules & Verification Focus | Behaviour |
+|---|---|---|---|
+| **Item 1** | `1be4633` (docs) | `main` history; `docs/00-Home.md`, `docs/00-project/Change-Log.md`, this log, [[Known-Limitations]] §15, [[2026-12-17-stage-6d-document-lifecycle]] | By user decision, the `Co-Authored-By: Claude` trailer was removed from six Stage 6c commit messages (`git filter-branch --msg-filter` over `3987d30..main`; trees, authors and dates unchanged) and `main` was force-pushed with the user's approval. Fourteen hashes changed; the vault uses the new ones and [[Change-Log]] keeps the old→new map. |
+| **Item 2** | `feat(desktop): steady zoom indicator` | `apps/desktop/src/components/ZoomIndicator.tsx` (new), `src/App.tsx`, `src/styles/app.css`, `src/__tests__/workspace.test.tsx` (`+1` test); `DESIGN.md` | The zoom pill stays mounted and updates in place, so a run of `Ctrl` + scroll or `Ctrl` `=`/`-` steps no longer re-pops it: it eases in on the first step (`160ms`), eases out `1.6s` after the last (`140ms`), and holds while hovered or focused. Native zoom (`Webview::setZoom`) scales the whole webview, the pill included, and lands a moment after React renders; `usePageZoom` waits for the webview's `resize` (with a `250ms` fallback) before reporting the applied level, and the pill counter-scales by it (`zoom: 1 / level`), so it keeps one size at every zoom in the same frame as the page. Its offset follows the title bar, its level text has a fixed `4ch` width, and `Reset` dims at `100%` instead of disappearing, so the pill never changes width. A separate `role="status"` region announces `Zoom 110%`. The browser preview's CSS `zoom` on `#root` now applies in a layout effect. Reduced motion makes the fades instant. |
+
+---
+
+## 9. Pending Work Beyond Stage 6d (Stage 7)
 
 - **Reproducibility anchor:** every Stage 7 artefact must record that it was produced from the frozen Stage 6 code baseline `86b547b` (§7, Stage 6d; it replaced `d65bdc2`); a code change after the freeze requires a new recorded baseline.
 

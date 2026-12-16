@@ -283,3 +283,8 @@ related:
 - [x] Desktop IPC commands, client and preview mock (Task 4, `c2884b5`).
 - [x] Sidebar `Rename…`/`Delete…`, `F2`/`Delete` keys, inline rename, confirmation dialog and review card (Task 5, `86b547b`).
 - [x] All gates re-run, browser preview verified, and `86b547b` recorded as the new frozen Stage 6 code baseline (Task 6).
+
+### UX Polish Checklist (before Stage 7, `ux-polish`)
+
+- [x] Stage 6d merged into `main` by the user (PR #5); co-author trailers removed from six Stage 6c commits by a user-approved rewrite and force push, with the vault's hashes updated (Item 1, `1be4633`; map in [[Change-Log]]).
+- [x] Steady zoom indicator: one mounted pill that updates in place, eases in and out, and counter-scales against native webview zoom (Item 2).
