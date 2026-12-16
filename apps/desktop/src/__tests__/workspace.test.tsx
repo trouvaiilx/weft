@@ -1,0 +1,1314 @@
+import "@testing-library/jest-dom/vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  DocumentSummary,
+  ProjectedTree,
+  StudyMode,
+  WorkspaceSnapshot,
+} from "../types/ipc";
+
+const {
+  invokeMock,
+  openDialogMock,
+  saveDialogMock,
+  minimizeMock,
+  toggleMaximizeMock,
+  isMaximizedMock,
+  closeWindowMock,
+  onResizedMock,
+  setZoomMock,
+} = vi.hoisted(() => ({
+  invokeMock: vi.fn(),
+  openDialogMock: vi.fn(),
+  saveDialogMock: vi.fn(),
+  minimizeMock: vi.fn().mockResolvedValue(undefined),
+  toggleMaximizeMock: vi.fn().mockResolvedValue(undefined),
+  isMaximizedMock: vi.fn().mockResolvedValue(false),
+  closeWindowMock: vi.fn().mockResolvedValue(undefined),
+  onResizedMock: vi.fn().mockResolvedValue(() => {}),
+  setZoomMock: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: invokeMock,
+}));
+
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({
+    minimize: minimizeMock,
+    toggleMaximize: toggleMaximizeMock,
+    isMaximized: isMaximizedMock,
+    close: closeWindowMock,
+    onResized: onResizedMock,
+  }),
+}));
+
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({ setZoom: setZoomMock }),
+}));
+
+vi.mock("@tauri-apps/plugin-dialog", () => ({
+  open: openDialogMock,
+  save: saveDialogMock,
+}));
+
+import { App } from "../App";
+
+function buildFixtureState(overrides?: {
+  localProfileNull?: boolean;
+  studyMode?: StudyMode;
+}) {
+  const studyMode: StudyMode = overrides?.studyMode ?? "Review";
+  const doc1 = "11111111-1111-4111-8111-111111111111";
+  const doc2 = "22222222-2222-4222-8222-222222222222";
+  const nodeRootA = "aaaa1111-1111-4111-8111-111111111111";
+  const nodeChildA1 = "bbbb2222-2222-4222-8222-222222222222";
+  const nodeRootB = "cccc3333-3333-4333-8333-333333333333";
+
+  let profile = overrides?.localProfileNull
+    ? null
+    : {
+        local_user_id: "99999999-9999-4999-8999-999999999999",
+        actor_id_hex: "a418f2c091b3",
+        display_name: "Alice",
+        updated_at_ms: 1700000000000,
+      };
+
+  let currentMode: StudyMode = studyMode;
+  let activeDocId = doc1;
+
+  const docs: DocumentSummary[] = [
+    {
+      doc_id: doc1,
+      title: "Architecture Spec",
+      current_heads: ["head0002"],
+      last_seen_heads: ["head0001"],
+      review_state: { Unreviewed: { unreviewed_change_count: 2 } },
+      shared_for_session: true,
+    },
+    {
+      doc_id: doc2,
+      title: "Field Notes",
+      current_heads: ["head0003"],
+      last_seen_heads: ["head0003"],
+      review_state: "Reviewed",
+      shared_for_session: false,
+    },
+  ];
+
+  const trees: Record<string, ProjectedTree> = {
+    [doc1]: {
+      heads: ["head0002"],
+      has_uncommitted_ops: false,
+      roots: [nodeRootA, nodeRootB],
+      nodes: {
+        [nodeRootA]: {
+          id: nodeRootA,
+          parent_id: null,
+          raw_parent_id: null,
+          order_key: "a0",
+          title: "Overview",
+          body: "Initial architecture overview body.",
+          children: [nodeChildA1],
+          rescued: false,
+          cycle_broken: false,
+        },
+        [nodeChildA1]: {
+          id: nodeChildA1,
+          parent_id: nodeRootA,
+          raw_parent_id: nodeRootA,
+          order_key: "a0",
+          title: "CRDT Semantics",
+          body: "Nested child section details.",
+          children: [],
+          rescued: false,
+          cycle_broken: false,
+        },
+        [nodeRootB]: {
+          id: nodeRootB,
+          parent_id: null,
+          raw_parent_id: null,
+          order_key: "b0",
+          title: "Transport Protocol",
+          body: "WebSocket framing over LAN TCP.",
+          children: [],
+          rescued: false,
+          cycle_broken: false,
+        },
+      },
+      tombstones: {},
+      anomalies: [],
+    },
+    [doc2]: {
+      heads: ["head0003"],
+      has_uncommitted_ops: false,
+      roots: [],
+      nodes: {},
+      tombstones: {},
+      anomalies: [],
+    },
+  };
+
+  const makeSnapshot = (): WorkspaceSnapshot => ({
+    local_profile: profile ? structuredClone(profile) : null,
+    active_doc_id: profile ? activeDocId : null,
+    projected_tree: profile ? structuredClone(trees[activeDocId]) : null,
+    review_digest:
+      profile && currentMode === "Review" && activeDocId === doc1
+        ? {
+            doc_id: doc1,
+            from_heads: ["head0001"],
+            target_heads: ["head0002"],
+            solo_local_nodes_excluded: 0,
+            entries: [
+              {
+                node_id: nodeChildA1,
+                display_title: "CRDT Semantics",
+                is_tombstoned: false,
+                current_path: ["Overview", "CRDT Semantics"],
+                facets: [
+                  {
+                    Edit: {
+                      before_excerpt: "Draft",
+                      after_excerpt: "Nested child section details.",
+                    },
+                  },
+                ],
+                contributors: [
+                  {
+                    actor_id_hex: "b820c1",
+                    short_id: "b820c1",
+                    display_label: "Bob",
+                    is_unknown_actor: false,
+                    latest_timestamp_ms: 1700000005000,
+                  },
+                ],
+                is_compound_or_conflict: false,
+                rationales: ["NotProvided"],
+              },
+            ],
+          }
+        : null,
+    checkpoint_baseline_heads: profile ? ["head0001"] : null,
+    study_mode: currentMode,
+    local_listen_addr: "0.0.0.0:45123",
+    mdns_enabled: false,
+  });
+
+  invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+    switch (cmd) {
+      case "get_workspace_snapshot":
+        return makeSnapshot();
+      case "list_documents":
+        return [...docs];
+      case "set_local_profile": {
+        const displayName = String(args?.displayName ?? "").trim();
+        profile = {
+          local_user_id: "99999999-9999-4999-8999-999999999999",
+          actor_id_hex: "a418f2c091b3",
+          display_name: displayName,
+          updated_at_ms: 1700000001000,
+        };
+        return profile;
+      }
+      case "set_study_mode": {
+        currentMode = args?.mode as StudyMode;
+        return currentMode;
+      }
+      case "create_document": {
+        const newId = "33333333-3333-4333-8333-333333333333";
+        const title = String(args?.title ?? "Untitled");
+        docs.push({
+          doc_id: newId,
+          title,
+          current_heads: ["head0004"],
+          last_seen_heads: ["head0004"],
+          review_state: "Reviewed",
+          shared_for_session: false,
+        });
+        trees[newId] = {
+          heads: ["head0004"],
+          has_uncommitted_ops: false,
+          roots: [],
+          nodes: {},
+          tombstones: {},
+          anomalies: [],
+        };
+        activeDocId = newId;
+        return newId;
+      }
+      case "open_document": {
+        activeDocId = String(args?.docId);
+        return trees[activeDocId];
+      }
+      case "add_node": {
+        const docId = String(args?.docId);
+        const parentId = (args?.parentId as string | null) ?? null;
+        const title = String(args?.title ?? "New Node");
+        const body = String(args?.body ?? "");
+        const newId = `node-${Object.keys(trees[docId].nodes).length + 1}`;
+        trees[docId].nodes[newId] = {
+          id: newId,
+          parent_id: parentId,
+          raw_parent_id: parentId,
+          order_key: "z0",
+          title,
+          body,
+          children: [],
+          rescued: false,
+          cycle_broken: false,
+        };
+        if (parentId) {
+          trees[docId].nodes[parentId].children.push(newId);
+        } else {
+          trees[docId].roots.push(newId);
+        }
+        return newId;
+      }
+      case "edit_node_body": {
+        const docId = String(args?.docId);
+        const nodeId = String(args?.nodeId);
+        trees[docId].nodes[nodeId].body = String(args?.body ?? "");
+        return undefined;
+      }
+      case "rename_node": {
+        const docId = String(args?.docId);
+        const nodeId = String(args?.nodeId);
+        trees[docId].nodes[nodeId].title = String(args?.title ?? "");
+        return undefined;
+      }
+      case "delete_node_subtree": {
+        const docId = String(args?.docId);
+        const nodeId = String(args?.nodeId);
+        const node = trees[docId].nodes[nodeId];
+        if (node?.parent_id) {
+          trees[docId].nodes[node.parent_id].children = trees[docId].nodes[
+            node.parent_id
+          ].children.filter((id) => id !== nodeId);
+        } else {
+          trees[docId].roots = trees[docId].roots.filter((id) => id !== nodeId);
+        }
+        delete trees[docId].nodes[nodeId];
+        return undefined;
+      }
+      case "move_node": {
+        const docId = String(args?.docId);
+        const nodeId = String(args?.nodeId);
+        const newParent = (args?.newParent as string | null) ?? null;
+        const oldParent = trees[docId].nodes[nodeId].parent_id;
+        if (oldParent) {
+          trees[docId].nodes[oldParent].children = trees[docId].nodes[
+            oldParent
+          ].children.filter((id) => id !== nodeId);
+        } else {
+          trees[docId].roots = trees[docId].roots.filter((id) => id !== nodeId);
+        }
+        trees[docId].nodes[nodeId].parent_id = newParent;
+        if (newParent) {
+          trees[docId].nodes[newParent].children.push(nodeId);
+        } else {
+          trees[docId].roots.push(nodeId);
+        }
+        return undefined;
+      }
+      case "reorder_node": {
+        const docId = String(args?.docId);
+        const nodeId = String(args?.nodeId);
+        const prevSibling = (args?.prevSibling as string | null) ?? null;
+        const nextSibling = (args?.nextSibling as string | null) ?? null;
+        const node = trees[docId].nodes[nodeId];
+        const list = node.parent_id ? trees[docId].nodes[node.parent_id].children : trees[docId].roots;
+        const filtered = list.filter((id) => id !== nodeId);
+        let idx = filtered.length;
+        if (nextSibling) {
+          const found = filtered.indexOf(nextSibling);
+          if (found !== -1) idx = found;
+        } else if (prevSibling) {
+          const found = filtered.indexOf(prevSibling);
+          if (found !== -1) idx = found + 1;
+        }
+        filtered.splice(idx, 0, nodeId);
+        if (node.parent_id) {
+          trees[docId].nodes[node.parent_id].children = filtered;
+        } else {
+          trees[docId].roots = filtered;
+        }
+        return undefined;
+      }
+      case "add_rationale_checkpoint":
+        return "cp-0001";
+      case "export_weft_archive":
+        return undefined;
+      case "import_weft_archive":
+        return doc2;
+      default:
+        return undefined;
+    }
+  });
+
+  return { doc1, doc2, nodeRootA, nodeChildA1, nodeRootB };
+}
+
+describe("Weft Desktop 3-pane authoring shell", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    document.documentElement.removeAttribute("data-theme");
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: vi.fn().mockResolvedValue(undefined) },
+      configurable: true,
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    cleanup();
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+  });
+
+  it("requires non-blank LocalProfile on first run and saves via set_local_profile", async () => {
+    buildFixtureState({ localProfileNull: true });
+    render(<App />);
+
+    const dialog = await screen.findByRole("dialog", {
+      name: /display name/i,
+    });
+    const submitBtn = within(dialog).getByRole("button", {
+      name: /continue/i,
+    });
+    const input = within(dialog).getByLabelText(/display name/i);
+
+    fireEvent.change(input, { target: { value: "   " } });
+    fireEvent.click(submitBtn);
+
+    expect(invokeMock).not.toHaveBeenCalledWith(
+      "set_local_profile",
+      expect.anything()
+    );
+    expect(within(dialog).getByRole("alert")).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "Elena Vance" } });
+    fireEvent.click(submitBtn);
+
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("set_local_profile", {
+        displayName: "Elena Vance",
+      });
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: /display name/i })
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  it("renders custom frameless TitleBar controls and the Settings dialog without StudyMode chrome banners", async () => {
+    buildFixtureState({ studyMode: "Review" });
+    const { container } = render(<App />);
+
+    const titlebar = await screen.findByRole("banner");
+    expect(titlebar.querySelector("[data-tauri-drag-region]")).not.toBeNull();
+    expect(within(titlebar).queryByText(/review mode/i)).not.toBeInTheDocument();
+    expect(within(titlebar).queryByText(/silentmerge/i)).not.toBeInTheDocument();
+
+    fireEvent.click(within(titlebar).getByRole("button", { name: /minimize window/i }));
+    fireEvent.click(within(titlebar).getByRole("button", { name: /maximize window/i }));
+    fireEvent.click(within(titlebar).getByRole("button", { name: /close window/i }));
+
+    await waitFor(() => {
+      expect(minimizeMock).toHaveBeenCalledTimes(1);
+      expect(toggleMaximizeMock).toHaveBeenCalledTimes(1);
+      expect(closeWindowMock).toHaveBeenCalledTimes(1);
+    });
+
+    fireEvent.click(within(titlebar).getByRole("button", { name: /settings/i }));
+    const popover = await screen.findByRole("dialog", { name: /settings/i });
+    expect(popover).toHaveAttribute("aria-modal", "true");
+    expect(container.querySelector(".workspace-grid")).toHaveAttribute("inert");
+    const nav = within(popover).getByRole("navigation", { name: /settings sections/i });
+
+    fireEvent.click(within(popover).getByRole("button", { name: /dark theme/i }));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+
+    fireEvent.click(within(nav).getByRole("button", { name: /local network/i }));
+    expect(within(popover).getByText("0.0.0.0:45123")).toBeInTheDocument();
+    fireEvent.click(within(popover).getByRole("button", { name: /copy/i }));
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("0.0.0.0:45123");
+
+    fireEvent.click(within(nav).getByRole("button", { name: /profile/i }));
+    const nameInput = within(popover).getByLabelText(/display name/i);
+    fireEvent.change(nameInput, { target: { value: "Dr. Alice" } });
+    fireEvent.click(within(popover).getByRole("button", { name: /save name/i }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("set_local_profile", {
+        displayName: "Dr. Alice",
+      });
+    });
+
+    fireEvent.click(within(nav).getByRole("button", { name: /review/i }));
+    fireEvent.click(within(popover).getByRole("radio", { name: /silentmerge/i }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("set_study_mode", {
+        mode: "SilentMerge",
+      });
+    });
+
+    await waitFor(() => {
+      expect(container.querySelector(".provenance-thread-pip")).toBeNull();
+    });
+
+    fireEvent.click(within(popover).getByRole("button", { name: /close settings/i }));
+    expect(screen.queryByRole("dialog", { name: /settings/i })).not.toBeInTheDocument();
+    expect(container.querySelector(".workspace-grid")).not.toHaveAttribute("inert");
+    expect(within(titlebar).queryByText(/silentmerge/i)).not.toBeInTheDocument();
+  });
+
+  it("manages WorkspaceSidebar documents, .weft dialog actions, ARIA DocumentTree navigation, and StudyMode provenance markers", async () => {
+    const fixture = buildFixtureState({ studyMode: "Review" });
+    openDialogMock.mockResolvedValue("C:/exports/field-notes.weft");
+    saveDialogMock.mockResolvedValue("C:/exports/arch-spec.weft");
+
+    const { container } = render(<App />);
+
+    const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
+    expect(within(sidebar).getByText(/unreviewed/i)).toBeInTheDocument();
+
+    const tree = within(sidebar).getByRole("tree", { name: /document outline/i });
+    const overviewItem = within(tree).getByRole("treeitem", { name: /overview/i });
+    expect(overviewItem).toHaveAttribute("aria-expanded", "false");
+    const collapsedRollupPip = overviewItem.querySelector(
+      `[data-node-provenance="${fixture.nodeRootA}"]`
+    );
+    expect(collapsedRollupPip).not.toBeNull();
+    expect(collapsedRollupPip).toHaveAttribute("data-provenance-rollup", "true");
+    expect(collapsedRollupPip?.querySelector(".provenance-seg--edit")).not.toBeNull();
+
+    overviewItem.focus();
+    fireEvent.keyDown(overviewItem, { key: "ArrowRight" });
+    expect(overviewItem).toHaveAttribute("aria-expanded", "true");
+    expect(
+      overviewItem.querySelector(`[data-node-provenance="${fixture.nodeRootA}"]`)
+    ).toBeNull();
+
+    const childItem = within(tree).getByRole("treeitem", {
+      name: /crdt semantics/i,
+    });
+    expect(
+      childItem.querySelector(`[data-node-provenance="${fixture.nodeChildA1}"]`)
+    ).not.toBeNull();
+
+    fireEvent.keyDown(overviewItem, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(childItem);
+
+    fireEvent.keyDown(childItem, { key: "Enter" });
+    await waitFor(() => {
+      expect(screen.getByLabelText(/node title/i)).toHaveValue("CRDT Semantics");
+    });
+
+    fireEvent.keyDown(childItem, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(overviewItem);
+    fireEvent.keyDown(overviewItem, { key: "ArrowLeft" });
+    expect(overviewItem).toHaveAttribute("aria-expanded", "false");
+    expect(
+      overviewItem.querySelector(`[data-node-provenance="${fixture.nodeRootA}"]`)
+    ).not.toBeNull();
+
+    // Export lives in the document row's ⋯ menu and its right-click menu.
+    const archRow = within(sidebar)
+      .getByRole("button", { name: /architecture spec/i })
+      .closest("li") as HTMLElement;
+    const archOptions = within(archRow).getByRole("button", { name: /document options/i });
+    expect(archOptions).toHaveAttribute("aria-haspopup", "menu");
+    fireEvent.click(archOptions);
+    const docMenu = await screen.findByRole("menu");
+    expect(archOptions).toHaveAttribute("aria-expanded", "true");
+    expect(within(docMenu).getByRole("menuitem", { name: /share over lan/i })).toBeInTheDocument();
+    fireEvent.click(within(docMenu).getByRole("menuitem", { name: /^export \.weft/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+      expect(saveDialogMock).toHaveBeenCalledTimes(1);
+      expect(invokeMock).toHaveBeenCalledWith("export_weft_archive", {
+        docId: fixture.doc1,
+        path: "C:/exports/arch-spec.weft",
+        includeLastSeen: false,
+      });
+    });
+
+    fireEvent.contextMenu(within(archRow).getByRole("button", { name: /architecture spec/i }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: /export with my review frontier/i })
+    );
+    await waitFor(() => {
+      expect(saveDialogMock).toHaveBeenCalledTimes(2);
+      expect(invokeMock).toHaveBeenCalledWith("export_weft_archive", {
+        docId: fixture.doc1,
+        path: "C:/exports/arch-spec.weft",
+        includeLastSeen: true,
+      });
+    });
+
+    fireEvent.click(within(sidebar).getByRole("button", { name: /documents menu/i }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /import \.weft/i }));
+    await waitFor(() => {
+      expect(openDialogMock).toHaveBeenCalledTimes(1);
+      expect(invokeMock).toHaveBeenCalledWith("import_weft_archive", {
+        path: "C:/exports/field-notes.weft",
+      });
+    });
+
+    fireEvent.click(within(sidebar).getByRole("button", { name: /new document/i }));
+    const newDocInput = within(sidebar).getByLabelText(/new document title/i);
+    fireEvent.change(newDocInput, { target: { value: "Lab Protocol" } });
+    fireEvent.click(within(sidebar).getByRole("button", { name: /^create$/i }));
+
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("create_document", {
+        title: "Lab Protocol",
+      });
+    });
+
+    fireEvent.click(within(sidebar).getByRole("button", { name: /architecture spec/i }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("open_document", {
+        docId: fixture.doc1,
+      });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /settings/i }));
+    const popover = await screen.findByRole("dialog", { name: /settings/i });
+    fireEvent.change(within(popover).getByRole("searchbox", { name: /search settings/i }), {
+      target: { value: "study" },
+    });
+    fireEvent.click(within(popover).getByRole("radio", { name: /silentmerge/i }));
+
+    await waitFor(() => {
+      expect(within(sidebar).queryByText(/unreviewed/i)).not.toBeInTheDocument();
+      expect(container.querySelector(".provenance-thread-pip")).toBeNull();
+      expect(
+        screen.queryByRole("complementary", { name: /review digest/i })
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  it("supports NodeEditor authoring, structural operations, delete confirmation, and rationale checkpoint", async () => {
+    const fixture = buildFixtureState({ studyMode: "Review" });
+    render(<App />);
+
+    const titleInput = await screen.findByLabelText(/node title/i);
+    expect(titleInput).toHaveValue("Overview");
+
+    const bodyInput = screen.getByLabelText(/node content/i);
+    fireEvent.change(bodyInput, { target: { value: "Updated body text." } });
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("edit_node_body", {
+        docId: fixture.doc1,
+        nodeId: fixture.nodeRootA,
+        body: "Updated body text.",
+      });
+    });
+
+    fireEvent.change(titleInput, { target: { value: "System Overview" } });
+    fireEvent.click(screen.getByRole("button", { name: /save title/i }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("rename_node", {
+        docId: fixture.doc1,
+        nodeId: fixture.nodeRootA,
+        title: "System Overview",
+      });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /add child/i }));
+    const addSectionInput = screen.getByLabelText(/new section title/i);
+    fireEvent.change(addSectionInput, { target: { value: "Child Draft" } });
+    fireEvent.click(screen.getByRole("button", { name: /add section/i }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("add_node", {
+        docId: fixture.doc1,
+        parentId: fixture.nodeRootA,
+        title: "Child Draft",
+        body: "",
+        afterSibling: null,
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/node title/i)).toHaveValue("Child Draft");
+    });
+
+    const breadcrumb = screen.getByRole("navigation", { name: /section path/i });
+    fireEvent.click(within(breadcrumb).getByRole("button", { name: "System Overview" }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/node title/i)).toHaveValue("System Overview");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /move down/i }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("reorder_node", {
+        docId: fixture.doc1,
+        nodeId: fixture.nodeRootA,
+        prevSibling: fixture.nodeRootB,
+        nextSibling: null,
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /move up/i })).not.toBeDisabled();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /move up/i }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("reorder_node", {
+        docId: fixture.doc1,
+        nodeId: fixture.nodeRootA,
+        prevSibling: null,
+        nextSibling: fixture.nodeRootB,
+      });
+    });
+
+    const editorMain = screen.getByRole("main", { name: /editor/i });
+    fireEvent.click(within(editorMain).getByRole("button", { name: /^add root$/i }));
+    fireEvent.change(screen.getByLabelText(/new section title/i), {
+      target: { value: "Appendix" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /add section/i }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("add_node", {
+        docId: fixture.doc1,
+        parentId: null,
+        title: "Appendix",
+        body: "",
+        afterSibling: null,
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/node title/i)).toHaveValue("Appendix");
+    });
+
+    const treeForReSelect = screen.getByRole("tree", { name: /document outline/i });
+    fireEvent.click(within(treeForReSelect).getByRole("treeitem", { name: "System Overview" }));
+    await waitFor(() => {
+      expect(screen.getByLabelText(/node title/i)).toHaveValue("System Overview");
+    });
+
+    const parentSelect = screen.getByLabelText(/parent/i);
+    fireEvent.change(parentSelect, { target: { value: fixture.nodeRootB } });
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("move_node", {
+        docId: fixture.doc1,
+        nodeId: fixture.nodeRootA,
+        newParent: fixture.nodeRootB,
+        afterSibling: null,
+      });
+    });
+
+    const rationaleInput = screen.getByLabelText(/rationale note/i);
+    fireEvent.change(rationaleInput, {
+      target: { value: "Clarified sync ordering under overview" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /save rationale checkpoint/i })
+    );
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("add_rationale_checkpoint", {
+        docId: fixture.doc1,
+        startHeads: ["head0001"],
+        endHeads: null,
+        note: "Clarified sync ordering under overview",
+      });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /delete subtree/i }));
+    expect(invokeMock).not.toHaveBeenCalledWith(
+      "delete_node_subtree",
+      expect.anything()
+    );
+    const confirmDelete = screen.getByRole("button", {
+      name: /confirm delete/i,
+    });
+    fireEvent.click(confirmDelete);
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("delete_node_subtree", {
+        docId: fixture.doc1,
+        nodeId: fixture.nodeRootA,
+      });
+    });
+  });
+
+  it("runs cleanly in standalone browser preview when __TAURI_INTERNALS__ is absent", async () => {
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    render(<App />);
+
+    const titlebar = await screen.findByRole("banner");
+    expect(within(titlebar).getByText(/weft/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/node content/i)).toBeInTheDocument();
+  });
+
+  it("supports ?expand=all in standalone preview mode while hiding all provenance pips in SilentMerge", async () => {
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    const originalUrl = window.location.pathname + window.location.search + window.location.hash;
+    const { resetPreviewMock } = await import("../api/previewMock");
+
+    try {
+      window.history.replaceState(null, "", "/?expand=all");
+      resetPreviewMock();
+      const reviewRender = render(<App />);
+
+      const tree = await screen.findByRole("tree", { name: /document outline/i });
+      const archRoot = within(tree).getByRole("treeitem", {
+        name: /1\. offline-first architecture/i,
+      });
+      await waitFor(() => {
+        expect(archRoot).toHaveAttribute("aria-expanded", "true");
+      });
+      expect(
+        within(tree).getByRole("treeitem", { name: /1\.2 direct lan websocket sync/i })
+      ).toBeInTheDocument();
+      expect(
+        within(tree).getByRole("treeitem", { name: /2\.1 honest contributor attribution/i })
+      ).toBeInTheDocument();
+      expect(
+        reviewRender.container.querySelectorAll(".provenance-thread-pip").length
+      ).toBeGreaterThanOrEqual(3);
+      reviewRender.unmount();
+
+      window.history.replaceState(null, "", "/?mode=SilentMerge&expand=all");
+      resetPreviewMock();
+      const silentRender = render(<App />);
+
+      const silentTree = await screen.findByRole("tree", { name: /document outline/i });
+      await waitFor(() => {
+        expect(
+          within(silentTree).getByRole("treeitem", { name: /1\.2 direct lan websocket sync/i })
+        ).toBeInTheDocument();
+      });
+      expect(silentRender.container.querySelector(".provenance-thread-pip")).toBeNull();
+      silentRender.unmount();
+    } finally {
+      window.history.replaceState(null, "", originalUrl);
+      resetPreviewMock();
+    }
+  });
+
+  it("prevents rapid edit_node_body clobbering, surfaces failed saves, and reconciles auto-commit status after 700ms", async () => {
+    const fixture = buildFixtureState({ studyMode: "Review" });
+    const baseImpl = invokeMock.getMockImplementation()!;
+    const deferredBodyEdits: Array<{
+      body: string;
+      resolve: () => void;
+      reject: (err: unknown) => void;
+    }> = [];
+    let uncommittedOps = false;
+    let backendDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "edit_node_body") {
+        const body = String(args?.body ?? "");
+        return new Promise<void>((resolve, reject) => {
+          deferredBodyEdits.push({
+            body,
+            resolve: () => {
+              void baseImpl(cmd, args);
+              uncommittedOps = true;
+              if (backendDebounceTimer) clearTimeout(backendDebounceTimer);
+              backendDebounceTimer = setTimeout(() => {
+                uncommittedOps = false;
+              }, 600);
+              resolve();
+            },
+            reject,
+          });
+        });
+      }
+      if (cmd === "get_workspace_snapshot") {
+        const snap = (await baseImpl(cmd, args)) as WorkspaceSnapshot;
+        if (snap.projected_tree) {
+          snap.projected_tree.has_uncommitted_ops = uncommittedOps;
+        }
+        return snap;
+      }
+      return baseImpl(cmd, args);
+    });
+
+    render(<App />);
+
+    const bodyInput = await screen.findByLabelText(/node content/i);
+    expect(bodyInput).toHaveValue("Initial architecture overview body.");
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    // (a) Rapid typing: type "A", then "AB" before "A"'s IPC resolves
+    fireEvent.change(bodyInput, { target: { value: "A" } });
+    expect(bodyInput).toHaveValue("A");
+    expect(screen.getByText("Saving edits…")).toBeInTheDocument();
+
+    fireEvent.change(bodyInput, { target: { value: "AB" } });
+    expect(bodyInput).toHaveValue("AB");
+
+    expect(deferredBodyEdits.length).toBeGreaterThanOrEqual(1);
+    expect(deferredBodyEdits[0].body).toBe("A");
+
+    // Resolve "A" while "AB" is newer: textarea MUST stay "AB" and NOT clobber back to "A"
+    await act(async () => {
+      deferredBodyEdits[0].resolve();
+      await Promise.resolve();
+    });
+
+    expect(bodyInput).toHaveValue("AB");
+    expect(screen.queryByText("Saved locally")).not.toBeInTheDocument();
+    expect(screen.queryByText("Synced to local store")).not.toBeInTheDocument();
+
+    // Resolve the latest "AB" edit
+    const latestEdit = deferredBodyEdits[deferredBodyEdits.length - 1];
+    expect(latestEdit.body).toBe("AB");
+    await act(async () => {
+      latestEdit.resolve();
+      await Promise.resolve();
+    });
+
+    expect(bodyInput).toHaveValue("AB");
+    expect(screen.getByText("Auto-commit pending")).toBeInTheDocument();
+
+    // (c) After 600ms backend commit + 700ms frontend reconciliation timer, clears to "Saved locally"
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(750);
+    });
+
+    expect(bodyInput).toHaveValue("AB");
+    expect(screen.queryByText("Auto-commit pending")).not.toBeInTheDocument();
+    expect(screen.getByText("Saved locally")).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("edit_node_body", {
+      docId: fixture.doc1,
+      nodeId: fixture.nodeRootA,
+      body: "AB",
+    });
+
+    // (b) Rejecting edit_node_body preserves draftBody and does NOT fall back to "Synced to local store"
+    const countBeforeReject = deferredBodyEdits.length;
+    fireEvent.change(bodyInput, { target: { value: "ABC" } });
+    expect(bodyInput).toHaveValue("ABC");
+    expect(deferredBodyEdits.length).toBe(countBeforeReject + 1);
+
+    await act(async () => {
+      deferredBodyEdits[countBeforeReject].reject({
+        code: "PersistenceError",
+        message: "Disk write failed",
+        recoverable: true,
+      });
+      await Promise.resolve();
+    });
+
+    expect(bodyInput).toHaveValue("ABC");
+    expect(screen.queryByText("Synced to local store")).not.toBeInTheDocument();
+    expect(screen.getByText(/unsaved/i)).toBeInTheDocument();
+
+    // Clicking Retry recovers from the failed save and reconciles back to "Saved locally"
+    const retryBtn = screen.getByRole("button", { name: /retry/i });
+    fireEvent.click(retryBtn);
+    expect(deferredBodyEdits.length).toBe(countBeforeReject + 2);
+    expect(deferredBodyEdits[countBeforeReject + 1].body).toBe("ABC");
+    await act(async () => {
+      deferredBodyEdits[countBeforeReject + 1].resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Auto-commit pending")).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(750);
+    });
+    expect(screen.getByText("Saved locally")).toBeInTheDocument();
+  });
+
+  it("handles WorkspaceSidebar add-root rejections inline without unhandled rejections", async () => {
+    buildFixtureState({ studyMode: "Review" });
+    const baseImpl = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "add_node") {
+        throw {
+          code: "PersistenceError",
+          message: "Could not persist root section",
+          recoverable: true,
+        };
+      }
+      return baseImpl(cmd, args);
+    });
+
+    render(<App />);
+    const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
+    const addRootTrigger = within(sidebar).getByRole("button", { name: /add root/i });
+    await waitFor(() => expect(addRootTrigger).toBeEnabled());
+
+    fireEvent.click(addRootTrigger);
+    const rootInput = within(sidebar).getByLabelText(/root section title/i);
+    fireEvent.change(rootInput, { target: { value: "Blocked Section" } });
+    fireEvent.click(within(sidebar).getByRole("button", { name: /^add$/i }));
+
+    const alert = await within(sidebar).findByRole("alert");
+    expect(alert).toHaveTextContent("Could not persist root section");
+    expect(rootInput).toHaveValue("Blocked Section");
+    expect(within(sidebar).getByRole("button", { name: /^add$/i })).not.toBeDisabled();
+  });
+
+  it("guards TitleBar rejections, applies inert and modal Escape/focus handling, and resets emptyAddingRoot on doc change", async () => {
+    buildFixtureState({ localProfileNull: true, studyMode: "Review" });
+    minimizeMock.mockRejectedValueOnce(new Error("Minimize unavailable"));
+    toggleMaximizeMock.mockRejectedValueOnce(new Error("Maximize unavailable"));
+    closeWindowMock.mockRejectedValueOnce(new Error("Close blocked"));
+
+    const { container } = render(<App />);
+
+    // First-run modal autofocuses display name input, sets inert on background panes, and ignores Escape
+    const profileDialog = await screen.findByRole("dialog", { name: /display name/i });
+    const displayNameInput = within(profileDialog).getByLabelText(/display name/i);
+    expect(document.activeElement).toBe(displayNameInput);
+    expect(container.querySelector(".workspace-grid")).toHaveAttribute("inert");
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: /display name/i })).toBeInTheDocument();
+
+    fireEvent.change(displayNameInput, { target: { value: "Elena Vance" } });
+    fireEvent.click(within(profileDialog).getByRole("button", { name: /continue/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: /display name/i })).not.toBeInTheDocument();
+    });
+    expect(container.querySelector(".workspace-grid")).not.toHaveAttribute("inert");
+
+    // TitleBar window controls absorb rejections safely
+    const titlebar = screen.getByRole("banner");
+    fireEvent.click(within(titlebar).getByRole("button", { name: /minimize window/i }));
+    fireEvent.click(within(titlebar).getByRole("button", { name: /maximize window/i }));
+    fireEvent.click(within(titlebar).getByRole("button", { name: /close window/i }));
+    await waitFor(() => {
+      expect(minimizeMock).toHaveBeenCalledTimes(1);
+      expect(toggleMaximizeMock).toHaveBeenCalledTimes(1);
+      expect(closeWindowMock).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(/close blocked/i);
+    fireEvent.click(screen.getByRole("button", { name: /dismiss alert/i }));
+
+    // LAN Sync modal marks background inert, focuses Close, and closes on Escape
+    fireEvent.click(within(titlebar).getByRole("button", { name: /lan sync/i }));
+    const lanDialog = await screen.findByRole("dialog", { name: /lan sync/i });
+    expect(container.querySelector(".workspace-grid")).toHaveAttribute("inert");
+    expect(document.activeElement).toBe(
+      within(lanDialog).getByRole("button", { name: /close/i })
+    );
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: /lan sync/i })).not.toBeInTheDocument();
+    });
+    expect(container.querySelector(".workspace-grid")).not.toHaveAttribute("inert");
+
+    // Switching doc resets NodeEditor emptyAddingRoot state
+    const sidebar = screen.getByRole("complementary", { name: /workspace/i });
+    fireEvent.click(within(sidebar).getByRole("button", { name: /field notes/i }));
+
+    const addRootBtn = await screen.findByRole("button", {
+      name: /add root section/i,
+    });
+    fireEvent.click(addRootBtn);
+    const emptyTitleInput = screen.getByLabelText(/new section title/i);
+    fireEvent.change(emptyTitleInput, { target: { value: "Stale Draft" } });
+
+    fireEvent.click(within(sidebar).getByRole("button", { name: /new document/i }));
+    fireEvent.change(within(sidebar).getByLabelText(/new document title/i), {
+      target: { value: "Scratchpad" },
+    });
+    fireEvent.click(within(sidebar).getByRole("button", { name: /^create$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Scratchpad" })).toBeInTheDocument();
+    });
+    expect(screen.queryByLabelText(/new section title/i)).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole("main", { name: /editor/i })).getByRole("button", {
+        name: /add root section/i,
+      })
+    ).toBeInTheDocument();
+  });
+
+  it("opens Settings as a centred dialog with search, fonts, accessibility and zoom by keyboard or Ctrl + scroll", async () => {
+    buildFixtureState({ studyMode: "Review" });
+    const { container } = render(<App />);
+    const titlebar = await screen.findByRole("banner");
+    const trigger = within(titlebar).getByRole("button", { name: /settings/i });
+    await waitFor(() => expect(setZoomMock).toHaveBeenCalledWith(1));
+
+    // Ctrl + , opens Settings with focus in the search box.
+    trigger.focus();
+    fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+    const dialog = await screen.findByRole("dialog", { name: /settings/i });
+    const search = within(dialog).getByRole("searchbox", { name: /search settings/i });
+    expect(search).toHaveFocus();
+
+    // Search filters rows across every section.
+    fireEvent.change(search, { target: { value: "dyslexia" } });
+    expect(
+      within(dialog).getByRole("switch", { name: /dyslexia-friendly reading/i })
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /^interface font/i })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /^zoom/i })).not.toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "qwertyuiop" } });
+    expect(within(dialog).getByText(/no settings match/i)).toBeInTheDocument();
+    // Escape in a filled search box clears it before it closes anything.
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(search).toHaveValue("");
+    expect(screen.getByRole("dialog", { name: /settings/i })).toBeInTheDocument();
+
+    // Interface and document fonts are separate choices.
+    fireEvent.click(within(dialog).getByRole("button", { name: /^interface font/i }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /opendyslexic/i }));
+    await waitFor(() =>
+      expect(document.documentElement.dataset.interfaceFont).toBe("opendyslexic")
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: /^document font/i }));
+    const literata = await screen.findByRole("menuitemradio", { name: /literata/i });
+    expect(literata).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(literata);
+    await waitFor(() => expect(document.documentElement.dataset.documentFont).toBe("literata"));
+    fireEvent.click(within(dialog).getByRole("button", { name: /^document text size/i }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /18 px/i }));
+    await waitFor(() =>
+      expect(document.documentElement.style.getPropertyValue("--document-font-size")).toBe(
+        "18px"
+      )
+    );
+
+    // Accessibility.
+    const nav = within(dialog).getByRole("navigation", { name: /settings sections/i });
+    fireEvent.click(within(nav).getByRole("button", { name: /accessibility/i }));
+    fireEvent.click(within(dialog).getByRole("button", { name: /^motion/i }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /reduced/i }));
+    await waitFor(() => expect(document.documentElement.dataset.motion).toBe("reduce"));
+    fireEvent.click(within(dialog).getByRole("button", { name: /^contrast/i }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /increased/i }));
+    await waitFor(() => expect(document.documentElement.dataset.contrast).toBe("more"));
+    const spacing = within(dialog).getByRole("switch", { name: /relaxed reading spacing/i });
+    fireEvent.click(spacing);
+    expect(spacing).toHaveAttribute("aria-checked", "true");
+    expect(document.documentElement.dataset.readingSpacing).toBe("relaxed");
+    fireEvent.click(within(dialog).getByRole("switch", { name: /always show row actions/i }));
+    expect(document.documentElement.dataset.rowActions).toBe("always");
+
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem("weft.displayPreferences") ?? "{}")).toMatchObject({
+        interfaceFont: "opendyslexic",
+        documentFont: "literata",
+        documentTextSize: 18,
+        motion: "reduce",
+        contrast: "more",
+        relaxedSpacing: true,
+        rowActions: "always",
+      })
+    );
+
+    // Escape closes Settings and hands focus back to its trigger.
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: /settings/i })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    expect(container.querySelector(".workspace-grid")).not.toHaveAttribute("inert");
+
+    // Zoom by keyboard.
+    setZoomMock.mockClear();
+    fireEvent.keyDown(window, { key: "=", ctrlKey: true });
+    await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(1.1));
+    expect(screen.getByText("110%")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "-", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "-", ctrlKey: true });
+    await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(0.9));
+    fireEvent.keyDown(window, { key: "0", ctrlKey: true });
+    await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(1));
+
+    // Ctrl + scroll zooms and keeps the page from scrolling; plain scroll does not zoom.
+    setZoomMock.mockClear();
+    expect(fireEvent.wheel(window, { deltaY: 40 })).toBe(true);
+    expect(fireEvent.wheel(window, { deltaY: -100, ctrlKey: true })).toBe(false);
+    await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(1.1));
+    expect(setZoomMock).toHaveBeenCalledTimes(1);
+    fireEvent.wheel(window, { deltaY: 100, ctrlKey: true });
+    await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(1));
+    fireEvent.wheel(window, { deltaY: 100, ctrlKey: true });
+    await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(0.9));
+    fireEvent.click(screen.getByRole("button", { name: /^reset$/i }));
+    await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(1));
+    expect(JSON.parse(localStorage.getItem("weft.displayPreferences") ?? "{}").zoom).toBe(1);
+
+    // LAN Sync from Settings replaces the dialog rather than stacking on it.
+    fireEvent.click(trigger);
+    const reopened = await screen.findByRole("dialog", { name: /settings/i });
+    fireEvent.change(within(reopened).getByRole("searchbox", { name: /search settings/i }), {
+      target: { value: "lan" },
+    });
+    fireEvent.click(within(reopened).getByRole("button", { name: /open lan sync/i }));
+    expect(await screen.findByRole("dialog", { name: /lan sync/i })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: /settings/i })).not.toBeInTheDocument();
+  });
+
+  it("defaults the theme to the system and follows it until a theme is picked", async () => {
+    const listeners = new Set<(event: MediaQueryListEvent) => void>();
+    let systemDark = true;
+    const matchMediaMock = vi.fn().mockImplementation((query: string) => ({
+      get matches() {
+        return query.includes("dark") ? systemDark : false;
+      },
+      media: query,
+      addEventListener: (_: string, cb: (event: MediaQueryListEvent) => void) =>
+        listeners.add(cb),
+      removeEventListener: (_: string, cb: (event: MediaQueryListEvent) => void) =>
+        listeners.delete(cb),
+    }));
+    const originalMatchMedia = window.matchMedia;
+    Object.defineProperty(window, "matchMedia", {
+      value: matchMediaMock,
+      configurable: true,
+      writable: true,
+    });
+
+    try {
+      // A theme the old build saved on every launch must not pin the new default.
+      localStorage.setItem("weft.theme", "light");
+      buildFixtureState({ studyMode: "Review" });
+      render(<App />);
+      const titlebar = await screen.findByRole("banner");
+      await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
+      expect(localStorage.getItem("weft.theme")).toBeNull();
+
+      systemDark = false;
+      act(() => {
+        listeners.forEach((cb) => cb({ matches: false } as MediaQueryListEvent));
+      });
+      await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+
+      fireEvent.click(within(titlebar).getByRole("button", { name: /settings/i }));
+      const popover = await screen.findByRole("dialog", { name: /settings/i });
+      expect(within(popover).getByRole("button", { name: /system theme/i })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
+
+      fireEvent.click(within(popover).getByRole("button", { name: /dark theme/i }));
+      expect(document.documentElement.dataset.theme).toBe("dark");
+      expect(localStorage.getItem("weft.themePreference")).toBe("dark");
+
+      // An explicit choice stops following the system.
+      act(() => {
+        listeners.forEach((cb) => cb({ matches: false } as MediaQueryListEvent));
+      });
+      expect(document.documentElement.dataset.theme).toBe("dark");
+    } finally {
+      Object.defineProperty(window, "matchMedia", {
+        value: originalMatchMedia,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  it("replaces the native context menu with app menus that depend on where the user right-clicks", async () => {
+    const fixture = buildFixtureState({ studyMode: "Review" });
+    const { container } = render(<App />);
+    const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
+    await screen.findByLabelText(/node title/i);
+
+    // Chrome with nothing to act on: the native menu is suppressed, no menu opens.
+    const footer = container.querySelector(".sidebar-footer") as HTMLElement;
+    expect(fireEvent.contextMenu(footer)).toBe(false);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    // Text fields get an Edit menu with the usual clipboard commands.
+    const body = screen.getByLabelText(/node content/i) as HTMLTextAreaElement;
+    body.focus();
+    body.setSelectionRange(0, 7);
+    expect(fireEvent.contextMenu(body)).toBe(false);
+    const editMenu = await screen.findByRole("menu", { name: /^edit$/i });
+    expect(within(editMenu).getByRole("menuitem", { name: "Cut" })).not.toHaveAttribute(
+      "aria-disabled"
+    );
+    expect(within(editMenu).getByRole("menuitem", { name: "Paste" })).toBeInTheDocument();
+    fireEvent.click(within(editMenu).getByRole("menuitem", { name: "Copy" }));
+    await waitFor(() => {
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith("Initial");
+    });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    // Outline rows: right-click opens the section menu; Escape closes it and
+    // returns focus to the row.
+    const tree = within(sidebar).getByRole("tree");
+    const transportItem = within(tree).getByRole("treeitem", { name: /transport protocol/i });
+    const transportRow = transportItem.querySelector(".doc-tree-row") as HTMLElement;
+    expect(fireEvent.contextMenu(transportRow)).toBe(false);
+    let sectionMenu = await screen.findByRole("menu");
+    expect(transportItem).toHaveAttribute("data-menu-open", "true");
+    expect(within(sectionMenu).getByRole("menuitem", { name: /^open$/i })).toBeInTheDocument();
+    expect(within(sectionMenu).getByRole("menuitem", { name: /move down/i })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+    expect(within(sectionMenu).getByRole("menuitem", { name: /move to top level/i })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+    fireEvent.keyDown(sectionMenu, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    expect(transportItem).toHaveFocus();
+
+    // The row's ⋯ button opens the same menu; Rename selects that section and
+    // focuses its title.
+    fireEvent.click(within(transportItem).getByRole("button", { name: /section options/i }));
+    sectionMenu = await screen.findByRole("menu");
+    fireEvent.click(within(sectionMenu).getByRole("menuitem", { name: /^rename$/i }));
+    await waitFor(() => {
+      const title = screen.getByLabelText(/node title/i);
+      expect(title).toHaveValue("Transport Protocol");
+      expect(title).toHaveFocus();
+    });
+
+    // Keyboard: Shift+F10 on a tree item opens its menu; Delete… asks first.
+    const overviewItem = within(tree).getByRole("treeitem", { name: /overview/i });
+    overviewItem.focus();
+    fireEvent.keyDown(overviewItem, { key: "F10", shiftKey: true });
+    sectionMenu = await screen.findByRole("menu");
+    expect(
+      within(sectionMenu).getByRole("menuitem", { name: /collapse all inside/i })
+    ).toBeInTheDocument();
+    fireEvent.click(within(sectionMenu).getByRole("menuitem", { name: /delete/i }));
+    const confirm = await screen.findByRole("alertdialog", { name: /confirm delete/i });
+    expect(within(confirm).getByText(/overview/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(within(confirm).getByRole("button", { name: /^cancel$/i })).toHaveFocus();
+    });
+    expect(invokeMock).not.toHaveBeenCalledWith("delete_node_subtree", expect.anything());
+    fireEvent.click(within(confirm).getByRole("button", { name: /^cancel$/i }));
+
+    // Empty editor canvas: the selected section's menu.
+    const editor = screen.getByRole("main", { name: /editor/i });
+    const toolbar = within(editor).getByRole("toolbar", { name: /node structure controls/i });
+    expect(fireEvent.contextMenu(toolbar)).toBe(false);
+    sectionMenu = await screen.findByRole("menu");
+    fireEvent.click(within(sectionMenu).getByRole("menuitem", { name: /add section below/i }));
+    const newTitle = await screen.findByLabelText(/new section title/i);
+    expect(screen.getByText(/new section below/i)).toBeInTheDocument();
+    fireEvent.change(newTitle, { target: { value: "Sibling Draft" } });
+    fireEvent.click(screen.getByRole("button", { name: /add section/i }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("add_node", {
+        docId: fixture.doc1,
+        parentId: null,
+        title: "Sibling Draft",
+        body: "",
+        afterSibling: fixture.nodeRootA,
+      });
+    });
+
+    // The outline header ⋯ offers whole-outline actions.
+    fireEvent.click(within(sidebar).getByRole("button", { name: /outline menu/i }));
+    const outlineMenu = await screen.findByRole("menu");
+    expect(within(outlineMenu).getByRole("menuitem", { name: /expand all/i })).toBeInTheDocument();
+    fireEvent.click(within(outlineMenu).getByRole("menuitem", { name: /collapse all/i }));
+    await waitFor(() => {
+      expect(within(tree).queryByRole("treeitem", { name: /crdt semantics/i })).toBeNull();
+    });
+  });
+});

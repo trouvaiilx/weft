@@ -1,0 +1,229 @@
+use std::fmt;
+use std::str::FromStr;
+
+use automerge::ChangeHash;
+use serde::{Deserialize, Serialize};
+use weft_core::WeftError;
+
+/// IPC error payload serialized cleanly to TypeScript without leaking user content or OS paths (`NFR-010`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IpcError {
+    /// Stable machine-readable error code matching `WeftError` variants or desktop boundary codes.
+    pub code: String,
+    /// Redacted human-readable diagnostic safe to surface in UI alerts and logs.
+    pub message: String,
+    /// Whether the user can recover or retry without restarting the workspace.
+    pub recoverable: bool,
+}
+
+impl IpcError {
+    /// Creates a redacted persistence `IpcError` for desktop file I/O failures without exposing OS paths.
+    pub fn persistence(operation: &str) -> Self {
+        Self {
+            code: "PersistenceError".to_string(),
+            message: format!(
+                "Local persistence operation '{}' failed.",
+                sanitize_ident(operation)
+            ),
+            recoverable: true,
+        }
+    }
+
+    /// Creates an internal lock-failure `IpcError` when a state mutex is poisoned.
+    pub fn internal_lock(context: &str) -> Self {
+        Self {
+            code: "InternalStateError".to_string(),
+            message: format!(
+                "Internal workspace lock failed during {}.",
+                sanitize_ident(context)
+            ),
+            recoverable: false,
+        }
+    }
+}
+
+impl fmt::Display for IpcError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.code, self.message)
+    }
+}
+
+impl std::error::Error for IpcError {}
+
+impl From<&WeftError> for IpcError {
+    fn from(err: &WeftError) -> Self {
+        match err {
+            WeftError::DocumentNotFound(doc_id) => Self {
+                code: "DocumentNotFound".to_string(),
+                message: format!("Document {doc_id} was not found."),
+                recoverable: true,
+            },
+            WeftError::DocumentAlreadyExists(doc_id) => Self {
+                code: "DocumentAlreadyExists".to_string(),
+                message: format!("Document {doc_id} already exists in the workspace."),
+                recoverable: true,
+            },
+            WeftError::NodeNotFound(node_id) => Self {
+                code: "NodeNotFound".to_string(),
+                message: format!("Node {node_id} was not found."),
+                recoverable: true,
+            },
+            WeftError::NodeTombstoned(node_id) => Self {
+                code: "NodeTombstoned".to_string(),
+                message: format!("Node {node_id} has already been deleted."),
+                recoverable: true,
+            },
+            WeftError::InvalidParent(node_id) => Self {
+                code: "InvalidParent".to_string(),
+                message: format!("Target parent node {node_id} is invalid for this operation."),
+                recoverable: true,
+            },
+            WeftError::InvalidMoveCycle {
+                node_id,
+                target_parent,
+            } => Self {
+                code: "InvalidMoveCycle".to_string(),
+                message: format!(
+                    "Cannot move node {node_id} beneath {target_parent} because it would create a cycle."
+                ),
+                recoverable: true,
+            },
+            WeftError::InvalidOperation(msg) => Self {
+                code: "InvalidOperation".to_string(),
+                message: safe_invalid_operation_message(msg).to_string(),
+                recoverable: true,
+            },
+            WeftError::InvalidHeads { .. } => Self {
+                code: "InvalidHeads".to_string(),
+                message: "One or more Automerge head hashes are invalid or missing from document history."
+                    .to_string(),
+                recoverable: true,
+            },
+            WeftError::EmptyRationaleNote => Self {
+                code: "EmptyRationaleNote".to_string(),
+                message: "Rationale note cannot be empty.".to_string(),
+                recoverable: true,
+            },
+            WeftError::MissingLocalProfile => Self {
+                code: "MissingLocalProfile".to_string(),
+                message: "Local display name profile must be configured first.".to_string(),
+                recoverable: true,
+            },
+            WeftError::CrdtError(_) => Self {
+                code: "CrdtError".to_string(),
+                message: "An internal CRDT document error occurred.".to_string(),
+                recoverable: false,
+            },
+            WeftError::PersistenceError { operation, .. } => Self::persistence(operation),
+            WeftError::ArchiveDecodeError(_) => Self {
+                code: "ArchiveDecodeError".to_string(),
+                message: "The selected .weft archive could not be decoded or validated.".to_string(),
+                recoverable: true,
+            },
+            WeftError::UnsupportedArchiveVersion { found, supported } => Self {
+                code: "UnsupportedArchiveVersion".to_string(),
+                message: format!(
+                    "Archive version {found} is not supported (expected version {supported})."
+                ),
+                recoverable: true,
+            },
+            WeftError::PeerUnreachable { endpoint, .. } => Self {
+                code: "PeerUnreachable".to_string(),
+                message: format!(
+                    "Could not reach LAN peer at {}.",
+                    sanitize_endpoint(endpoint)
+                ),
+                recoverable: true,
+            },
+            WeftError::TransportInterrupted {
+                endpoint,
+                partial_state_saved,
+                ..
+            } => {
+                let safe_ep = sanitize_endpoint(endpoint);
+                let message = if *partial_state_saved {
+                    format!(
+                        "Connection to LAN peer {safe_ep} was interrupted; partial sync progress was saved."
+                    )
+                } else {
+                    format!(
+                        "Connection to LAN peer {safe_ep} was interrupted before any sync state was saved."
+                    )
+                };
+                Self {
+                    code: "TransportInterrupted".to_string(),
+                    message,
+                    recoverable: true,
+                }
+            }
+            WeftError::ProtocolError(_) => Self {
+                code: "ProtocolError".to_string(),
+                message: "LAN sync protocol error occurred while communicating with the peer."
+                    .to_string(),
+                recoverable: true,
+            },
+        }
+    }
+}
+
+impl From<WeftError> for IpcError {
+    fn from(err: WeftError) -> Self {
+        Self::from(&err)
+    }
+}
+
+/// Parses hex-encoded `ChangeHash` strings into Automerge `ChangeHash` values,
+/// returning `WeftError::InvalidHeads` on malformed hex without echoing raw input.
+pub fn parse_heads_hex(raw: &[String]) -> Result<Vec<ChangeHash>, WeftError> {
+    let mut parsed = Vec::with_capacity(raw.len());
+    for (idx, hex) in raw.iter().enumerate() {
+        let hash = ChangeHash::from_str(hex).map_err(|_| WeftError::InvalidHeads {
+            detail: format!("malformed ChangeHash hex at index {idx}"),
+        })?;
+        parsed.push(hash);
+    }
+    Ok(parsed)
+}
+
+fn sanitize_ident(raw: &str) -> &str {
+    if !raw.is_empty() && raw.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        raw
+    } else {
+        "storage"
+    }
+}
+
+fn sanitize_endpoint(raw: &str) -> &str {
+    if raw.contains(':')
+        && raw
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '[' | ']' | '-' | '%'))
+    {
+        raw
+    } else {
+        "redacted_endpoint"
+    }
+}
+
+fn safe_invalid_operation_message(raw: &str) -> &'static str {
+    match raw {
+        "document title cannot be blank" => "Document title cannot be blank.",
+        "display_name cannot be blank" => "Display name cannot be blank.",
+        "node title cannot be blank" => "Node title cannot be blank.",
+        "after_sibling cannot equal moved node_id" => {
+            "Target sibling cannot be the moved node itself."
+        }
+        "reorder_node sibling bound cannot equal node_id" => {
+            "Reorder sibling bound cannot be the node itself."
+        }
+        "reorder_node requires prev_sibling to precede next_sibling" => {
+            "Previous sibling must precede next sibling."
+        }
+        "reorder_node requires at least one sibling bound when other siblings exist" => {
+            "Reordering requires at least one neighboring sibling bound."
+        }
+        "export path cannot be blank" => "Export file path cannot be blank.",
+        "import path cannot be blank" => "Import file path cannot be blank.",
+        _ => "The requested operation is invalid in the current state.",
+    }
+}
