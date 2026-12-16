@@ -1,16 +1,29 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
 import {
   ArrowDown,
   ArrowUp,
   Check,
   ChevronRight,
   CornerDownRight,
+  FileInput,
   GitCommitHorizontal,
+  MoreHorizontal,
   Plus,
   Trash2,
 } from "lucide-react";
 import { getErrorMessage } from "../api/weftClient";
+import type { EditorCommand } from "../App";
+import { collectSubtreeIds, reorderNeighbors, siblingsOf } from "../outline";
 import type { DocumentId, NodeId, ProjectedNode, ProjectedTree } from "../types/ipc";
+import { menuPositionFromEvent, useContextMenu } from "./ContextMenu";
+import { buildSectionMenu, type SectionMenuActions } from "./sectionMenu";
 
 interface NodeEditorProps {
   docId: DocumentId | null;
@@ -19,7 +32,11 @@ interface NodeEditorProps {
   selectedNodeId: NodeId | null;
   checkpointBaselineHeads: string[] | null;
   onSelectNode: (nodeId: NodeId) => void;
-  onAddNode: (parentId: NodeId | null, title: string) => Promise<void>;
+  onAddNode: (
+    parentId: NodeId | null,
+    title: string,
+    afterSibling?: NodeId | null
+  ) => Promise<void>;
   onEditBody: (nodeId: NodeId, body: string) => Promise<void>;
   onRenameNode: (nodeId: NodeId, title: string) => Promise<void>;
   onDeleteSubtree: (nodeId: NodeId) => Promise<void>;
@@ -30,24 +47,15 @@ interface NodeEditorProps {
     nextSibling: NodeId | null
   ) => Promise<void>;
   onAddRationaleCheckpoint: (note: string) => Promise<void>;
+  editorCommand?: EditorCommand | null;
+  onEditorCommandHandled?: (nonce: number) => void;
+  sectionMenuActions?: SectionMenuActions;
+  onCreateDocument?: (title: string) => Promise<void>;
+  onImportWeft?: () => Promise<void>;
+  hasDocuments?: boolean;
 }
 
-function collectSubtreeIds(tree: ProjectedTree, rootId: NodeId): Set<NodeId> {
-  const result = new Set<NodeId>();
-  const stack = [rootId];
-  while (stack.length > 0) {
-    const id = stack.pop();
-    if (!id || result.has(id)) continue;
-    result.add(id);
-    const current: ProjectedNode | undefined = tree.nodes[id];
-    if (current) {
-      for (const childId of current.children) {
-        stack.push(childId);
-      }
-    }
-  }
-  return result;
-}
+type AddMode = "root" | "child" | "sibling";
 
 function buildBreadcrumb(tree: ProjectedTree, nodeId: NodeId): ProjectedNode[] {
   const trail: ProjectedNode[] = [];
@@ -83,13 +91,11 @@ export function NodeEditor(props: NodeEditorProps) {
   if (!docId || !tree) {
     return (
       <main className="node-editor" aria-label="Editor">
-        <div className="editor-empty">
-          <h2>No document open</h2>
-          <p>
-            Pick a document in the sidebar, create a new one, or import a{" "}
-            <code className="mono-tabular">.weft</code> archive from a collaborator.
-          </p>
-        </div>
+        <NoDocumentState
+          hasDocuments={props.hasDocuments ?? true}
+          onCreateDocument={props.onCreateDocument}
+          onImportWeft={props.onImportWeft}
+        />
       </main>
     );
   }
@@ -188,6 +194,85 @@ export function NodeEditor(props: NodeEditorProps) {
   return <NodeEditorDetail key={`${docId}:${node.id}`} {...props} docId={docId} tree={tree} node={node} />;
 }
 
+function NoDocumentState({
+  hasDocuments,
+  onCreateDocument,
+  onImportWeft,
+}: {
+  hasDocuments: boolean;
+  onCreateDocument?: (title: string) => Promise<void>;
+  onImportWeft?: () => Promise<void>;
+}) {
+  const [title, setTitle] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleCreate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!onCreateDocument) return;
+    const trimmed = title.trim();
+    if (!trimmed) {
+      setError("Document title cannot be blank.");
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    try {
+      await onCreateDocument(trimmed);
+      setTitle("");
+    } catch (err) {
+      setError(getErrorMessage(err, "Could not create document."));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="editor-empty">
+      <h2>{hasDocuments ? "No document open" : "Start your first document"}</h2>
+      <p>
+        {hasDocuments
+          ? "Pick a document in the sidebar, start a new one, or import a "
+          : "Name a new outline, or import a "}
+        <code className="mono-tabular">.weft</code> archive from a collaborator.
+      </p>
+      {onCreateDocument && (
+        <form className="editor-empty-create" onSubmit={handleCreate}>
+          <label htmlFor="empty-new-doc-title" className="sr-only">
+            Document title
+          </label>
+          <input
+            id="empty-new-doc-title"
+            type="text"
+            className="field-input"
+            placeholder="Document title"
+            value={title}
+            onChange={(e) => {
+              setTitle(e.target.value);
+              if (error) setError(null);
+            }}
+            disabled={submitting}
+          />
+          <button type="submit" className="btn btn-primary" disabled={submitting}>
+            Create document
+          </button>
+        </form>
+      )}
+      {error && (
+        <span className="inline-feedback-err" role="alert">
+          {error}
+        </span>
+      )}
+      {onImportWeft && (
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => void onImportWeft()}>
+          <FileInput size={14} aria-hidden="true" />
+          <span>Import .weft</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
 interface NodeEditorDetailProps extends Omit<NodeEditorProps, "docId" | "tree"> {
   docId: DocumentId;
   tree: ProjectedTree;
@@ -208,7 +293,13 @@ function NodeEditorDetail({
   onMoveNode,
   onReorderNode,
   onAddRationaleCheckpoint,
+  editorCommand,
+  onEditorCommandHandled,
+  sectionMenuActions,
 }: NodeEditorDetailProps) {
+  const { openMenu, openOwner } = useContextMenu();
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const deleteCancelRef = useRef<HTMLButtonElement>(null);
   const [draftTitle, setDraftTitle] = useState(node.title);
   const [draftBody, setDraftBody] = useState(node.body);
 
@@ -251,9 +342,7 @@ function NodeEditorDetail({
   >("idle");
   const [titleError, setTitleError] = useState<string | null>(null);
 
-  const [addFormParent, setAddFormParent] = useState<NodeId | null | undefined>(
-    undefined
-  );
+  const [addMode, setAddMode] = useState<AddMode | null>(null);
   const [newSectionTitle, setNewSectionTitle] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
   const [submittingAdd, setSubmittingAdd] = useState(false);
@@ -268,13 +357,7 @@ function NodeEditorDetail({
 
   const breadcrumb = useMemo(() => buildBreadcrumb(tree, node.id), [tree, node.id]);
 
-  const siblings = useMemo(() => {
-    if (node.parent_id && tree.nodes[node.parent_id]) {
-      return tree.nodes[node.parent_id].children;
-    }
-    return tree.roots;
-  }, [tree, node.parent_id]);
-
+  const siblings = useMemo(() => siblingsOf(tree, node.id), [tree, node.id]);
   const siblingIndex = siblings.indexOf(node.id);
 
   const validMoveParents = useMemo(() => {
@@ -362,20 +445,35 @@ function NodeEditorDetail({
     }
   }
 
+  function closeAddForm() {
+    setAddMode(null);
+    setNewSectionTitle("");
+    setAddError(null);
+  }
+
+  function openAddForm(mode: AddMode) {
+    setAddMode(mode);
+    setAddError(null);
+    setConfirmDelete(false);
+  }
+
   async function handleCreateSection(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (addFormParent === undefined) return;
+    if (addMode === null) return;
     const trimmed = newSectionTitle.trim();
     if (!trimmed) {
       setAddError("Section title cannot be blank.");
       return;
     }
+    const parentId =
+      addMode === "root" ? null : addMode === "child" ? node.id : node.parent_id;
+    const afterSibling = addMode === "sibling" ? node.id : null;
     setSubmittingAdd(true);
     setAddError(null);
     try {
-      await onAddNode(addFormParent, trimmed);
+      await onAddNode(parentId, trimmed, afterSibling);
       setNewSectionTitle("");
-      setAddFormParent(undefined);
+      setAddMode(null);
     } catch (err) {
       setAddError(getErrorMessage(err, "Could not add section."));
     } finally {
@@ -383,19 +481,51 @@ function NodeEditorDetail({
     }
   }
 
-  async function handleMoveUp() {
-    if (siblingIndex <= 0) return;
-    const prevSibling = siblingIndex >= 2 ? siblings[siblingIndex - 2] : null;
-    const nextSibling = siblings[siblingIndex - 1];
-    await onReorderNode(node.id, prevSibling, nextSibling);
+  async function handleReorder(direction: "up" | "down") {
+    const neighbors = reorderNeighbors(tree, node.id, direction);
+    if (!neighbors) return;
+    await onReorderNode(node.id, neighbors.prevSibling, neighbors.nextSibling);
   }
 
-  async function handleMoveDown() {
-    if (siblingIndex < 0 || siblingIndex >= siblings.length - 1) return;
-    const prevSibling = siblings[siblingIndex + 1];
-    const nextSibling =
-      siblingIndex + 2 < siblings.length ? siblings[siblingIndex + 2] : null;
-    await onReorderNode(node.id, prevSibling, nextSibling);
+  // Commands from the outline and editor menus land on the section they name.
+  const commandNonce = editorCommand?.nonce ?? null;
+  useEffect(() => {
+    if (!editorCommand || editorCommand.nodeId !== node.id) return;
+    switch (editorCommand.kind) {
+      case "rename":
+        setConfirmDelete(false);
+        titleInputRef.current?.focus();
+        titleInputRef.current?.select();
+        break;
+      case "addChild":
+        openAddForm("child");
+        break;
+      case "addSibling":
+        openAddForm("sibling");
+        break;
+      case "delete":
+        setAddMode(null);
+        setConfirmDelete(true);
+        window.setTimeout(() => deleteCancelRef.current?.focus(), 0);
+        break;
+    }
+    onEditorCommandHandled?.(editorCommand.nonce);
+    // Only a new command (its nonce) should run this, not re-renders.
+  }, [commandNonce]);
+
+  function handleEditorContextMenu(event: ReactMouseEvent<HTMLElement>) {
+    if (!sectionMenuActions || event.defaultPrevented) return;
+    const target = event.target as Element;
+    // Text fields and selected text get the edit menu from the provider.
+    if (target.closest("input, textarea, select")) return;
+    if ((window.getSelection()?.toString() ?? "").trim() !== "") return;
+    event.preventDefault();
+    openMenu({
+      label: `${node.title} options`,
+      items: buildSectionMenu(tree, node.id, sectionMenuActions, { includeOpen: false }),
+      owner: `editor:${node.id}`,
+      ...menuPositionFromEvent(event, event.currentTarget),
+    });
   }
 
   async function handleConfirmDelete() {
@@ -458,8 +588,21 @@ function NodeEditorDetail({
             : "Synced to local store";
   const hasRationaleDraft = rationaleNote.trim().length > 0;
 
+  const addFormLabel =
+    addMode === "root"
+      ? "New top-level section"
+      : addMode === "child"
+        ? `New section inside \u201c${node.title}\u201d`
+        : `New section below \u201c${node.title}\u201d`;
+  const sectionMenuOwner = `editor-more:${node.id}`;
+
   return (
-    <main className="node-editor" aria-label="Editor" data-doc-id={docId}>
+    <main
+      className="node-editor"
+      aria-label="Editor"
+      data-doc-id={docId}
+      onContextMenu={handleEditorContextMenu}
+    >
       <div className="node-editor-inner">
         <div className="editor-meta-row">
           <nav className="editor-breadcrumb" aria-label="Section path">
@@ -505,6 +648,7 @@ function NodeEditorDetail({
             Node title
           </label>
           <input
+            ref={titleInputRef}
             id="node-title-input"
             type="text"
             className="editor-title-input"
@@ -516,6 +660,15 @@ function NodeEditorDetail({
               titleDirtyRef.current = e.target.value !== node.title;
               setDraftTitle(e.target.value);
               if (titleError) setTitleError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && isTitleDirty) {
+                e.preventDefault();
+                titleEditSeqRef.current += 1;
+                titleDirtyRef.current = false;
+                setDraftTitle(node.title);
+                setTitleError(null);
+              }
             }}
             onBlur={() => {
               if (draftTitle.trim() && draftTitle.trim() !== node.title) {
@@ -543,11 +696,8 @@ function NodeEditorDetail({
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              data-active={addFormParent === null ? "true" : undefined}
-              onClick={() => {
-                setAddFormParent(null);
-                setAddError(null);
-              }}
+              data-active={addMode === "root" ? "true" : undefined}
+              onClick={() => openAddForm("root")}
             >
               <Plus size={14} aria-hidden="true" />
               <span>Add root</span>
@@ -555,11 +705,8 @@ function NodeEditorDetail({
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              data-active={addFormParent === node.id ? "true" : undefined}
-              onClick={() => {
-                setAddFormParent(node.id);
-                setAddError(null);
-              }}
+              data-active={addMode === "child" ? "true" : undefined}
+              onClick={() => openAddForm("child")}
             >
               <CornerDownRight size={14} aria-hidden="true" />
               <span>Add child</span>
@@ -575,7 +722,7 @@ function NodeEditorDetail({
               aria-label="Move up"
               title="Move up"
               disabled={siblingIndex <= 0}
-              onClick={() => void handleMoveUp()}
+              onClick={() => void handleReorder("up")}
             >
               <ArrowUp size={16} aria-hidden="true" />
             </button>
@@ -585,7 +732,7 @@ function NodeEditorDetail({
               aria-label="Move down"
               title="Move down"
               disabled={siblingIndex < 0 || siblingIndex >= siblings.length - 1}
-              onClick={() => void handleMoveDown()}
+              onClick={() => void handleReorder("down")}
             >
               <ArrowDown size={16} aria-hidden="true" />
             </button>
@@ -613,30 +760,55 @@ function NodeEditorDetail({
             </select>
           </div>
 
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm btn-danger-ghost editor-toolbar-delete"
-            aria-label="Delete subtree"
-            title={
-              descendantCount > 0
-                ? `Delete this section and ${descendantCount} child section${descendantCount === 1 ? "" : "s"}`
-                : "Delete this section"
-            }
-            data-active={confirmDelete ? "true" : undefined}
-            onClick={() => setConfirmDelete(true)}
-          >
-            <Trash2 size={14} aria-hidden="true" />
-            <span>Delete</span>
-          </button>
+          <div className="editor-toolbar-end">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm btn-danger-ghost"
+              aria-label="Delete subtree"
+              title={
+                descendantCount > 0
+                  ? `Delete this section and ${descendantCount} child section${descendantCount === 1 ? "" : "s"}`
+                  : "Delete this section"
+              }
+              data-active={confirmDelete ? "true" : undefined}
+              onClick={() => {
+                setAddMode(null);
+                setConfirmDelete(true);
+              }}
+            >
+              <Trash2 size={14} aria-hidden="true" />
+              <span>Delete</span>
+            </button>
+            {sectionMenuActions && (
+              <button
+                type="button"
+                className="icon-btn icon-btn--square"
+                aria-label="Section menu"
+                title="More"
+                aria-haspopup="menu"
+                aria-expanded={openOwner === sectionMenuOwner}
+                onClick={(event) =>
+                  openMenu({
+                    label: `${node.title} options`,
+                    items: buildSectionMenu(tree, node.id, sectionMenuActions, {
+                      includeOpen: false,
+                    }),
+                    anchor: event.currentTarget,
+                    align: "end",
+                    owner: sectionMenuOwner,
+                    returnFocus: event.currentTarget,
+                  })
+                }
+              >
+                <MoreHorizontal size={16} aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
 
-        {addFormParent !== undefined && (
+        {addMode !== null && (
           <form className="inline-panel" onSubmit={handleCreateSection}>
-            <span className="setting-label">
-              {addFormParent === null
-                ? "New top-level section"
-                : `New section inside \u201c${node.title}\u201d`}
-            </span>
+            <span className="setting-label">{addFormLabel}</span>
             <div className="inline-panel-row">
               <label htmlFor="new-section-title-input" className="sr-only">
                 New section title
@@ -654,9 +826,7 @@ function NodeEditorDetail({
                 onKeyDown={(e) => {
                   if (e.key === "Escape") {
                     e.stopPropagation();
-                    setAddFormParent(undefined);
-                    setNewSectionTitle("");
-                    setAddError(null);
+                    closeAddForm();
                   }
                 }}
                 autoFocus
@@ -669,15 +839,7 @@ function NodeEditorDetail({
               >
                 Add section
               </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => {
-                  setAddFormParent(undefined);
-                  setNewSectionTitle("");
-                  setAddError(null);
-                }}
-              >
+              <button type="button" className="btn btn-ghost btn-sm" onClick={closeAddForm}>
                 Cancel
               </button>
             </div>
@@ -694,6 +856,12 @@ function NodeEditorDetail({
             className="inline-panel inline-panel--danger"
             role="alertdialog"
             aria-label="Confirm delete subtree"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                setConfirmDelete(false);
+              }
+            }}
           >
             <p className="inline-panel-text">
               Delete &ldquo;{node.title}&rdquo;
@@ -712,6 +880,7 @@ function NodeEditorDetail({
                 {deleting ? "Deleting…" : "Confirm delete"}
               </button>
               <button
+                ref={deleteCancelRef}
                 type="button"
                 className="btn btn-ghost btn-sm"
                 onClick={() => setConfirmDelete(false)}
@@ -738,7 +907,7 @@ function NodeEditorDetail({
         <form className="rationale-panel" onSubmit={handleRationaleSubmit}>
           <div className="rationale-head">
             <h3 className="rationale-heading">
-              <GitCommitHorizontal size={14} aria-hidden="true" />
+              <GitCommitHorizontal size={16} aria-hidden="true" />
               <span>Checkpoint / Add rationale note</span>
             </h3>
             <span

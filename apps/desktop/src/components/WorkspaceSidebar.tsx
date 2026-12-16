@@ -1,5 +1,25 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Download, FileText, Plus, Radio, Upload } from "lucide-react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
+import {
+  ChevronsDownUp,
+  ChevronsUpDown,
+  FileInput,
+  FileOutput,
+  FilePlus2,
+  FileText,
+  ListPlus,
+  MoreHorizontal,
+  Network,
+  PanelLeft,
+  Plus,
+  Radio,
+} from "lucide-react";
 import { getErrorMessage } from "../api/weftClient";
 import type {
   DocumentId,
@@ -9,7 +29,9 @@ import type {
   SemanticFacet,
   StudyMode,
 } from "../types/ipc";
+import { menuPositionFromEvent, useContextMenu, type MenuEntry } from "./ContextMenu";
 import { DocumentTree } from "./DocumentTree";
+import { buildSectionMenu, type SectionMenuActions } from "./sectionMenu";
 
 interface WorkspaceSidebarProps {
   documents: DocumentSummary[];
@@ -23,12 +45,18 @@ interface WorkspaceSidebarProps {
   onCreateDocument: (title: string) => Promise<void>;
   onOpenDocument: (docId: DocumentId) => Promise<void>;
   onAddRootNode: (title: string) => Promise<void>;
-  onExportWeft: (includeLastSeen: boolean) => Promise<void>;
+  onExportWeft: (docId: DocumentId, includeLastSeen: boolean) => Promise<void>;
   onImportWeft: () => Promise<void>;
+  onOpenLanSync: () => void;
+  sectionMenuActions: SectionMenuActions;
   studyMode: StudyMode;
   facetsByNodeId: Map<NodeId, SemanticFacet[]>;
   localListenAddr: string;
   mdnsEnabled: boolean;
+}
+
+function isMenuKey(event: ReactKeyboardEvent): boolean {
+  return event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey);
 }
 
 export function WorkspaceSidebar({
@@ -45,21 +73,25 @@ export function WorkspaceSidebar({
   onAddRootNode,
   onExportWeft,
   onImportWeft,
+  onOpenLanSync,
+  sectionMenuActions,
   studyMode,
   facetsByNodeId,
   localListenAddr,
   mdnsEnabled,
 }: WorkspaceSidebarProps) {
+  const { openMenu, openOwner } = useContextMenu();
   const [creatingDoc, setCreatingDoc] = useState(false);
   const [newDocTitle, setNewDocTitle] = useState("");
   const [docFormError, setDocFormError] = useState<string | null>(null);
   const [submittingDoc, setSubmittingDoc] = useState(false);
-  const [includeLastSeen, setIncludeLastSeen] = useState(false);
 
   const [addingRoot, setAddingRoot] = useState(false);
   const [rootTitle, setRootTitle] = useState("");
   const [rootError, setRootError] = useState<string | null>(null);
   const [submittingRoot, setSubmittingRoot] = useState(false);
+  const newDocInputRef = useRef<HTMLInputElement>(null);
+  const rootInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setAddingRoot(false);
@@ -67,6 +99,20 @@ export function WorkspaceSidebar({
     setRootError(null);
     setSubmittingRoot(false);
   }, [activeDocId]);
+
+  function startCreatingDoc() {
+    setCreatingDoc(true);
+    setDocFormError(null);
+    // The form may already be open; move focus back to it either way.
+    window.setTimeout(() => newDocInputRef.current?.focus(), 0);
+  }
+
+  function startAddingRoot() {
+    if (!activeDocId) return;
+    setAddingRoot(true);
+    setRootError(null);
+    window.setTimeout(() => rootInputRef.current?.focus(), 0);
+  }
 
   async function handleCreateDoc(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -108,6 +154,90 @@ export function WorkspaceSidebar({
     }
   }
 
+  function documentMenu(doc: DocumentSummary): MenuEntry[] {
+    const isActive = doc.doc_id === activeDocId;
+    const entries: MenuEntry[] = [];
+    if (!isActive) {
+      entries.push({
+        id: "open",
+        label: "Open",
+        icon: PanelLeft,
+        onSelect: () => onOpenDocument(doc.doc_id),
+      });
+    }
+    entries.push(
+      {
+        id: "share",
+        label: "Share over LAN…",
+        icon: Network,
+        onSelect: onOpenLanSync,
+      },
+      { kind: "separator", id: "sep-export" },
+      {
+        id: "export",
+        label: "Export .weft…",
+        icon: FileOutput,
+        onSelect: () => onExportWeft(doc.doc_id, false),
+      },
+      {
+        id: "export-frontier",
+        label: "Export with my review frontier…",
+        icon: FileOutput,
+        onSelect: () => onExportWeft(doc.doc_id, true),
+      }
+    );
+    return entries;
+  }
+
+  const documentsMenu: MenuEntry[] = [
+    { id: "new", label: "New document", icon: FilePlus2, onSelect: startCreatingDoc },
+    { id: "import", label: "Import .weft…", icon: FileInput, onSelect: onImportWeft },
+  ];
+
+  const outlineMenu: MenuEntry[] = [
+    {
+      id: "add-root",
+      label: "Add top-level section",
+      icon: ListPlus,
+      disabled: !activeDocId,
+      onSelect: startAddingRoot,
+    },
+    { kind: "separator", id: "sep-expand" },
+    {
+      id: "expand-all",
+      label: "Expand all",
+      icon: ChevronsUpDown,
+      disabled: !projectedTree || projectedTree.roots.length === 0,
+      onSelect: () => sectionMenuActions.setBranchExpanded(null, true),
+    },
+    {
+      id: "collapse-all",
+      label: "Collapse all",
+      icon: ChevronsDownUp,
+      disabled: !projectedTree || expandedNodeIds.size === 0,
+      onSelect: () => sectionMenuActions.setBranchExpanded(null, false),
+    },
+  ];
+
+  function openDocumentMenu(
+    doc: DocumentSummary,
+    trigger: HTMLElement,
+    event?: ReactMouseEvent<HTMLElement>
+  ) {
+    const owner = `doc:${doc.doc_id}`;
+    const position = event
+      ? menuPositionFromEvent(event, trigger)
+      : { anchor: trigger };
+    openMenu({
+      label: `${doc.title} options`,
+      items: documentMenu(doc),
+      owner,
+      align: event ? "start" : "end",
+      returnFocus: trigger,
+      ...position,
+    });
+  }
+
   return (
     <aside className="workspace-sidebar" aria-label="Workspace">
       <section className="sidebar-section" aria-label="Documents">
@@ -121,21 +251,45 @@ export function WorkspaceSidebar({
               title="New document"
               aria-expanded={creatingDoc}
               onClick={() => {
-                setCreatingDoc((prev) => !prev);
-                setDocFormError(null);
+                if (creatingDoc) {
+                  setCreatingDoc(false);
+                } else {
+                  startCreatingDoc();
+                }
               }}
             >
               <Plus size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="icon-btn icon-btn--square"
+              aria-label="Documents menu"
+              title="More"
+              aria-haspopup="menu"
+              aria-expanded={openOwner === "documents-menu"}
+              onClick={(event) =>
+                openMenu({
+                  label: "Documents",
+                  items: documentsMenu,
+                  anchor: event.currentTarget,
+                  align: "end",
+                  owner: "documents-menu",
+                  returnFocus: event.currentTarget,
+                })
+              }
+            >
+              <MoreHorizontal size={16} aria-hidden="true" />
             </button>
           </div>
         </div>
 
         {creatingDoc && (
-          <form className="new-doc-form" onSubmit={handleCreateDoc}>
+          <form className="sidebar-inline-form" onSubmit={handleCreateDoc}>
             <label htmlFor="new-doc-title-input" className="sr-only">
               New document title
             </label>
             <input
+              ref={newDocInputRef}
               id="new-doc-title-input"
               type="text"
               className="field-input field-input--compact"
@@ -161,7 +315,7 @@ export function WorkspaceSidebar({
                 {docFormError}
               </span>
             )}
-            <div className="new-doc-form-actions">
+            <div className="sidebar-inline-form-actions">
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
@@ -184,14 +338,20 @@ export function WorkspaceSidebar({
           </form>
         )}
 
-        <ul className="doc-list" aria-label="Document list">
-          {documents.length === 0 ? (
-            <li className="tree-empty">
-              No documents yet. Create one or import a .weft archive.
-            </li>
-          ) : (
-            documents.map((doc) => {
+        {documents.length === 0 ? (
+          <div className="sidebar-empty">
+            <p>No documents yet</p>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onImportWeft}>
+              <FileInput size={14} aria-hidden="true" />
+              <span>Import .weft</span>
+            </button>
+          </div>
+        ) : (
+          <ul className="doc-list" aria-label="Document list">
+            {documents.map((doc) => {
               const isActive = doc.doc_id === activeDocId;
+              const owner = `doc:${doc.doc_id}`;
+              const menuOpen = openOwner === owner;
               const unreviewedCount =
                 typeof doc.review_state === "object" &&
                 "Unreviewed" in doc.review_state
@@ -199,18 +359,31 @@ export function WorkspaceSidebar({
                   : null;
 
               return (
-                <li key={doc.doc_id}>
+                <li
+                  key={doc.doc_id}
+                  className="doc-row"
+                  data-active={isActive ? "true" : undefined}
+                  data-menu-open={menuOpen ? "true" : undefined}
+                >
                   <button
                     type="button"
-                    className={`doc-list-item${isActive ? " doc-list-item--active" : ""}`}
+                    className="doc-list-item"
                     aria-current={isActive ? "true" : undefined}
                     title={doc.title}
                     onClick={() => onOpenDocument(doc.doc_id)}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      openDocumentMenu(doc, event.currentTarget, event);
+                    }}
+                    onKeyDown={(event) => {
+                      if (isMenuKey(event)) {
+                        event.preventDefault();
+                        openDocumentMenu(doc, event.currentTarget);
+                      }
+                    }}
                   >
-                    <span className="doc-list-title">
-                      <FileText size={16} aria-hidden="true" />
-                      <span className="doc-list-title-text">{doc.title}</span>
-                    </span>
+                    <FileText size={16} aria-hidden="true" className="doc-list-icon" />
+                    <span className="doc-list-title-text">{doc.title}</span>
 
                     {studyMode === "Review" && unreviewedCount !== null && (
                       <span
@@ -227,70 +400,76 @@ export function WorkspaceSidebar({
                       <span className="doc-badge doc-badge--synced">Synced</span>
                     )}
                   </button>
+                  <button
+                    type="button"
+                    className="row-more"
+                    aria-label="Document options"
+                    title="More"
+                    aria-haspopup="menu"
+                    aria-expanded={menuOpen}
+                    onClick={(event) => openDocumentMenu(doc, event.currentTarget)}
+                  >
+                    <MoreHorizontal size={16} aria-hidden="true" />
+                  </button>
                 </li>
               );
-            })
-          )}
-        </ul>
-
-        <div className="archive-bar">
-          <div className="archive-bar-actions">
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={onImportWeft}
-            >
-              <Upload size={14} aria-hidden="true" />
-              <span>Import .weft</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              disabled={!activeDocId}
-              onClick={() => onExportWeft(includeLastSeen)}
-            >
-              <Download size={14} aria-hidden="true" />
-              <span>Export .weft</span>
-            </button>
-          </div>
-          <label className="archive-option">
-            <input
-              type="checkbox"
-              checked={includeLastSeen}
-              onChange={(e) => setIncludeLastSeen(e.target.checked)}
-            />
-            <span title="Adds your private last-seen review point to the exported archive">
-              Include my review frontier
-            </span>
-          </label>
-        </div>
+            })}
+          </ul>
+        )}
       </section>
 
       <section className="sidebar-section sidebar-section--tree" aria-label="Outline">
         <div className="sidebar-header">
           <h2 className="sidebar-heading">Outline</h2>
-          <button
-            type="button"
-            className="icon-btn icon-btn--square"
-            aria-label="Add root"
-            title="Add top-level section"
-            aria-expanded={addingRoot}
-            disabled={!activeDocId}
-            onClick={() => {
-              setAddingRoot((prev) => !prev);
-              setRootError(null);
-            }}
-          >
-            <Plus size={16} aria-hidden="true" />
-          </button>
+          <div className="sidebar-header-actions">
+            <button
+              type="button"
+              className="icon-btn icon-btn--square"
+              aria-label="Add root"
+              title="Add top-level section"
+              aria-expanded={addingRoot}
+              disabled={!activeDocId}
+              onClick={() => {
+                if (addingRoot) {
+                  setAddingRoot(false);
+                } else {
+                  startAddingRoot();
+                }
+              }}
+            >
+              <Plus size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="icon-btn icon-btn--square"
+              aria-label="Outline menu"
+              title="More"
+              aria-haspopup="menu"
+              aria-expanded={openOwner === "outline-menu"}
+              disabled={!activeDocId}
+              onClick={(event) =>
+                openMenu({
+                  label: "Outline",
+                  items: outlineMenu,
+                  anchor: event.currentTarget,
+                  align: "end",
+                  owner: "outline-menu",
+                  returnFocus: event.currentTarget,
+                })
+              }
+            >
+              <MoreHorizontal size={16} aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
         {addingRoot && (
-          <form className="new-doc-form" onSubmit={handleAddRoot}>
+          <form className="sidebar-inline-form" onSubmit={handleAddRoot}>
             <label htmlFor="sidebar-new-root-title" className="sr-only">
               Root section title
             </label>
             <input
+              ref={rootInputRef}
               id="sidebar-new-root-title"
               type="text"
               className="field-input field-input--compact"
@@ -316,7 +495,7 @@ export function WorkspaceSidebar({
                 {rootError}
               </span>
             )}
-            <div className="new-doc-form-actions">
+            <div className="sidebar-inline-form-actions">
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
@@ -342,12 +521,16 @@ export function WorkspaceSidebar({
 
         <div className="tree-scroll-container">
           {!activeDocId || !projectedTree ? (
-            <div className="tree-empty">
-              Open a document to see its outline.
+            <div className="sidebar-empty">
+              <p>Open a document to see its outline</p>
             </div>
           ) : projectedTree.roots.length === 0 ? (
-            <div className="tree-empty">
-              No sections yet. Use + to add the first one.
+            <div className="sidebar-empty">
+              <p>No sections yet</p>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={startAddingRoot}>
+                <Plus size={14} aria-hidden="true" />
+                <span>Add a section</span>
+              </button>
             </div>
           ) : (
             <DocumentTree
@@ -359,6 +542,11 @@ export function WorkspaceSidebar({
               onSelectNode={onSelectNode}
               studyMode={studyMode}
               facetsByNodeId={facetsByNodeId}
+              getNodeMenu={(nodeId) =>
+                buildSectionMenu(projectedTree, nodeId, sectionMenuActions, {
+                  includeOpen: nodeId !== selectedNodeId,
+                })
+              }
             />
           )}
         </div>

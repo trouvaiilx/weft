@@ -1,6 +1,13 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ChevronRight } from "lucide-react";
+import {
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
+import { ChevronRight, MoreHorizontal } from "lucide-react";
 import type { NodeId, ProjectedTree, SemanticFacet, StudyMode } from "../types/ipc";
+import { menuPositionFromEvent, useContextMenu, type MenuEntry } from "./ContextMenu";
 
 interface DocumentTreeProps {
   tree: ProjectedTree;
@@ -11,6 +18,8 @@ interface DocumentTreeProps {
   onSelectNode: (nodeId: NodeId) => void;
   studyMode: StudyMode;
   facetsByNodeId: Map<NodeId, SemanticFacet[]>;
+  /** Items for the row's right-click and ⋯ menu. */
+  getNodeMenu?: (nodeId: NodeId) => MenuEntry[];
 }
 
 export interface FacetSegmentMeta {
@@ -81,9 +90,31 @@ export function DocumentTree({
   onSelectNode,
   studyMode,
   facetsByNodeId,
+  getNodeMenu,
 }: DocumentTreeProps) {
   const itemRefs = useRef<Map<NodeId, HTMLLIElement>>(new Map());
   const [focusedNodeId, setFocusedNodeId] = useState<NodeId | null>(null);
+  const { openMenu, openOwner } = useContextMenu();
+
+  function openNodeMenu(
+    nodeId: NodeId,
+    trigger: HTMLElement,
+    event?: ReactMouseEvent<HTMLElement>
+  ) {
+    if (!getNodeMenu) return;
+    const items = getNodeMenu(nodeId);
+    if (items.length === 0) return;
+    const row = itemRefs.current.get(nodeId)?.querySelector<HTMLElement>(".doc-tree-row");
+    const anchor = row ?? trigger;
+    openMenu({
+      label: `${tree.nodes[nodeId]?.title ?? "Section"} options`,
+      items,
+      owner: `node:${nodeId}`,
+      align: event ? "start" : "end",
+      returnFocus: itemRefs.current.get(nodeId) ?? trigger,
+      ...(event ? menuPositionFromEvent(event, anchor) : { anchor }),
+    });
+  }
 
   const visibleNodeIds = useMemo(() => {
     const list: NodeId[] = [];
@@ -124,6 +155,14 @@ export function DocumentTree({
     if (!node) return;
 
     const currentIdx = visibleNodeIds.indexOf(nodeId);
+
+    if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
+      event.preventDefault();
+      event.stopPropagation();
+      setFocusedNodeId(nodeId);
+      openNodeMenu(nodeId, event.currentTarget);
+      return;
+    }
 
     switch (event.key) {
       case "ArrowDown": {
@@ -255,6 +294,7 @@ export function DocumentTree({
           aria-selected={isSelected}
           tabIndex={isTabbable ? 0 : -1}
           className="doc-tree-item"
+          data-menu-open={openOwner === `node:${nodeId}` ? "true" : undefined}
           onKeyDown={(e) => handleKeyDown(e, nodeId)}
           onFocus={(e) => {
             if (e.target === e.currentTarget) setFocusedNodeId(nodeId);
@@ -265,7 +305,16 @@ export function DocumentTree({
             onSelectNode(nodeId);
           }}
         >
-          <div className="doc-tree-row">
+          <div
+            className="doc-tree-row"
+            onContextMenu={(e) => {
+              if (!getNodeMenu) return;
+              e.preventDefault();
+              e.stopPropagation();
+              setFocusedNodeId(nodeId);
+              openNodeMenu(nodeId, e.currentTarget, e);
+            }}
+          >
             <span className="provenance-thread-slot">
               {studyMode === "Review" && segments.length > 0 && (
                 <span
@@ -320,6 +369,25 @@ export function DocumentTree({
             )}
 
             <span className="tree-node-title">{node.title}</span>
+
+            {getNodeMenu && (
+              <button
+                type="button"
+                className="row-more tree-row-more"
+                tabIndex={-1}
+                aria-label="Section options"
+                title="More"
+                aria-haspopup="menu"
+                aria-expanded={openOwner === `node:${nodeId}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setFocusedNodeId(nodeId);
+                  openNodeMenu(nodeId, e.currentTarget);
+                }}
+              >
+                <MoreHorizontal size={16} aria-hidden="true" />
+              </button>
+            )}
           </div>
 
           {hasChildren && isExpanded && (

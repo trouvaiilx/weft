@@ -1,4 +1,6 @@
+import type { MouseEvent as ReactMouseEvent } from "react";
 import { Copy, Minus, Network, Settings, Square, X } from "lucide-react";
+import { isMacPlatform, useContextMenu } from "./ContextMenu";
 
 interface TitleBarProps {
   activeDocTitle: string | null;
@@ -31,8 +33,45 @@ export function TitleBar({
   onClose,
   inert = false,
 }: TitleBarProps) {
+  const { openMenu } = useContextMenu();
+
+  // Right-clicking a native title bar opens the window menu; keep that habit.
+  function handleContextMenu(event: ReactMouseEvent<HTMLElement>) {
+    if ((event.target as Element).closest("button")) {
+      event.preventDefault();
+      return;
+    }
+    event.preventDefault();
+    openMenu({
+      label: "Window",
+      at: { x: event.clientX, y: event.clientY },
+      items: [
+        {
+          id: "minimize",
+          label: "Minimize",
+          icon: Minus,
+          onSelect: () => invokeWindowAction(onMinimize),
+        },
+        {
+          id: "maximize",
+          label: isMaximized ? "Restore" : "Maximize",
+          icon: isMaximized ? Copy : Square,
+          onSelect: () => invokeWindowAction(onToggleMaximize),
+        },
+        { kind: "separator", id: "sep-close" },
+        {
+          id: "close",
+          label: "Close",
+          icon: X,
+          shortcut: isMacPlatform() ? undefined : "alt+F4",
+          onSelect: () => invokeWindowAction(onClose),
+        },
+      ],
+    });
+  }
+
   return (
-    <header className="titlebar" inert={inert}>
+    <header className="titlebar" inert={inert} onContextMenu={handleContextMenu}>
       <div className="titlebar-brand">
         <svg
           width="16"
@@ -43,16 +82,15 @@ export function TitleBar({
         >
           <path
             d="M3 3.5V12.5M8 2.5V13.5M13 3.5V12.5"
-            stroke="#38B2AC"
+            stroke="currentColor"
             strokeWidth="1.6"
             strokeLinecap="round"
           />
           <path
             d="M2.5 6H13.5M2.5 10H13.5"
-            stroke="#F2F7F9"
-            strokeWidth="1.35"
+            stroke="var(--brand-thread)"
+            strokeWidth="1.6"
             strokeLinecap="round"
-            opacity="0.85"
           />
         </svg>
         <span>Weft</span>

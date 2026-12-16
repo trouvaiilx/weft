@@ -500,8 +500,19 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       overviewItem.querySelector(`[data-node-provenance="${fixture.nodeRootA}"]`)
     ).not.toBeNull();
 
-    fireEvent.click(within(sidebar).getByRole("button", { name: /export \.weft/i }));
+    // Export lives in the document row's ⋯ menu and its right-click menu.
+    const archRow = within(sidebar)
+      .getByRole("button", { name: /architecture spec/i })
+      .closest("li") as HTMLElement;
+    const archOptions = within(archRow).getByRole("button", { name: /document options/i });
+    expect(archOptions).toHaveAttribute("aria-haspopup", "menu");
+    fireEvent.click(archOptions);
+    const docMenu = await screen.findByRole("menu");
+    expect(archOptions).toHaveAttribute("aria-expanded", "true");
+    expect(within(docMenu).getByRole("menuitem", { name: /share over lan/i })).toBeInTheDocument();
+    fireEvent.click(within(docMenu).getByRole("menuitem", { name: /^export \.weft/i }));
     await waitFor(() => {
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
       expect(saveDialogMock).toHaveBeenCalledTimes(1);
       expect(invokeMock).toHaveBeenCalledWith("export_weft_archive", {
         docId: fixture.doc1,
@@ -510,7 +521,21 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       });
     });
 
-    fireEvent.click(within(sidebar).getByRole("button", { name: /import \.weft/i }));
+    fireEvent.contextMenu(within(archRow).getByRole("button", { name: /architecture spec/i }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: /export with my review frontier/i })
+    );
+    await waitFor(() => {
+      expect(saveDialogMock).toHaveBeenCalledTimes(2);
+      expect(invokeMock).toHaveBeenCalledWith("export_weft_archive", {
+        docId: fixture.doc1,
+        path: "C:/exports/arch-spec.weft",
+        includeLastSeen: true,
+      });
+    });
+
+    fireEvent.click(within(sidebar).getByRole("button", { name: /documents menu/i }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /import \.weft/i }));
     await waitFor(() => {
       expect(openDialogMock).toHaveBeenCalledTimes(1);
       expect(invokeMock).toHaveBeenCalledWith("import_weft_archive", {
@@ -983,5 +1008,171 @@ describe("Weft Desktop 3-pane authoring shell", () => {
         name: /add root section/i,
       })
     ).toBeInTheDocument();
+  });
+
+  it("defaults the theme to the system and follows it until a theme is picked", async () => {
+    const listeners = new Set<(event: MediaQueryListEvent) => void>();
+    let systemDark = true;
+    const matchMediaMock = vi.fn().mockImplementation((query: string) => ({
+      get matches() {
+        return query.includes("dark") ? systemDark : false;
+      },
+      media: query,
+      addEventListener: (_: string, cb: (event: MediaQueryListEvent) => void) =>
+        listeners.add(cb),
+      removeEventListener: (_: string, cb: (event: MediaQueryListEvent) => void) =>
+        listeners.delete(cb),
+    }));
+    const originalMatchMedia = window.matchMedia;
+    Object.defineProperty(window, "matchMedia", {
+      value: matchMediaMock,
+      configurable: true,
+      writable: true,
+    });
+
+    try {
+      // A theme the old build saved on every launch must not pin the new default.
+      localStorage.setItem("weft.theme", "light");
+      buildFixtureState({ studyMode: "Review" });
+      render(<App />);
+      const titlebar = await screen.findByRole("banner");
+      await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
+      expect(localStorage.getItem("weft.theme")).toBeNull();
+
+      systemDark = false;
+      act(() => {
+        listeners.forEach((cb) => cb({ matches: false } as MediaQueryListEvent));
+      });
+      await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+
+      fireEvent.click(within(titlebar).getByRole("button", { name: /settings/i }));
+      const popover = await screen.findByRole("dialog", { name: /settings/i });
+      expect(within(popover).getByRole("button", { name: /system/i })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
+
+      fireEvent.click(within(popover).getByRole("button", { name: /dark/i }));
+      expect(document.documentElement.dataset.theme).toBe("dark");
+      expect(localStorage.getItem("weft.themePreference")).toBe("dark");
+
+      // An explicit choice stops following the system.
+      act(() => {
+        listeners.forEach((cb) => cb({ matches: false } as MediaQueryListEvent));
+      });
+      expect(document.documentElement.dataset.theme).toBe("dark");
+    } finally {
+      Object.defineProperty(window, "matchMedia", {
+        value: originalMatchMedia,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  it("replaces the native context menu with app menus that depend on where the user right-clicks", async () => {
+    const fixture = buildFixtureState({ studyMode: "Review" });
+    const { container } = render(<App />);
+    const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
+    await screen.findByLabelText(/node title/i);
+
+    // Chrome with nothing to act on: the native menu is suppressed, no menu opens.
+    const footer = container.querySelector(".sidebar-footer") as HTMLElement;
+    expect(fireEvent.contextMenu(footer)).toBe(false);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    // Text fields get an Edit menu with the usual clipboard commands.
+    const body = screen.getByLabelText(/node content/i) as HTMLTextAreaElement;
+    body.focus();
+    body.setSelectionRange(0, 7);
+    expect(fireEvent.contextMenu(body)).toBe(false);
+    const editMenu = await screen.findByRole("menu", { name: /^edit$/i });
+    expect(within(editMenu).getByRole("menuitem", { name: "Cut" })).not.toHaveAttribute(
+      "aria-disabled"
+    );
+    expect(within(editMenu).getByRole("menuitem", { name: "Paste" })).toBeInTheDocument();
+    fireEvent.click(within(editMenu).getByRole("menuitem", { name: "Copy" }));
+    await waitFor(() => {
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith("Initial");
+    });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    // Outline rows: right-click opens the section menu; Escape closes it and
+    // returns focus to the row.
+    const tree = within(sidebar).getByRole("tree");
+    const transportItem = within(tree).getByRole("treeitem", { name: /transport protocol/i });
+    const transportRow = transportItem.querySelector(".doc-tree-row") as HTMLElement;
+    expect(fireEvent.contextMenu(transportRow)).toBe(false);
+    let sectionMenu = await screen.findByRole("menu");
+    expect(transportItem).toHaveAttribute("data-menu-open", "true");
+    expect(within(sectionMenu).getByRole("menuitem", { name: /^open$/i })).toBeInTheDocument();
+    expect(within(sectionMenu).getByRole("menuitem", { name: /move down/i })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+    expect(within(sectionMenu).getByRole("menuitem", { name: /move to top level/i })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+    fireEvent.keyDown(sectionMenu, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    expect(transportItem).toHaveFocus();
+
+    // The row's ⋯ button opens the same menu; Rename selects that section and
+    // focuses its title.
+    fireEvent.click(within(transportItem).getByRole("button", { name: /section options/i }));
+    sectionMenu = await screen.findByRole("menu");
+    fireEvent.click(within(sectionMenu).getByRole("menuitem", { name: /^rename$/i }));
+    await waitFor(() => {
+      const title = screen.getByLabelText(/node title/i);
+      expect(title).toHaveValue("Transport Protocol");
+      expect(title).toHaveFocus();
+    });
+
+    // Keyboard: Shift+F10 on a tree item opens its menu; Delete… asks first.
+    const overviewItem = within(tree).getByRole("treeitem", { name: /overview/i });
+    overviewItem.focus();
+    fireEvent.keyDown(overviewItem, { key: "F10", shiftKey: true });
+    sectionMenu = await screen.findByRole("menu");
+    expect(
+      within(sectionMenu).getByRole("menuitem", { name: /collapse all inside/i })
+    ).toBeInTheDocument();
+    fireEvent.click(within(sectionMenu).getByRole("menuitem", { name: /delete/i }));
+    const confirm = await screen.findByRole("alertdialog", { name: /confirm delete/i });
+    expect(within(confirm).getByText(/overview/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(within(confirm).getByRole("button", { name: /^cancel$/i })).toHaveFocus();
+    });
+    expect(invokeMock).not.toHaveBeenCalledWith("delete_node_subtree", expect.anything());
+    fireEvent.click(within(confirm).getByRole("button", { name: /^cancel$/i }));
+
+    // Empty editor canvas: the selected section's menu.
+    const editor = screen.getByRole("main", { name: /editor/i });
+    const toolbar = within(editor).getByRole("toolbar", { name: /node structure controls/i });
+    expect(fireEvent.contextMenu(toolbar)).toBe(false);
+    sectionMenu = await screen.findByRole("menu");
+    fireEvent.click(within(sectionMenu).getByRole("menuitem", { name: /add section below/i }));
+    const newTitle = await screen.findByLabelText(/new section title/i);
+    expect(screen.getByText(/new section below/i)).toBeInTheDocument();
+    fireEvent.change(newTitle, { target: { value: "Sibling Draft" } });
+    fireEvent.click(screen.getByRole("button", { name: /add section/i }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("add_node", {
+        docId: fixture.doc1,
+        parentId: null,
+        title: "Sibling Draft",
+        body: "",
+        afterSibling: fixture.nodeRootA,
+      });
+    });
+
+    // The outline header ⋯ offers whole-outline actions.
+    fireEvent.click(within(sidebar).getByRole("button", { name: /outline menu/i }));
+    const outlineMenu = await screen.findByRole("menu");
+    expect(within(outlineMenu).getByRole("menuitem", { name: /expand all/i })).toBeInTheDocument();
+    fireEvent.click(within(outlineMenu).getByRole("menuitem", { name: /collapse all/i }));
+    await waitFor(() => {
+      expect(within(tree).queryByRole("treeitem", { name: /crdt semantics/i })).toBeNull();
+    });
   });
 });
