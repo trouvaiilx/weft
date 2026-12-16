@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { AlertCircle, X } from "lucide-react";
 import { isTauriRuntime, weftClient } from "./api/weftClient";
 import { ContextMenuProvider } from "./components/ContextMenu";
@@ -6,12 +7,14 @@ import { FirstRunProfileModal } from "./components/FirstRunProfileModal";
 import { LanSyncModal } from "./components/LanSyncModal";
 import { NodeEditor } from "./components/NodeEditor";
 import { ReviewDigestPanel } from "./components/ReviewDigestPanel";
-import { SettingsPopover } from "./components/SettingsPopover";
+import { SettingsDialog } from "./components/SettingsDialog";
 import { TitleBar } from "./components/TitleBar";
 import { TombstoneModal } from "./components/TombstoneModal";
 import { WorkspaceSidebar } from "./components/WorkspaceSidebar";
 import type { EditorCommandKind, SectionMenuActions } from "./components/sectionMenu";
 import { collectBranchIds, collectSubtreeIds, reorderNeighbors } from "./outline";
+import { formatZoom, stepZoom, useDisplayPreferences } from "./preferences";
+import { runDropletTransition, type DropletOrigin } from "./themeTransition";
 import type {
   DiffEntry,
   DocumentId,
@@ -64,6 +67,28 @@ export function App() {
     {}
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const { preferences, updatePreferences, resolved: resolvedPreferences } =
+    useDisplayPreferences();
+  const [zoomHud, setZoomHud] = useState<{ level: number; key: number } | null>(null);
+  const zoomHudTimerRef = useRef<number | null>(null);
+  const zoomRef = useRef(preferences.zoom);
+  zoomRef.current = preferences.zoom;
+  const settingsReturnFocusRef = useRef<HTMLElement | null>(null);
+  const settingsOpenRef = useRef(settingsOpen);
+  settingsOpenRef.current = settingsOpen;
+
+  // Opening Settings makes the title bar inert, which blurs the trigger before
+  // the dialog mounts, so the place to return focus is captured here.
+  const toggleSettings = useCallback(() => {
+    if (!settingsOpenRef.current) {
+      const active = document.activeElement;
+      settingsReturnFocusRef.current =
+        active instanceof HTMLElement && active !== document.body
+          ? active
+          : document.querySelector<HTMLElement>("[data-settings-trigger='true']");
+    }
+    setSettingsOpen((open) => !open);
+  }, []);
   const [lanSyncOpen, setLanSyncOpen] = useState(false);
   const [tombstoneInspect, setTombstoneInspect] = useState<{
     entry: DiffEntry | null;
@@ -116,6 +141,99 @@ export function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = resolvedTheme;
   }, [resolvedTheme]);
+
+  const handleChangeTheme = useCallback(
+    (preference: ThemePreference, origin: DropletOrigin | null) => {
+      const next = resolveTheme(preference);
+      const apply = () => {
+        document.documentElement.dataset.theme = next;
+        flushSync(() => {
+          setThemePreference(preference);
+          setResolvedTheme(next);
+        });
+      };
+      if (next === document.documentElement.dataset.theme) {
+        setThemePreference(preference);
+        return;
+      }
+      runDropletTransition(origin, apply, {
+        reducedMotion: resolvedPreferences.motionReduced,
+      });
+    },
+    [resolvedPreferences.motionReduced]
+  );
+
+  // Page zoom is native (Tauri webview zoom), so layout and pointer
+  // coordinates scale together.
+  useEffect(() => {
+    void weftClient.setPageZoom(preferences.zoom).catch(() => {});
+  }, [preferences.zoom]);
+
+  const changeZoom = useCallback(
+    (level: number) => {
+      updatePreferences({ zoom: level });
+      setZoomHud((prev) => ({ level, key: (prev?.key ?? 0) + 1 }));
+      if (zoomHudTimerRef.current !== null) window.clearTimeout(zoomHudTimerRef.current);
+      zoomHudTimerRef.current = window.setTimeout(() => setZoomHud(null), 1600);
+    },
+    [updatePreferences]
+  );
+
+  useEffect(
+    () => () => {
+      if (zoomHudTimerRef.current !== null) window.clearTimeout(zoomHudTimerRef.current);
+    },
+    []
+  );
+
+  // Ctrl/⌘ + = / - / 0 and Ctrl + scroll (also what touchpad pinch sends).
+  useEffect(() => {
+    let wheelDelta = 0;
+    let wheelResetTimer: number | null = null;
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (event.key === "," && !event.shiftKey) {
+        event.preventDefault();
+        toggleSettings();
+        return;
+      }
+      if (event.key === "=" || event.key === "+" || event.code === "NumpadAdd") {
+        event.preventDefault();
+        changeZoom(stepZoom(zoomRef.current, 1));
+      } else if (event.key === "-" || event.key === "_" || event.code === "NumpadSubtract") {
+        event.preventDefault();
+        changeZoom(stepZoom(zoomRef.current, -1));
+      } else if (event.key === "0" || event.code === "Numpad0") {
+        event.preventDefault();
+        changeZoom(1);
+      }
+    }
+
+    function handleWheel(event: WheelEvent) {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      const pixels = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+      wheelDelta += pixels;
+      if (wheelResetTimer !== null) window.clearTimeout(wheelResetTimer);
+      wheelResetTimer = window.setTimeout(() => {
+        wheelDelta = 0;
+      }, 240);
+      // One mouse-wheel notch is ~100px; touchpads send many small deltas.
+      if (Math.abs(wheelDelta) >= 60) {
+        changeZoom(stepZoom(zoomRef.current, wheelDelta < 0 ? 1 : -1));
+        wheelDelta = 0;
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("wheel", handleWheel, { passive: false });
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("wheel", handleWheel);
+      if (wheelResetTimer !== null) window.clearTimeout(wheelResetTimer);
+    };
+  }, [changeZoom, toggleSettings]);
 
   const refreshWorkspace = useCallback(async () => {
     cancelReconcileTimer();
@@ -249,6 +367,8 @@ export function App() {
   const firstRunModalOpen = Boolean(snapshot && snapshot.local_profile === null);
   const hasBlockingModal =
     firstRunModalOpen || lanSyncOpen || tombstoneInspect !== null;
+  const settingsDialogOpen = settingsOpen && !hasBlockingModal;
+  const workspaceInert = hasBlockingModal || settingsDialogOpen;
 
   useEffect(() => {
     if (hasBlockingModal) {
@@ -667,6 +787,15 @@ export function App() {
     setLanSyncOpen(true);
   }, []);
 
+  const handleOpenLanSyncFromSettings = useCallback(() => {
+    // Settings unmounts on the way; hand focus back to its trigger afterwards.
+    modalReturnFocusRef.current = document.querySelector<HTMLElement>(
+      "[data-settings-trigger='true']"
+    );
+    setSettingsOpen(false);
+    setLanSyncOpen(true);
+  }, []);
+
   const handleSetBranchExpanded = useCallback(
     (rootId: NodeId | null, expanded: boolean) => {
       const docId = activeDocIdRef.current;
@@ -791,30 +920,47 @@ export function App() {
       <TitleBar
         activeDocTitle={activeDocSummary?.title ?? null}
         settingsOpen={settingsOpen}
-        onToggleSettings={() => setSettingsOpen((prev) => !prev)}
+        onToggleSettings={toggleSettings}
         onOpenLanSync={handleOpenLanSync}
         isMaximized={isMaximized}
         onMinimize={handleMinimizeWindow}
         onToggleMaximize={handleToggleMaximizeWindow}
         onClose={handleCloseWindow}
-        inert={hasBlockingModal}
+        inert={workspaceInert}
       />
 
-      <SettingsPopover
-        isOpen={settingsOpen && !hasBlockingModal}
-        onClose={() => setSettingsOpen(false)}
-        themePreference={themePreference}
-        resolvedTheme={resolvedTheme}
-        onChangeTheme={setThemePreference}
-        studyMode={studyMode}
-        onChangeStudyMode={handleChangeStudyMode}
-        localProfile={snapshot?.local_profile ?? null}
-        onUpdateDisplayName={handleSaveProfile}
-        localListenAddr={snapshot?.local_listen_addr ?? "0.0.0.0:0"}
-      />
+      {settingsDialogOpen && (
+        <SettingsDialog
+          onClose={() => setSettingsOpen(false)}
+          returnFocusTo={settingsReturnFocusRef.current}
+          themePreference={themePreference}
+          resolvedTheme={resolvedTheme}
+          onChangeTheme={handleChangeTheme}
+          preferences={preferences}
+          resolvedPreferences={resolvedPreferences}
+          onChangePreferences={updatePreferences}
+          studyMode={studyMode}
+          onChangeStudyMode={handleChangeStudyMode}
+          localProfile={snapshot?.local_profile ?? null}
+          onUpdateDisplayName={handleSaveProfile}
+          localListenAddr={snapshot?.local_listen_addr ?? "0.0.0.0:0"}
+          onOpenLanSync={handleOpenLanSyncFromSettings}
+        />
+      )}
+
+      {zoomHud && (
+        <div key={zoomHud.key} className="zoom-hud" role="status">
+          <span className="mono-tabular">{formatZoom(zoomHud.level)}</span>
+          {zoomHud.level !== 1 && (
+            <button type="button" className="zoom-hud-reset" onClick={() => changeZoom(1)}>
+              Reset
+            </button>
+          )}
+        </div>
+      )}
 
       {errorBanner && (
-        <div className="workspace-alert" role="alert" inert={hasBlockingModal}>
+        <div className="workspace-alert" role="alert" inert={workspaceInert}>
           <div className="workspace-alert-body">
             <AlertCircle size={16} aria-hidden="true" />
             <span>{errorBanner.message}</span>
@@ -830,7 +976,7 @@ export function App() {
         </div>
       )}
 
-      <div className={gridClassName} inert={hasBlockingModal}>
+      <div className={gridClassName} inert={workspaceInert}>
         <WorkspaceSidebar
           documents={documents}
           activeDocId={activeDocId}

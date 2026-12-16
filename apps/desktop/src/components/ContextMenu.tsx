@@ -23,8 +23,14 @@ export interface MenuItemEntry {
   shortcut?: string;
   danger?: boolean;
   disabled?: boolean;
-  /** Renders as menuitemcheckbox with a check mark when defined. */
+  /** Renders as menuitemcheckbox (or menuitemradio with `radio`) with a check mark when defined. */
   checked?: boolean;
+  /** One choice among the menu's options, such as a setting's value. */
+  radio?: boolean;
+  /** Secondary line under the label. */
+  description?: string;
+  /** Renders the label in this font, for font pickers. */
+  fontFamily?: string;
   onSelect: () => void | Promise<void>;
 }
 
@@ -351,12 +357,12 @@ function MenuSurface({
               else itemRefs.current.delete(index);
             }}
             type="button"
-            role={hasCheck ? "menuitemcheckbox" : "menuitem"}
+            role={hasCheck ? (entry.radio ? "menuitemradio" : "menuitemcheckbox") : "menuitem"}
             aria-checked={hasCheck ? entry.checked : undefined}
             aria-disabled={entry.disabled ? "true" : undefined}
             aria-keyshortcuts={entry.shortcut ? ariaShortcut(entry.shortcut) : undefined}
             tabIndex={-1}
-            className={`context-menu-item${entry.danger ? " context-menu-item--danger" : ""}`}
+            className={`context-menu-item${entry.danger ? " context-menu-item--danger" : ""}${entry.description ? " context-menu-item--described" : ""}`}
             onMouseEnter={(event) => {
               if (!entry.disabled) event.currentTarget.focus({ preventScroll: true });
             }}
@@ -375,7 +381,24 @@ function MenuSurface({
                 <Icon size={16} aria-hidden="true" />
               ) : null}
             </span>
-            <span className="context-menu-text">{entry.label}</span>
+            {entry.description ? (
+              <span className="context-menu-text">
+                <span
+                  className="context-menu-label-text"
+                  style={entry.fontFamily ? { fontFamily: entry.fontFamily } : undefined}
+                >
+                  {entry.label}
+                </span>
+                <span className="context-menu-description">{entry.description}</span>
+              </span>
+            ) : (
+              <span
+                className="context-menu-text"
+                style={entry.fontFamily ? { fontFamily: entry.fontFamily } : undefined}
+              >
+                {entry.label}
+              </span>
+            )}
             {entry.shortcut && (
               <kbd className="context-menu-shortcut" aria-hidden="true">
                 {formatShortcut(entry.shortcut)}

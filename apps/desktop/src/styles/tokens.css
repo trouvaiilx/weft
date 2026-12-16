@@ -5,15 +5,74 @@
  * The resolved theme lives on <html data-theme>; "system" is resolved before
  * first paint in index.html and kept in sync by App.
  */
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/inter/inter-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Literata";
+  src: url("/fonts/literata/literata-latin-wght-normal.woff2") format("woff2");
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("/fonts/atkinson-hyperlegible-next/atkinson-hyperlegible-next-latin-wght-normal.woff2")
+    format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "OpenDyslexic";
+  src: url("/fonts/opendyslexic/opendyslexic-latin-400-normal.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "OpenDyslexic";
+  src: url("/fonts/opendyslexic/opendyslexic-latin-700-normal.woff2") format("woff2");
+  font-weight: 500 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light;
 
-  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system,
+  /* Family stacks. Bundled faces fall back to the platform font for any glyph
+     outside their Latin subset. */
+  --family-system: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system,
     BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
-  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system,
-    BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, "SFMono-Regular",
+  --family-system-display: "Segoe UI Variable Display", "Segoe UI", system-ui,
+    -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  --family-inter: "Inter", var(--family-system);
+  --family-atkinson: "Atkinson Hyperlegible Next", var(--family-system);
+  --family-opendyslexic: "OpenDyslexic", var(--family-system);
+  --family-literata: "Literata", Georgia, Cambria, "Times New Roman", serif;
+  --family-mono: "Cascadia Mono", "Cascadia Code", Consolas, "SFMono-Regular",
     ui-monospace, monospace;
+
+  /* Interface font: everything you operate. Set by data-interface-font. */
+  --font-sans: var(--family-system);
+  --font-display: var(--family-system-display);
+  --font-mono: var(--family-mono);
+  /* Document font: what you read and write. Set by data-document-font. */
+  --font-document: var(--font-sans);
+  --font-document-display: var(--font-display);
+  --document-font-size: 15px;
+  --document-line-height: 1.7;
+  --document-letter-spacing: normal;
+  --document-word-spacing: normal;
 
   --titlebar-height: 40px;
   --sidebar-width: 264px;
@@ -52,6 +111,7 @@
   --accent-hover: #115e59;
   --accent-tint: rgba(15, 118, 110, 0.1);
   --accent-ink: #ffffff;
+  --switch-thumb: #ffffff;
   --focus-ring: #0f766e;
   --selection-bg: rgba(15, 118, 110, 0.16);
 
@@ -149,6 +209,7 @@
   --accent-hover: #5eead4;
   --accent-tint: rgba(45, 212, 191, 0.12);
   --accent-ink: #042f2e;
+  --switch-thumb: #f2f2f2;
   --focus-ring: #2dd4bf;
   --selection-bg: rgba(45, 212, 191, 0.24);
 
@@ -191,4 +252,82 @@
   --highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --scrollbar-thumb: rgba(255, 255, 255, 0.16);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.3);
+}
+
+/* Font choices (Settings → Appearance). */
+:root[data-interface-font="inter"] {
+  --font-sans: var(--family-inter);
+  --font-display: var(--family-inter);
+}
+
+:root[data-interface-font="atkinson"] {
+  --font-sans: var(--family-atkinson);
+  --font-display: var(--family-atkinson);
+}
+
+:root[data-interface-font="opendyslexic"] {
+  --font-sans: var(--family-opendyslexic);
+  --font-display: var(--family-opendyslexic);
+}
+
+:root[data-document-font="literata"] {
+  --font-document: var(--family-literata);
+  --font-document-display: var(--family-literata);
+}
+
+:root[data-document-font="mono"] {
+  --font-document: var(--family-mono);
+  --font-document-display: var(--family-mono);
+}
+
+:root[data-document-font="atkinson"] {
+  --font-document: var(--family-atkinson);
+  --font-document-display: var(--family-atkinson);
+}
+
+:root[data-document-font="opendyslexic"] {
+  --font-document: var(--family-opendyslexic);
+  --font-document-display: var(--family-opendyslexic);
+}
+
+/* Relaxed reading spacing, within WCAG 1.4.12 text-spacing limits. */
+:root[data-reading-spacing="relaxed"] {
+  --document-line-height: 2;
+  --document-letter-spacing: 0.06em;
+  --document-word-spacing: 0.16em;
+}
+
+/*
+ * Increased contrast (Settings → Accessibility, or the OS "more contrast"
+ * setting). Secondary text moves toward primary ink, hairlines become visible
+ * borders, and interaction washes deepen; hue stays where it was.
+ */
+:root[data-contrast="more"] {
+  --ink-secondary: #2e2e2e;
+  --ink-muted: #474747;
+  --ink-faint: #757575;
+  --border-subtle: #b5b5b5;
+  --border-strong: #8a8a8a;
+  --border-selected: #525252;
+  --surface-hover: rgba(0, 0, 0, 0.08);
+  --surface-pressed: rgba(0, 0, 0, 0.12);
+  --surface-selected: rgba(0, 0, 0, 0.11);
+  --focus-ring: #0b5b55;
+  --accent: #0b5b55;
+  --scrollbar-thumb: rgba(0, 0, 0, 0.4);
+}
+
+:root[data-contrast="more"][data-theme="dark"] {
+  --ink-secondary: #d4d4d4;
+  --ink-muted: #bdbdbd;
+  --ink-faint: #8f8f8f;
+  --border-subtle: #4d4d4d;
+  --border-strong: #6e6e6e;
+  --border-selected: #a3a3a3;
+  --surface-hover: rgba(255, 255, 255, 0.1);
+  --surface-pressed: rgba(255, 255, 255, 0.14);
+  --surface-selected: rgba(255, 255, 255, 0.13);
+  --focus-ring: #5eead4;
+  --accent: #5eead4;
+  --scrollbar-thumb: rgba(255, 255, 255, 0.4);
 }
