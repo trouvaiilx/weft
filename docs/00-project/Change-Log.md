@@ -2,12 +2,13 @@
 title: Change Log
 status: Active
 created: 2026-12-09
-updated: 2026-12-10
+updated: 2026-12-16
 tags:
   - weft
   - stage-0
   - stage-6a
   - stage-6b
+  - stage-6c
   - changelog
   - governance
 related:
@@ -29,6 +30,7 @@ related:
   - "[[2026-12-09-stage-3-to-5-architecture-planning-evaluation]]"
   - "[[2026-12-10-stage-6a-weft-core-and-eval]]"
   - "[[2026-12-10-stage-6b-weft-sync]]"
+  - "[[2026-12-10-stage-6c-desktop-app]]"
   - "[[Development-Log]]"
   - "[[Known-Limitations]]"
   - "[[Architecture-Overview]]"
@@ -77,3 +79,4 @@ related:
 | **2026-12-10** | Stage 6a `weft-core` (Tasks 1–4) | Implemented root Cargo workspace (`spikes/move-tree-spike/` excluded), `weft-core` public types/errors/port traits/`InMemoryStore`, base-62 fractional `order_key`, `WeftDocument` CRUD + `&self` 3-phase `project_tree`, rationale `checkpoints` + normalized `ActorDirectory` + `changes_between` + hybrid `compute_digest`, `.weft` v1 archive codec, atomic `FsLocalStore`, `WeftService<S>`, and lock-free `ServiceSyncSession<S>` (`37` `weft-core` integration tests passing; zero Tauri/Tokio/WebSocket/mDNS deps). | `2ba453f`, `16f59ff`, `ecd8c5f`, `4b225a2`, `705e224` / [[Development-Log]] |
 | **2026-12-10** | Stage 6a `weft-eval` & Docs (Tasks 5–7) | Implemented `weft-eval` 9-action `proptest 1.12.0` convergence & tree-invariant suite (`9` tests), 24-scenario ground-truth diff-accuracy corpus (`Micro-F1 = 1.0000`, `75/75` auxiliary oracles), deterministic `3x3` fixture generator, `criterion 0.8.2` Track A benchmarks, and isolated Track C `probe` binary; verified all Stage 6a Rust gates, locked Rust `Cargo.lock` pins in [[Open-Questions-and-Assumptions]] (`OQ-06`), authored [[Development-Log]] and [[Known-Limitations]], and synced [[00-Home]] and [[Change-Log]] while preserving [[Evaluation-Results]] as `Pending Stage 7 Execution`. | `0c5f28a`, `fe742a7`, `59392e5` / [[2026-12-10-stage-6a-weft-core-and-eval]] |
 | **2026-12-10** | Stage 6b `weft-sync` & Docs (Tasks 1–5) | Implemented `crates/weft-sync` LAN WebSocket transport (`LanSyncClient`, `LanSyncServer<S>`, `/weft/v1` half-duplex `SyncTurnIdle`/`SyncEnd` framing), privacy-safe redacted diagnostics (`NFR-010`), fault/concurrency recovery suites, optional `mdns-sd` `0.22.1` `MdnsDiscovery` (`ASM-05` fallback), and Track B loopback `lan_probe` (`30` `weft-sync` tests, `82` workspace tests total passing); recorded Stage 6b `Cargo.lock` pins (`tokio 1.54.1`, `tokio-tungstenite 0.30.0`, `mdns-sd 0.22.1`, `futures-util 0.3.34`) in [[Open-Questions-and-Assumptions]] (`OQ-06`), updated [[Development-Log]] and [[Known-Limitations]], and synced [[00-Home]] and [[Change-Log]] while preserving [[Evaluation-Results]] as `Pending Stage 7 Execution`. | `e16aff4`, `343bf15`, `63f6ed7`, `ea60f7d` / [[2026-12-10-stage-6b-weft-sync]] |
+| **2026-12-10–2026-12-16** | Stage 6c `apps/desktop` & Docs (Tasks 1–6) | Implemented `WeftService::checkpoint_baseline_heads`, `apps/desktop/src-tauri` (`weft-desktop` `AppState`, `600` ms debounced auto-commit flusher, `IpcError` redaction across all 17 `WeftError` variants, frameless `decorations: false` window, and 22 `#[tauri::command]` handlers), and the Slate-Teal Light/Dark 3-pane React/TypeScript/Vite frontend (`TitleBar`, `SettingsPopover`, `FirstRunProfileModal`, `WorkspaceSidebar`, WAI-ARIA `DocumentTree`, `NodeEditor`, `Review`-only `ReviewDigestPanel`, `TombstoneModal`, `LanSyncModal`); completed Impeccable visual audit & polish (`DESIGN.md`, `.impeccable/design.json`, `PRODUCT.md`, `detect` `[]`, 6 Playwright preview captures); verified all workspace Rust (`86` tests), Vitest (`17` tests across `3` files), TypeScript, Vite, and `cargo tree --locked` isolation gates; resolved `OQ-06` (`Cargo.lock` Tauri pins + `apps/desktop/pnpm-lock.yaml`) in [[Open-Questions-and-Assumptions]], updated [[Development-Log]], [[Known-Limitations]], [[00-Home]], and [[Change-Log]], and preserved `spikes/move-tree-spike/` and [[Evaluation-Results]] (`Pending Stage 7 Execution`). | `1faf7da`, `1067cfc`, `72b516a`, `087a7c5`, `0eb8189`, `a74cafb`, `b1cf6a2` / [[2026-12-10-stage-6c-desktop-app]] |
