@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
@@ -309,6 +310,20 @@ export const weftClient = {
   async closeWindow(): Promise<void> {
     if (!isTauriRuntime()) return;
     await getCurrentWindow().close();
+  },
+
+  /**
+   * Native page zoom, so layout, media queries and pointer coordinates all
+   * scale together. The browser preview has no webview handle and falls back
+   * to CSS zoom on the app root.
+   */
+  async setPageZoom(scaleFactor: number): Promise<void> {
+    if (!isTauriRuntime()) {
+      const root = document.getElementById("root");
+      if (root) root.style.zoom = scaleFactor === 1 ? "" : String(scaleFactor);
+      return;
+    }
+    await getCurrentWebview().setZoom(scaleFactor);
   },
 
   async onWindowResized(callback: () => void): Promise<() => void> {

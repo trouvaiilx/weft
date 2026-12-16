@@ -46,6 +46,10 @@ vi.mock("@tauri-apps/api/window", () => ({
   }),
 }));
 
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({ setZoom: vi.fn().mockResolvedValue(undefined) }),
+}));
+
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: openDialogMock,
   save: saveDialogMock,
@@ -525,9 +529,14 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
       rootItem.querySelector(`[data-node-provenance="${fixture.nRoot}"]`)
     ).toBeNull();
 
-    // Switch to SilentMerge via SettingsPopover
+    // Switch to SilentMerge from the Settings dialog
     fireEvent.click(screen.getByRole("button", { name: /settings/i }));
     const settingsDialog = await screen.findByRole("dialog", { name: /settings/i });
+    fireEvent.click(
+      within(
+        within(settingsDialog).getByRole("navigation", { name: /settings sections/i })
+      ).getByRole("button", { name: /review/i })
+    );
     fireEvent.click(within(settingsDialog).getByRole("radio", { name: /silentmerge/i }));
 
     await waitFor(() => {
