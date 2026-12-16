@@ -12,6 +12,7 @@ import {
   ArrowRight,
   CheckCheck,
   Copy,
+  FileText,
   Filter,
   GitCommitHorizontal,
   HelpCircle,
@@ -28,6 +29,7 @@ import type {
   DiffDigest,
   DiffEntry,
   DocumentId,
+  DocumentRenameEntry,
   NodeId,
   ProjectedTree,
   RationaleStatus,
@@ -91,6 +93,20 @@ function matchesDigestFilter(entry: DiffEntry, filter: DigestFilter): boolean {
     )
   );
 }
+
+/** The document-title card belongs to All, Rename, and Conflict when flagged. */
+function matchesDocumentRenameFilter(
+  rename: DocumentRenameEntry,
+  filter: DigestFilter
+): boolean {
+  return (
+    filter === "All" || filter === "Rename" || (filter === "Conflict" && rename.is_conflict)
+  );
+}
+
+const DOCUMENT_RENAME_FACETS: SemanticFacet[] = [
+  { Rename: { old_title: "", new_title: "" } },
+];
 
 function resolveNodeTitle(
   tree: ProjectedTree | null,
@@ -342,10 +358,14 @@ export function ReviewDigestPanel({
   }
 
   const entries = useMemo(() => digest?.entries ?? [], [digest]);
+  const documentRename = digest?.document_rename ?? null;
+  const itemCount = entries.length + (documentRename ? 1 : 0);
   const filteredEntries = useMemo(
     () => entries.filter((entry) => matchesDigestFilter(entry, activeFilter)),
     [entries, activeFilter]
   );
+  const showDocumentCard =
+    documentRename !== null && matchesDocumentRenameFilter(documentRename, activeFilter);
 
   const filterCounts = useMemo(() => {
     const counts = new Map<DigestFilter, number>();
@@ -354,12 +374,12 @@ export function ReviewDigestPanel({
         filter,
         entries.reduce(
           (n, entry) => (matchesDigestFilter(entry, filter) ? n + 1 : n),
-          0
+          documentRename && matchesDocumentRenameFilter(documentRename, filter) ? 1 : 0
         )
       );
     }
     return counts;
-  }, [entries]);
+  }, [entries, documentRename]);
 
   const { openMenu, openOwner } = useContextMenu();
 
@@ -418,6 +438,53 @@ export function ReviewDigestPanel({
     return items;
   }
 
+  function documentCardMenu(rename: DocumentRenameEntry): MenuEntry[] {
+    const filters = DIGEST_FILTERS.filter(
+      (filter) => filter !== "All" && matchesDocumentRenameFilter(rename, filter)
+    );
+    const items: MenuEntry[] = [
+      {
+        id: "copy-title",
+        label: "Copy document title",
+        icon: Copy,
+        onSelect: () => navigator.clipboard.writeText(rename.new_title),
+      },
+      { kind: "separator", id: "sep-filter" },
+    ];
+    for (const filter of filters) {
+      items.push({
+        id: `filter-${filter}`,
+        label: `Show only ${filter === "Conflict" ? "conflicts" : `${filter.toLowerCase()} changes`}`,
+        icon: Filter,
+        checked: activeFilter === filter,
+        onSelect: () => setActiveFilter(activeFilter === filter ? "All" : filter),
+      });
+    }
+    if (activeFilter !== "All") {
+      items.push({
+        id: "filter-all",
+        label: "Show all changes",
+        icon: ListFilter,
+        onSelect: () => setActiveFilter("All"),
+      });
+    }
+    return items;
+  }
+
+  function openDocumentCardMenu(
+    event: ReactMouseEvent<HTMLElement>,
+    rename: DocumentRenameEntry
+  ) {
+    if ((window.getSelection()?.toString() ?? "").trim() !== "") return;
+    event.preventDefault();
+    openMenu({
+      label: "Document title change options",
+      items: documentCardMenu(rename),
+      owner: "card:document",
+      ...menuPositionFromEvent(event, event.currentTarget),
+    });
+  }
+
   function openCardMenu(
     event: ReactMouseEvent<HTMLElement>,
     entry: DiffEntry,
@@ -435,7 +502,7 @@ export function ReviewDigestPanel({
   }
 
   const canMarkReviewed = Boolean(
-    docId && digest && digest.target_heads.length > 0 && entries.length > 0
+    docId && digest && digest.target_heads.length > 0 && itemCount > 0
   );
 
   async function handleMarkReviewed() {
@@ -506,12 +573,12 @@ export function ReviewDigestPanel({
         >
           <PanelRightOpen size={16} aria-hidden="true" />
         </button>
-        {entries.length > 0 && (
+        {itemCount > 0 && (
           <span
             className="digest-collapsed-count tabular-nums"
-            title={`${entries.length} unreviewed nodes`}
+            title={`${itemCount} unreviewed ${itemCount === 1 ? "change" : "changes"}`}
           >
-            {entries.length}
+            {itemCount}
           </span>
         )}
       </aside>
@@ -566,10 +633,10 @@ export function ReviewDigestPanel({
           <>
             <div className="digest-summary-strip">
               <div className="digest-summary-main">
-                {entries.length > 0 ? (
+                {itemCount > 0 ? (
                   <span className="review-drawer-summary-pill tabular-nums">
-                    {entries.length} unreviewed{" "}
-                    {entries.length === 1 ? "node" : "nodes"}
+                    {itemCount} unreviewed{" "}
+                    {itemCount === 1 ? "change" : "changes"}
                   </span>
                 ) : (
                   <span className="digest-reviewed-pill">
@@ -595,7 +662,7 @@ export function ReviewDigestPanel({
               )}
             </div>
 
-            {entries.length > 0 && (
+            {itemCount > 0 && (
               <div
                 className="digest-filter-bar"
                 role="group"
@@ -630,11 +697,11 @@ export function ReviewDigestPanel({
               </div>
             )}
 
-            {entries.length === 0 ? (
+            {itemCount === 0 ? (
               <div className="digest-empty-state">
                 Nothing new from collaborators since your last review.
               </div>
-            ) : filteredEntries.length === 0 ? (
+            ) : filteredEntries.length === 0 && !showDocumentCard ? (
               <div className="digest-empty-state">
                 <p className="digest-empty-text">
                   No changes match the {activeFilter} filter.
@@ -649,7 +716,44 @@ export function ReviewDigestPanel({
               </div>
             ) : (
               <div className="digest-card-list" key={activeFilter}>
+                {showDocumentCard && documentRename && (
+                  <article
+                    className="digest-card digest-card--document"
+                    data-digest-document="true"
+                    data-menu-open={openOwner === "card:document" ? "true" : undefined}
+                    style={{ "--stagger": 0 } as CSSProperties}
+                    onContextMenu={(event) => openDocumentCardMenu(event, documentRename)}
+                  >
+                    <div className="digest-thread-rail" aria-hidden="true">
+                      <span className="digest-thread-seg provenance-seg--rename" />
+                    </div>
+                    <div className="digest-card-content">
+                      <div className="digest-card-header">
+                        <h3 className="digest-document-heading">
+                          <FileText size={14} aria-hidden="true" />
+                          <span>Document title</span>
+                        </h3>
+                      </div>
+                      <DigestBadgeRow
+                        facets={DOCUMENT_RENAME_FACETS}
+                        isCompoundOrConflict={documentRename.is_conflict}
+                      />
+                      <FacetDetailBlock
+                        facet={{
+                          Rename: {
+                            old_title: documentRename.old_title,
+                            new_title: documentRename.new_title,
+                          },
+                        }}
+                        tree={tree}
+                      />
+                      <DigestContributorList contributors={documentRename.contributors} />
+                      <DigestRationaleList rationales={documentRename.rationales} />
+                    </div>
+                  </article>
+                )}
                 {filteredEntries.map((entry, cardIndex) => {
+                  const staggerIndex = cardIndex + (showDocumentCard ? 1 : 0);
                   const segments = uniqueFacetSegments(entry.facets);
                   const tombstone = tree?.tombstones[entry.node_id] ?? null;
                   const isTombstoned =
@@ -664,7 +768,7 @@ export function ReviewDigestPanel({
                       data-menu-open={
                         openOwner === `card:${entry.node_id}` ? "true" : undefined
                       }
-                      style={{ "--stagger": Math.min(cardIndex, 5) } as CSSProperties}
+                      style={{ "--stagger": Math.min(staggerIndex, 5) } as CSSProperties}
                       onContextMenu={(event) =>
                         openCardMenu(event, entry, isTombstoned, tombstone)
                       }
@@ -743,7 +847,7 @@ export function ReviewDigestPanel({
       {docId && digest && (
         <div className="review-drawer-footer">
           <p className="review-drawer-footer-note">
-            {entries.length > 0
+            {itemCount > 0
               ? "Moves only your own review frontier to this snapshot. Peers are not notified."
               : "Your review frontier is up to date."}
           </p>

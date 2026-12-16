@@ -58,6 +58,8 @@ import { App } from "../App";
 function buildFixtureState(overrides?: {
   localProfileNull?: boolean;
   studyMode?: StudyMode;
+  /** Adds a peer's document rename to the open document's review digest. */
+  documentRename?: boolean;
 }) {
   const studyMode: StudyMode = overrides?.studyMode ?? "Review";
   const doc1 = "11111111-1111-4111-8111-111111111111";
@@ -76,7 +78,7 @@ function buildFixtureState(overrides?: {
       };
 
   let currentMode: StudyMode = studyMode;
-  let activeDocId = doc1;
+  let activeDocId: string | null = doc1;
 
   const docs: DocumentSummary[] = [
     {
@@ -153,7 +155,8 @@ function buildFixtureState(overrides?: {
   const makeSnapshot = (): WorkspaceSnapshot => ({
     local_profile: profile ? structuredClone(profile) : null,
     active_doc_id: profile ? activeDocId : null,
-    projected_tree: profile ? structuredClone(trees[activeDocId]) : null,
+    projected_tree:
+      profile && activeDocId ? structuredClone(trees[activeDocId]) : null,
     review_digest:
       profile && currentMode === "Review" && activeDocId === doc1
         ? {
@@ -161,6 +164,23 @@ function buildFixtureState(overrides?: {
             from_heads: ["head0001"],
             target_heads: ["head0002"],
             solo_local_nodes_excluded: 0,
+            document_rename: overrides?.documentRename
+              ? {
+                  old_title: "Architecture Draft",
+                  new_title: "Architecture Spec",
+                  contributors: [
+                    {
+                      actor_id_hex: "b820c1",
+                      short_id: "b820c1",
+                      display_label: "Bob",
+                      is_unknown_actor: false,
+                      latest_timestamp_ms: 1700000004000,
+                    },
+                  ],
+                  is_conflict: false,
+                  rationales: ["NotProvided"],
+                }
+              : null,
             entries: [
               {
                 node_id: nodeChildA1,
@@ -340,6 +360,34 @@ function buildFixtureState(overrides?: {
         return "cp-0001";
       case "export_weft_archive":
         return undefined;
+      case "rename_document": {
+        const docId = String(args?.docId);
+        const title = String(args?.title ?? "").trim();
+        if (!title) {
+          throw {
+            code: "InvalidOperation",
+            message: "Document title cannot be blank.",
+            recoverable: true,
+          };
+        }
+        const doc = docs.find((d) => d.doc_id === docId);
+        if (!doc) {
+          throw { code: "DocumentNotFound", message: "Document was not found.", recoverable: true };
+        }
+        doc.title = title;
+        return title;
+      }
+      case "delete_document": {
+        const docId = String(args?.docId);
+        const index = docs.findIndex((d) => d.doc_id === docId);
+        if (index === -1) {
+          throw { code: "DocumentNotFound", message: "Document was not found.", recoverable: true };
+        }
+        docs.splice(index, 1);
+        delete trees[docId];
+        if (activeDocId === docId) activeDocId = null;
+        return undefined;
+      }
       case "import_weft_archive":
         return doc2;
       default:
@@ -1310,5 +1358,219 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     await waitFor(() => {
       expect(within(tree).queryByRole("treeitem", { name: /crdt semantics/i })).toBeNull();
     });
+  });
+
+  it("renames a document inline from its menus or F2, refusing blank titles", async () => {
+    const fixture = buildFixtureState();
+    render(<App />);
+
+    const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
+    const archButton = await within(sidebar).findByRole("button", { name: /architecture spec/i });
+    const archRow = archButton.closest("li") as HTMLElement;
+
+    // Both menus carry Rename… and Delete…, with their keys shown and announced.
+    fireEvent.click(within(archRow).getByRole("button", { name: /document options/i }));
+    let docMenu = await screen.findByRole("menu");
+    const labels = within(docMenu)
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent);
+    expect(labels).toEqual([
+      "Rename…F2",
+      "Share over LAN…",
+      "Export .weft…",
+      "Export with my review frontier…",
+      "Delete…Delete",
+    ]);
+    expect(within(docMenu).getByRole("menuitem", { name: /rename/i })).toHaveAttribute(
+      "aria-keyshortcuts",
+      "F2"
+    );
+    const deleteItem = within(docMenu).getByRole("menuitem", { name: /delete/i });
+    expect(deleteItem).toHaveAttribute("aria-keyshortcuts", "Delete");
+    expect(deleteItem.className).toContain("context-menu-item--danger");
+    fireEvent.click(within(docMenu).getByRole("menuitem", { name: /rename/i }));
+
+    let field = await screen.findByRole("textbox", { name: /rename document/i });
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(field).toHaveValue("Architecture Spec");
+
+    // Blank is refused with a clear message and no IPC call.
+    fireEvent.change(field, { target: { value: "   " } });
+    fireEvent.submit(field.closest("form") as HTMLFormElement);
+    expect(await within(sidebar).findByRole("alert")).toHaveTextContent(
+      "Document title cannot be blank."
+    );
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(invokeMock).not.toHaveBeenCalledWith("rename_document", expect.anything());
+
+    // Escape cancels and returns focus to the row.
+    fireEvent.keyDown(field, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("textbox", { name: /rename document/i })).toBeNull();
+      expect(within(sidebar).getByRole("button", { name: /architecture spec/i })).toHaveFocus();
+    });
+
+    // F2 on the focused row opens the same field; Enter (form submit) saves.
+    fireEvent.keyDown(within(sidebar).getByRole("button", { name: /architecture spec/i }), {
+      key: "F2",
+    });
+    field = await screen.findByRole("textbox", { name: /rename document/i });
+    fireEvent.change(field, { target: { value: "  System Design  " } });
+    fireEvent.submit(field.closest("form") as HTMLFormElement);
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("rename_document", {
+        docId: fixture.doc1,
+        title: "System Design",
+      });
+    });
+
+    // The new title shows in the row, the title bar and the LAN Sync list.
+    const renamedRow = await within(sidebar).findByRole("button", { name: /system design/i });
+    await waitFor(() => expect(renamedRow).toHaveFocus());
+    expect(within(screen.getByRole("banner")).getByText("System Design")).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: /lan sync/i }));
+    const lanDialog = await screen.findByRole("dialog", { name: /lan/i });
+    expect(within(lanDialog).getAllByText("System Design").length).toBeGreaterThan(0);
+    expect(within(lanDialog).queryByText("Architecture Spec")).toBeNull();
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    // An unchanged title closes the field without a write.
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /lan/i })).toBeNull());
+    fireEvent.contextMenu(within(sidebar).getByRole("button", { name: /system design/i }));
+    docMenu = await screen.findByRole("menu");
+    fireEvent.click(within(docMenu).getByRole("menuitem", { name: /rename/i }));
+    field = await screen.findByRole("textbox", { name: /rename document/i });
+    const renameCalls = invokeMock.mock.calls.filter(([cmd]) => cmd === "rename_document").length;
+    fireEvent.submit(field.closest("form") as HTMLFormElement);
+    await waitFor(() =>
+      expect(screen.queryByRole("textbox", { name: /rename document/i })).toBeNull()
+    );
+    expect(invokeMock.mock.calls.filter(([cmd]) => cmd === "rename_document")).toHaveLength(
+      renameCalls
+    );
+  });
+
+  it("confirms deleting a document, offers an export first, and lands on the next document", async () => {
+    const fixture = buildFixtureState();
+    saveDialogMock.mockResolvedValue("C:/exports/arch-spec.weft");
+    render(<App />);
+
+    const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
+    const archButton = await within(sidebar).findByRole("button", { name: /architecture spec/i });
+
+    // The Delete key opens the confirmation with Cancel focused; Escape returns to the row.
+    archButton.focus();
+    fireEvent.keyDown(archButton, { key: "Delete" });
+    let dialog = await screen.findByRole("alertdialog", {
+      name: /delete “architecture spec” from this computer\?/i,
+    });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog).toHaveAccessibleDescription(/removed from this computer only/i);
+    expect(dialog).toHaveTextContent(/peers who already have a copy keep theirs/i);
+    expect(dialog).toHaveTextContent(/can’t be undone/i);
+    expect(dialog).toHaveTextContent(/weft stops sharing it first/i);
+    expect(within(dialog).getByRole("button", { name: /^cancel$/i })).toHaveFocus();
+    expect(within(sidebar).getByRole("list", { name: /document list/i }).closest("[inert]")).not.toBeNull();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(archButton).toHaveFocus();
+    });
+    expect(invokeMock).not.toHaveBeenCalledWith("delete_document", expect.anything());
+
+    // From the ⋯ menu: export a copy first, then delete the open document.
+    const archRow = archButton.closest("li") as HTMLElement;
+    fireEvent.click(within(archRow).getByRole("button", { name: /document options/i }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /delete/i }));
+    dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /export \.weft first/i }));
+    expect(await within(dialog).findByRole("status")).toHaveTextContent("Saved a .weft copy.");
+    expect(invokeMock).toHaveBeenCalledWith("export_weft_archive", {
+      docId: fixture.doc1,
+      path: "C:/exports/arch-spec.weft",
+      includeLastSeen: false,
+    });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: /delete from this computer/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(invokeMock).toHaveBeenCalledWith("delete_document", { docId: fixture.doc1 });
+      expect(invokeMock).toHaveBeenCalledWith("open_document", { docId: fixture.doc2 });
+    });
+    const notesButton = await within(sidebar).findByRole("button", { name: /field notes/i });
+    await waitFor(() => expect(notesButton).toHaveFocus());
+    expect(within(sidebar).queryByRole("button", { name: /architecture spec/i })).toBeNull();
+    expect(within(screen.getByRole("banner")).getByText("Field Notes")).toBeInTheDocument();
+
+    // Deleting the last document leaves the empty state and focuses New document.
+    const openCalls = invokeMock.mock.calls.filter(([cmd]) => cmd === "open_document").length;
+    fireEvent.keyDown(notesButton, { key: "Delete" });
+    dialog = await screen.findByRole("alertdialog", { name: /field notes/i });
+    expect(dialog).not.toHaveTextContent(/stops sharing/i);
+    fireEvent.click(within(dialog).getByRole("button", { name: /delete from this computer/i }));
+    expect(await within(sidebar).findByText("No documents yet")).toBeInTheDocument();
+    expect(within(screen.getByRole("banner")).getByText("No document open")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(sidebar).getByRole("button", { name: /^new document$/i })).toHaveFocus()
+    );
+    expect(invokeMock.mock.calls.filter(([cmd]) => cmd === "open_document")).toHaveLength(
+      openCalls
+    );
+  });
+
+  it("lands on the document above when the open last document is deleted, and keeps the open one otherwise", async () => {
+    const fixture = buildFixtureState();
+    render(<App />);
+    const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
+
+    // Deleting a document that is not open leaves the open one in place.
+    const notesButton = await within(sidebar).findByRole("button", { name: /field notes/i });
+    fireEvent.keyDown(notesButton, { key: "Delete" });
+    let dialog = await screen.findByRole("alertdialog", { name: /field notes/i });
+    fireEvent.click(within(dialog).getByRole("button", { name: /delete from this computer/i }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("delete_document", { docId: fixture.doc2 })
+    );
+    const archButton = await within(sidebar).findByRole("button", { name: /architecture spec/i });
+    await waitFor(() => expect(archButton).toHaveFocus());
+    expect(invokeMock).not.toHaveBeenCalledWith("open_document", expect.anything());
+    expect(archButton).toHaveAttribute("aria-current", "true");
+
+    // A failed delete keeps the dialog open with the error and the document listed.
+    invokeMock.mockImplementationOnce(async () => {
+      throw { code: "PersistenceError", message: "Local persistence operation 'delete_document' failed.", recoverable: true };
+    });
+    fireEvent.keyDown(archButton, { key: "Delete" });
+    dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /delete from this computer/i }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/delete_document/);
+    expect(within(sidebar).getByRole("button", { name: /architecture spec/i })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: /^cancel$/i }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
+  it("shows a peer's document rename as its own card in the review digest", async () => {
+    buildFixtureState({ documentRename: true });
+    render(<App />);
+
+    const digestPanel = await screen.findByRole("complementary", { name: /review digest/i });
+    const card = await waitFor(() => {
+      const found = digestPanel.querySelector('[data-digest-document="true"]');
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    });
+    expect(within(card).getByRole("heading", { name: /document title/i })).toBeInTheDocument();
+    expect(within(card).getByText("Architecture Draft")).toBeInTheDocument();
+    expect(within(card).getByText("Architecture Spec")).toBeInTheDocument();
+    expect(within(card).getByText("Bob")).toBeInTheDocument();
+    expect(within(card).getByText("No rationale note provided")).toBeInTheDocument();
+    expect(within(digestPanel).getByText(/2 unreviewed changes/i)).toBeInTheDocument();
+
+    // The Rename filter keeps the document card; Edit hides it.
+    fireEvent.click(within(digestPanel).getByRole("button", { name: /^rename/i }));
+    expect(digestPanel.querySelector('[data-digest-document="true"]')).not.toBeNull();
+    fireEvent.click(within(digestPanel).getByRole("button", { name: /^edit/i }));
+    expect(digestPanel.querySelector('[data-digest-document="true"]')).toBeNull();
+    expect(within(digestPanel).getByRole("button", { name: /mark reviewed/i })).toBeEnabled();
   });
 });

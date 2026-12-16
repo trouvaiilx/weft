@@ -2,13 +2,14 @@
 title: Change Log
 status: Active
 created: 2026-12-09
-updated: 2026-12-16
+updated: 2026-12-17
 tags:
   - weft
   - stage-0
   - stage-6a
   - stage-6b
   - stage-6c
+  - stage-6d
   - changelog
   - governance
 related:
@@ -31,6 +32,8 @@ related:
   - "[[2026-12-10-stage-6a-weft-core-and-eval]]"
   - "[[2026-12-10-stage-6b-weft-sync]]"
   - "[[2026-12-10-stage-6c-desktop-app]]"
+  - "[[2026-12-17-stage-6d-document-lifecycle]]"
+  - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[Development-Log]]"
   - "[[Known-Limitations]]"
   - "[[Architecture-Overview]]"
@@ -83,3 +86,5 @@ related:
 | **2026-12-16** | Stage 6c UI Freeze | Final `apps/desktop` UI pass (spacing/radius/motion tokens with `prefers-reduced-motion` opt-out, `36px` `TitleBar`, centred `720px` `NodeEditor` column, `DocumentTree` indent guides + typeahead, `ReviewDigestPanel` filter counts + rename/move trails, tightened modal copy) with `DESIGN.md` synced; no Rust, IPC, or dependency changes. Re-verified all Rust, frontend, and Impeccable gates and recorded `b071129` as the frozen Stage 6 code baseline for Stage 7 in [[Development-Log]]. | `b071129` / [[Development-Log]] |
 | **2026-12-16** | Stage 6c UI Redesign & Re-Freeze | Second `apps/desktop` unslop pass: neutral graphite tokens in both themes with ink primary actions and teal reserved for focus/selection, theme defaulting to the OS (`System`/`Light`/`Dark`), in-app context menus replacing the webview menu (document/outline rows, editor canvas, review cards, title bar, text fields, selections) with keyboard access, and row/header `⋯` menus in Documents and Outline; `DESIGN.md` and `.impeccable/design.json` regenerated; no Rust, IPC, or dependency changes. Re-verified all Rust, frontend (`19` tests), Impeccable and 21st `check` gates and recorded `bfa163d` as the frozen Stage 6 code baseline for Stage 7, superseding `b071129`, in [[Development-Log]]. | `bfa163d` / [[Development-Log]] |
 | **2026-12-16** | Stage 6c Settings, Reading & Re-Freeze | Replaced the settings popover with a centred, searchable Settings dialog (`Ctrl+,`); separate interface and document fonts with bundled, self-hosted Inter, Literata, Atkinson Hyperlegible Next and OpenDyslexic (SIL OFL 1.1); document text size; zoom with `Ctrl` + scroll and `Ctrl` `=`/`-`/`0`; Accessibility (motion, contrast, relaxed spacing, dyslexia switch, always-visible row actions); "water droplet" theme change from the click point. One capability permission added for webview zoom; no Rust source, IPC or dependency changes. Re-verified all Rust (`86`), frontend (`20` tests), Impeccable and 21st `check` gates and recorded `af009ac` as the frozen Stage 6 code baseline for Stage 7, superseding `bfa163d`. Document rename/delete deferred past Stage 7 ([[Known-Limitations]] §15). | `af009ac` / [[Development-Log]] |
+| **2026-12-17** | Stage 6c Merge & Stage 6d Requirements | Stage 6c merged into `main` by the user (PR #4, `01abbb2`). Opened Stage 6d on `stage-6d-document-lifecycle` ([[2026-12-17-stage-6d-document-lifecycle]]): added `FR-033` (attributed, synced document rename reviewed as a document-level digest entry) and `FR-034` (local-only document delete), `UC-037`..`UC-039`, `AC-045`..`AC-047`, [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]], `WBS-5.6`, `M7a.1`, `RISK-13` and planned `TEST-049`..`TEST-053`; updated counts in [[Requirements-Overview]], [[Requirements-Traceability-Matrix]], [[Use-Case-Diagram]] and [[00-Home]]; rewrote [[Known-Limitations]] §15 (no longer deferred past Stage 7). No code changes. | Task 1 / [[Development-Log]] |
+| **2026-12-17** | Stage 6d Document Rename & Local Delete (Tasks 2–6) | `weft-core`: `WeftService::rename_document` (trimmed, attributed, synced `root.title` write) and `delete_document` (unshare, flush, remove every stored file; `FsLocalStore` commits by renaming the folder to `.deleting.*` and sweeps leftovers). Review digest: `DiffDigest::document_rename` (old/new title, contributors, conflict flag, rationale; own renames excluded) counted in `ReviewState`. `weft-eval`: diff-accuracy Category G (`SC-G01`..`SC-G04`, `28` scenarios) and a `RenameDocument` proptest action. Desktop: `rename_document`/`delete_document` IPC commands; `Rename…` (`F2`) and `Delete…` (`Delete`) in document row menus, inline rename, a delete confirmation that offers `Export .weft first…`, landing on the next document, and a `Document title` digest card. All gates pass at `234a35a` ([[Development-Log]] §7.1), which replaces `af009ac` as the frozen Stage 6 code baseline. No new dependencies; lockfiles unchanged; not pushed. | [[Development-Log]], [[Known-Limitations]], [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]], [[2026-12-17-stage-6d-document-lifecycle]] |

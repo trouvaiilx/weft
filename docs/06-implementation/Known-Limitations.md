@@ -2,13 +2,14 @@
 title: Known Limitations and Implementation Nuances
 status: Active
 created: 2026-12-10
-updated: 2026-12-16
+updated: 2026-12-17
 tags:
   - weft
   - stage-6
   - stage-6a
   - stage-6b
   - stage-6c
+  - stage-6d
   - limitations
   - risk-notes
 related:
@@ -27,6 +28,8 @@ related:
   - "[[2026-12-10-stage-6a-weft-core-and-eval]]"
   - "[[2026-12-10-stage-6b-weft-sync]]"
   - "[[2026-12-10-stage-6c-desktop-app]]"
+  - "[[2026-12-17-stage-6d-document-lifecycle]]"
+  - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
 ---
 
 # Known Limitations and Implementation Nuances
@@ -129,13 +132,22 @@ related:
 
 ---
 
-## 15. Document Rename & Delete Not Exposed in Stage 6 (`Deferred past Stage 7`)
+## 15. Document Rename & Delete (`Stage 6d — Confirmed`)
 
-- **No document-level rename or delete (`Confirmed`, user decision `2026-12-16`):** The desktop shell can create, open, import, export and share documents, but cannot rename or delete one. Sections (nodes) can be renamed and deleted; whole documents cannot. Both are expected desktop affordances and are planned, but they need `weft-core` APIs that do not exist and that the Stage 6c freeze forbids adding (`weft-core`, `weft-eval` and `weft-sync` stay frozen):
-  - The document title is shared CRDT state (`root.title`, `TITLE_KEY` in `crates/weft-core/src/document.rs`), written only by `create_document`. A rename is a synced, attributed edit that should also appear in other members' review digests, so it needs a `WeftService::rename_document` operation and a semantic-diff decision, not a UI-only label.
-  - The `LocalStore` trait (`crates/weft-core/src/traits.rs`) has save/load for document bytes, `last_seen` and `sync_state`, and lists document ids, but has no delete. Removing a document also has to decide what happens to LAN sharing, stored `sync_states/*.bin`, the private `last_seen` frontier, and peers that still hold copies (local removal vs. a shared tombstone).
-  - No `FR` in the Stage 2 requirements covers document rename or delete, so neither is part of the Stage 7 evaluation surface.
-- **Planned follow-up (after Stage 7):** add `rename_document` (synced title edit with attribution) and `delete_document` (local removal that first unshares the document; peers keep their copies) to `weft-core` with tests, expose them over IPC, and add `Rename…` and `Delete…` (with confirmation) to the document row's right-click and `⋯` menus. Until then, the document title is fixed at creation; to "rename" one, export it, create a new document, or keep the original title.
+- **Status (`Confirmed`, user decision `2026-12-17`):** Through Stage 6c the desktop shell could create, open, import, export and share documents but not rename or delete one, because both need `weft-core` APIs that the Stage 6c freeze ruled out. The earlier plan to defer this past Stage 7 was replaced on `2026-12-17`: rename and delete were built as Stage 6d ([[2026-12-17-stage-6d-document-lifecycle]], `FR-033`, `FR-034`), before Stage 7, on `stage-6d-document-lifecycle` (not yet pushed or merged).
+- **Decided behaviour ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]):** a rename is a synced, attributed edit of `root.title` (last-writer-wins on concurrent renames) that peers see as a document-level review digest entry; a delete is local only (unshare, flush pending edits, atomic removal of every file), peers keep their copies, and choosing Sync on a deleted document from a peer's catalog later re-downloads it as a fresh join.
+- **Confirmed `weft-core` boundaries (Task 2):**
+  - A deleted document cannot be restored from this computer. The ways back are importing a `.weft` exported earlier or choosing Sync on it from a peer that still shares it.
+  - A re-download after delete starts a fresh review frontier (`ReviewState::Synced`), so peer changes made before the re-download are not listed as unreviewed.
+  - Removing the renamed `docs/<id>.deleting.*` directory is best-effort. If Windows briefly holds a file in it, the directory stays on disk, invisible to the app, until the next start or document listing sweeps it.
+  - Two people renaming at the same time keep both values in the CRDT; everyone sees the same deterministic winner until someone renames again.
+- **Confirmed digest and desktop boundaries (Tasks 3–5):**
+  - A document rename is reviewed against the reader's own review frontier, so the card runs from the title at their last `Mark reviewed` to the current title, and lists every author who wrote the title in that window, the reader included. Two authors in the window, or a title that did not survive (renamed and reverted, or lost to last-writer-wins), set `Compound / Conflict`.
+  - A peer sees a rename only after syncing with someone who has it; an open LAN Sync catalog shows each peer's title as of the last fetch.
+  - Deleting a document drops any of its body edits still waiting in the editor; nothing is saved for it afterwards, and late saves fail without an alert.
+  - There is no Trash or undo. The confirmation offers `Export .weft first…`, and Cancel holds the initial focus.
+  - The browser preview (`previewMock`) renames and deletes its seeded documents but does not recompute review digests, so its seeded document-rename card does not change when a title is edited there.
+- The frozen Stage 6 code baseline is now `234a35a`, Stage 6d's final code commit ([[Development-Log]] §5); `af009ac` had neither feature.
 
 ---
 

@@ -2,7 +2,7 @@
 title: Risk Register
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-17
 tags:
   - weft
   - stage-4
@@ -30,13 +30,14 @@ related:
   - "[[Work-Breakdown-Structure]]"
   - "[[Milestones-and-Roadmap]]"
   - "[[Definition-of-Done]]"
+  - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
 ---
 
 # Risk Register
 
-> **Status:** `Proposed` (Tracks technical, operational, schedule, and human-study risks `RISK-01`..`RISK-12` across `WBS-4`..`WBS-7`; mitigations are anchored in Stage 3 ADRs and Stage 5 verification protocols.)
+> **Status:** `Proposed` (Tracks technical, operational, schedule, and human-study risks `RISK-01`..`RISK-13` across `WBS-4`..`WBS-7`; mitigations are anchored in Stage 3 ADRs and Stage 5 verification protocols.)
 
-This register defines 12 prioritized project risks (`RISK-01`..`RISK-12`) covering CRDT projection edge cases, Automerge scale growth, LAN networking, institutional ethics gating, semantic diff ambiguity, cross-platform desktop packaging, crash recovery, usability study methodology, and epistemic/privacy boundaries.
+This register defines 13 prioritized project risks (`RISK-01`..`RISK-13`; `RISK-13` added in Stage 6d) covering CRDT projection edge cases, Automerge scale growth, LAN networking, institutional ethics gating, semantic diff ambiguity, cross-platform desktop packaging, crash recovery, usability study methodology, and epistemic/privacy boundaries.
 
 ---
 
@@ -63,6 +64,7 @@ flowchart LR
   subgraph LOW["Low Exposure (Invariant Monitoring)"]
     R06["RISK-06: Cross-OS WebView and Packaging Drift"]
     R11["RISK-11: Fractional order_key Length Growth"]
+    R13["RISK-13: Accidental Local Document Deletion"]
   end
 
   HIGH --> G1["M5-M7b Gates: proptest, F1 Corpus, and OQ-05"]
@@ -70,11 +72,11 @@ flowchart LR
   LOW --> G3["M5-M7b Gates: Lockfiles, Order Invariants, and Cross-OS Smoke"]
 ```
 
-*Figure 1: Risk exposure grouping across `RISK-01`..`RISK-12` mapped to Stage 5–7 verification gates.*
+*Figure 1: Risk exposure grouping across `RISK-01`..`RISK-13` mapped to Stage 5–7 verification gates.*
 
 ---
 
-## 2. Detailed Risk Register (`RISK-01`..`RISK-12`)
+## 2. Detailed Risk Register (`RISK-01`..`RISK-13`)
 
 | ID | Risk Title & Description | Affected WBS / Reqs | Probability | Impact | Mitigation | Contingency | Owner Role | Trigger |
 |---|---|---|---|---|---|---|---|---|
@@ -90,3 +92,4 @@ flowchart LR
 | **RISK-10** | **Usability participant recruitment shortfall, order bias, or learning transfer:** Fewer than 8–12 volunteers sign up, or participants learn document structure in Condition A and finish Condition B faster regardless of Review Mode. | `WBS-6.5`; `NFR-012`, `FR-031`, `ASM-04` | High | Medium | Use Latin-square / AB-BA counterbalancing across two equivalent but distinct hierarchical change scenarios (`Scenario S1`, `Scenario S2`) plus a standardized warm-up tutorial ([[Usability-Study-Plan]]); recruit early once `OQ-05` clears. | Analyze period/order effects explicitly in `WBS-6.5` using paired non-parametric tests (Wilcoxon signed-rank) and honestly report sample size (`n`) and potential order confounding in `WBS-7`. | Evaluation & Ethics Coordinator | Fewer than 8 confirmed volunteers after recruitment window opens or high variance between `S1`/`S2` task times. |
 | **RISK-11** | **Fractional `order_key` length blowup or sibling tie-breaking oscillation:** Repeated insertions at the same sibling slot or concurrent midpoint collisions produce overly long `order_key` strings or inconsistent sibling lists. | `WBS-5.1`, `WBS-5.2`; `FR-010`, `NFR-002`, `ADR-0002` | Low | Medium | Implement base-62 fractional midpoint indexing with deterministic random jitter and `(order_key, NodeId)` canonical sort tie-breaking per [[ADR-0002-Flat-Node-Map-and-Fractional-Indexing]]; assert total ordering stability in `proptest` (`WBS-5.2`). | Increase jitter entropy bits or cap pathological test-generator depth while documenting practical key-length bounds in [[Data-Model]] and `WBS-7`. | Core Systems Lead | `proptest` detects non-transitive sibling order or `order_key` length exceeding expected bounds in stress runs. |
 | **RISK-12** | **Privacy leakage in logs or unauthenticated LAN impersonation confusion:** Accidental debug logging prints node `title`/`body`/rationale strings (`NFR-010`), or users/readers mistake self-asserted `display_name` for cryptographic identity (`NFR-007`). | `WBS-5.1`–`WBS-5.5`, `WBS-7.2`; `FR-015`, `FR-028`, `NFR-007`, `NFR-010`, `ASM-02` | Low | High | Enforce structured redacted tracing helpers (`DocumentId`, `NodeId`, short `ActorId` only) verified by unit assertions and static grep audit (`AC-042`); render `Unknown actor (<short-id>)` and duplicate disambiguation per [[Identity-and-Attribution]] and state unauthenticated LAN limits explicitly. | Strip offending log fields immediately, rerun `AC-042` redaction tests, and highlight trusted-LAN limitation prominently in UI helper copy and `WBS-7` final report. | Core Systems Lead | Log audit discovers plaintext `title`/`body`/`note` strings or UI omits short `ActorId` disambiguation. |
+| **RISK-13** | **Accidental or misunderstood local document deletion:** A user deletes the wrong document, expects Delete to remove it for collaborators, or is surprised when a later Sync from a peer brings it back with a fresh review frontier. | `WBS-5.6`; `FR-034`, `NFR-004`, `UC-039` | Low | High | Confirmation dialog naming the document and stating "removed from this computer only, peers keep their copies, can't be undone", initial focus on Cancel, an "Export .weft first…" option, unshare-and-flush before removal, and an atomic directory rename as the commit point ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]). | Restore from the exported `.weft` (`UC-034`) or re-download from a peer that still shares it (`UC-019`); document the fresh-frontier behaviour in [[Known-Limitations]]. | Desktop UI Lead | User report of an unintended delete, or a delete that fails after unsharing. |

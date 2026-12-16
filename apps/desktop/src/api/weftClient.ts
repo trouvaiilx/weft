@@ -95,6 +95,20 @@ export const weftClient = {
     );
   },
 
+  /** Renames a document; resolves with the stored (trimmed) title (`FR-033`). */
+  renameDocument(docId: DocumentId, title: string): Promise<string> {
+    return callCommand("rename_document", { docId, title }, () =>
+      previewMock.renameDocument(docId, title)
+    );
+  },
+
+  /** Removes a document from this computer only; peers keep their copies (`FR-034`). */
+  deleteDocument(docId: DocumentId): Promise<void> {
+    return callCommand("delete_document", { docId }, () =>
+      previewMock.deleteDocument(docId)
+    );
+  },
+
   openDocument(docId: DocumentId): Promise<ProjectedTree> {
     return callCommand("open_document", { docId }, () =>
       previewMock.openDocument(docId)

@@ -5,10 +5,10 @@ use automerge::ChangeHash;
 use uuid::Uuid;
 use weft_core::{
     BoxFuture, CheckpointId, CheckpointRecord, ContributorInfo, DefaultRngJitter, DiffDigest,
-    DiffEntry, DocumentId, DocumentSummary, InMemoryStore, JitterSource, LocalProfile, LocalStore,
-    LocalUserId, NodeId, PeerAddress, ProjectedNode, ProjectedTree, ProjectionAnomaly,
-    RationaleStatus, ReviewState, SemanticFacet, SharedDocSummary, SyncRoundHandler,
-    SyncSessionOutcome, SyncTransport, TombstoneRecord, WeftError,
+    DiffEntry, DocumentId, DocumentRenameEntry, DocumentSummary, InMemoryStore, JitterSource,
+    LocalProfile, LocalStore, LocalUserId, NodeId, PeerAddress, ProjectedNode, ProjectedTree,
+    ProjectionAnomaly, RationaleStatus, ReviewState, SemanticFacet, SharedDocSummary,
+    SyncRoundHandler, SyncSessionOutcome, SyncTransport, TombstoneRecord, WeftError,
 };
 
 fn roundtrip_json<T>(value: &T) -> T
@@ -226,12 +226,31 @@ fn projected_tree_and_diff_digest_serde_roundtrip() {
             is_tombstoned: false,
             current_path: vec!["Root".to_string(), "Child".to_string()],
             facets,
-            contributors: vec![contributor],
+            contributors: vec![contributor.clone()],
             is_compound_or_conflict: true,
             rationales: vec![provided, not_provided],
         }],
+        document_rename: Some(DocumentRenameEntry {
+            old_title: "Plan".to_string(),
+            new_title: "Plan v2".to_string(),
+            contributors: vec![contributor],
+            is_conflict: false,
+            rationales: vec![RationaleStatus::NotProvided],
+        }),
     };
     roundtrip_json(&digest);
+    assert_eq!(digest.review_item_count(), 2);
+    assert!(!digest.is_empty());
+
+    // Digests serialized before Stage 6d (no `document_rename` key) still deserialize.
+    let mut legacy = serde_json::to_value(&digest).expect("to value");
+    legacy
+        .as_object_mut()
+        .expect("object")
+        .remove("document_rename");
+    let decoded: DiffDigest = serde_json::from_value(legacy).expect("legacy digest");
+    assert_eq!(decoded.document_rename, None);
+    assert_eq!(decoded.review_item_count(), 1);
 }
 
 #[test]

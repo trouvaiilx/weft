@@ -9,11 +9,12 @@ use weft_core::{
 };
 use weft_desktop::commands::{
     add_node_impl, add_rationale_checkpoint_impl, compute_digest_impl, create_document_impl,
-    delete_node_subtree_impl, edit_node_body_impl, export_weft_archive_impl,
+    delete_document_impl, delete_node_subtree_impl, edit_node_body_impl, export_weft_archive_impl,
     fetch_peer_catalog_impl, get_workspace_snapshot_impl, import_weft_archive_impl,
     list_discovered_peers_impl, list_documents_impl, mark_reviewed_impl, move_node_impl,
-    open_document_impl, rename_node_impl, reorder_node_impl, set_doc_shared_impl,
-    set_local_profile_impl, set_study_mode_impl, sync_with_peer_impl, toggle_mdns_impl,
+    open_document_impl, rename_document_impl, rename_node_impl, reorder_node_impl,
+    set_doc_shared_impl, set_local_profile_impl, set_study_mode_impl, sync_with_peer_impl,
+    toggle_mdns_impl,
 };
 use weft_desktop::{parse_heads_hex, AppState, IpcError, StudyMode};
 
@@ -681,4 +682,139 @@ async fn all_weft_error_variants_json_contract_and_backup_roundtrip() {
 
     restore_state.shutdown();
     state.shutdown();
+}
+
+#[tokio::test]
+async fn document_rename_and_local_delete_over_ipc_and_loopback_sync() {
+    let dir_a = TempDir::new("weft-desktop-lifecycle-a");
+    let dir_b = TempDir::new("weft-desktop-lifecycle-b");
+    let loopback = || PeerAddress {
+        host: "127.0.0.1".to_string(),
+        port: 0,
+    };
+    let state_a = AppState::bootstrap(dir_a.path().to_path_buf(), loopback())
+        .await
+        .expect("bootstrap A");
+    let state_b = AppState::bootstrap(dir_b.path().to_path_buf(), loopback())
+        .await
+        .expect("bootstrap B");
+    set_local_profile_impl(&state_a, "Alice".into()).expect("profile A");
+    set_local_profile_impl(&state_b, "Bob".into()).expect("profile B");
+    let addr_a = parse_listen_addr(
+        &get_workspace_snapshot_impl(&state_a)
+            .unwrap()
+            .local_listen_addr,
+    );
+    let addr_b = parse_listen_addr(
+        &get_workspace_snapshot_impl(&state_b)
+            .unwrap()
+            .local_listen_addr,
+    );
+
+    // Rename on A, with a debounced body edit still pending.
+    let doc_id = create_document_impl(&state_a, "Draft plan".into()).expect("create");
+    let n1 =
+        add_node_impl(&state_a, doc_id, None, "Scope".into(), "v1".into(), None).expect("add n1");
+    edit_node_body_impl(&state_a, doc_id, n1, "v2 pending".into()).expect("pending edit");
+    let stored = rename_document_impl(&state_a, doc_id, "  Final plan ".into()).expect("rename");
+    assert_eq!(stored, "Final plan");
+    let docs_a = list_documents_impl(&state_a).expect("list A");
+    assert_eq!(docs_a[0].title, "Final plan");
+    let tree_a = open_document_impl(&state_a, doc_id).expect("open A");
+    assert_eq!(tree_a.nodes[&n1].body, "v2 pending");
+    assert!(!tree_a.has_uncommitted_ops);
+
+    // Blank titles are refused with a redacted, title-free message.
+    let blank = rename_document_impl(&state_a, doc_id, "   ".into()).expect_err("blank");
+    assert_eq!(blank.code, "InvalidOperation");
+    assert_eq!(blank.message, "Document title cannot be blank.");
+    let missing = DocumentId::new();
+    let not_found =
+        rename_document_impl(&state_a, missing, "Secret title".into()).expect_err("missing");
+    assert_eq!(not_found.code, "DocumentNotFound");
+    assert!(!not_found.message.contains("Secret title"));
+
+    // The peer catalog and the peer's copy carry the new title.
+    set_doc_shared_impl(&state_a, doc_id, true).expect("share A");
+    let catalog = fetch_peer_catalog_impl(&state_b, addr_a.clone())
+        .await
+        .expect("catalog");
+    assert_eq!(catalog[0].title, "Final plan");
+    sync_with_peer_impl(&state_b, addr_a.clone(), doc_id)
+        .await
+        .expect("B pulls");
+    assert_eq!(
+        list_documents_impl(&state_b).unwrap()[0].title,
+        "Final plan"
+    );
+
+    // Bob renames; Alice reviews it as one unreviewed item.
+    rename_document_impl(&state_b, doc_id, "Team plan".into()).expect("B rename");
+    set_doc_shared_impl(&state_b, doc_id, true).expect("share B");
+    sync_with_peer_impl(&state_a, addr_b.clone(), doc_id)
+        .await
+        .expect("A pulls rename");
+    let summary_a = list_documents_impl(&state_a).unwrap().remove(0);
+    assert_eq!(summary_a.title, "Team plan");
+    assert_eq!(
+        summary_a.review_state,
+        ReviewState::Unreviewed {
+            unreviewed_change_count: 1
+        }
+    );
+    open_document_impl(&state_a, doc_id).expect("reopen A");
+    let digest = get_workspace_snapshot_impl(&state_a)
+        .unwrap()
+        .review_digest
+        .expect("review digest");
+    // Alice's frontier is still at creation, so the entry runs from the original title,
+    // and both authors wrote the title inside the window.
+    let rename = digest.document_rename.expect("document rename entry");
+    assert_eq!(
+        (rename.old_title.as_str(), rename.new_title.as_str()),
+        ("Draft plan", "Team plan")
+    );
+    let mut labels: Vec<&str> = rename
+        .contributors
+        .iter()
+        .map(|c| c.display_label.as_str())
+        .collect();
+    labels.sort_unstable();
+    assert_eq!(labels, ["Alice", "Bob"]);
+    assert!(rename.is_conflict);
+
+    // Delete the open document on A with a debounced edit pending.
+    edit_node_body_impl(&state_a, doc_id, n1, "v3 pending at delete".into()).expect("edit");
+    delete_document_impl(&state_a, doc_id).expect("delete");
+    let snapshot = get_workspace_snapshot_impl(&state_a).expect("snapshot after delete");
+    assert_eq!(snapshot.active_doc_id, None);
+    assert!(snapshot.projected_tree.is_none());
+    assert!(list_documents_impl(&state_a).unwrap().is_empty());
+    let doc_dir = dir_a.path().join("docs").join(doc_id.to_string());
+    assert!(!doc_dir.exists());
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert!(
+        !doc_dir.exists(),
+        "a late debounce flush must not recreate the document"
+    );
+
+    // A no longer offers it; B keeps its copy.
+    assert!(fetch_peer_catalog_impl(&state_b, addr_a.clone())
+        .await
+        .expect("catalog after delete")
+        .is_empty());
+    assert_eq!(list_documents_impl(&state_b).unwrap()[0].title, "Team plan");
+    let again = delete_document_impl(&state_a, doc_id).expect_err("already deleted");
+    assert_eq!(again.code, "DocumentNotFound");
+
+    // Choosing Sync on it again re-downloads it as a fresh join.
+    sync_with_peer_impl(&state_a, addr_b.clone(), doc_id)
+        .await
+        .expect("re-download");
+    let rejoined = list_documents_impl(&state_a).unwrap().remove(0);
+    assert_eq!(rejoined.title, "Team plan");
+    assert_eq!(rejoined.review_state, ReviewState::Synced);
+
+    state_a.shutdown();
+    state_b.shutdown();
 }

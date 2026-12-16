@@ -2,7 +2,7 @@
 title: Acceptance Criteria
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-17
 tags:
   - weft
   - stage-2
@@ -18,13 +18,14 @@ related:
   - "[[Requirements-Overview]]"
   - "[[Functional-Requirements]]"
   - "[[Non-Functional-Requirements]]"
+  - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
 ---
 
 # Acceptance Criteria
 
-> **Status:** `Proposed` (Defines concrete `Given / When / Then` observable criteria `AC-001`..`AC-044` covering every requirement in [[Functional-Requirements]] and [[Non-Functional-Requirements]]; specific test cases and evaluation runs bind to these IDs in Stages 5–7.)
+> **Status:** `Proposed` (Defines concrete `Given / When / Then` observable criteria `AC-001`..`AC-047` covering every requirement in [[Functional-Requirements]] and [[Non-Functional-Requirements]]; specific test cases and evaluation runs bind to these IDs in Stages 5–7.)
 
-`AC-001`..`AC-032` verify `FR-001`..`FR-032` respectively; `AC-033`..`AC-044` verify `NFR-001`..`NFR-012` respectively.
+`AC-001`..`AC-032` verify `FR-001`..`FR-032` respectively; `AC-033`..`AC-044` verify `NFR-001`..`NFR-012` respectively. Stage 6d added `AC-045` and `AC-046` (verifying `FR-033`) and `AC-047` (verifying `FR-034`).
 
 ---
 
@@ -385,3 +386,31 @@ related:
 - **When:** Participants perform change-identification tasks after simulated offline peer sync in both modes.
 - **Then:** Each participant session records elapsed identification time and structured accuracy scores (`what`, `where`, `who`, and supplied `why`) under both conditions without collecting unauthorized personal data, ready for paired analysis in Stage 7.
 - **Verification Mode:** Ethics-gated Stage 5/7 usability study protocol and raw anonymized study log verification.
+
+---
+
+## Stage 6d Document Lifecycle Criteria (`AC-045`..`AC-047`)
+
+### AC-045: Attributed, Synced Document Rename and Last-Writer-Wins Convergence
+
+- **Verifies:** `FR-033` (`UC-037`)
+- **Given:** Document `"Draft"` open on Peer A (profile `"Alice"`) with an uncommitted body edit, and a copy of the same document on Peer B.
+- **When:** Alice renames it to `"  Plan  "`, then tries `"   "`, then renames it to `"Plan"` again; separately, Peer A and Peer B rename the document concurrently and sync in either order.
+- **Then:** The pending body edit is committed first and the title becomes `"Plan"` in a separate change authored by Alice's `ActorId` (present in `root.actors`), `doc.automerge` is persisted, and the document list, title bar and LAN shared catalog show `"Plan"`; the blank title is rejected with `InvalidOperation` and leaves heads unchanged; the repeated `"Plan"` commits nothing; after concurrent renames both peers show the same title.
+- **Verification Mode:** `weft-core` integration tests + `apps/desktop` Vitest.
+
+### AC-046: Document Rename in Peers' Review Digest
+
+- **Verifies:** `FR-033` (`UC-038`)
+- **Given:** Peer B in `Review` mode has reviewed Doc1 at `H0`; Peer A renames Doc1 (with or without a rationale note) and Peer B syncs.
+- **When:** Peer B opens the review digest.
+- **Then:** The digest holds exactly one document-level entry showing the old and new title attributed to Peer A with the rationale note or `"No rationale note provided"`, and Doc1 is `Unreviewed` with the entry counted; concurrent renames by Peer A and Peer B set the conflict flag and list both authors; a rename made only by Peer B produces no entry; after "Mark reviewed" the entry no longer appears; in `SilentMerge` no review panel or badge shows it.
+- **Verification Mode:** `weft-core` unit tests, `weft-eval` diff-accuracy corpus Category G, and `apps/desktop` Vitest.
+
+### AC-047: Local-Only Document Delete with Crash-Safe Ordering
+
+- **Verifies:** `FR-034` (`UC-039`)
+- **Given:** Doc1 stored locally with `doc.automerge`, `last_seen.json` and two `sync_states/*.bin` files, shared in the LAN session, open with an uncommitted edit, alongside Doc2.
+- **When:** `ACT-1` confirms Delete on Doc1.
+- **Then:** Doc1 is unshared (an inbound `SyncStart` is refused), its pending edit is flushed before removal, `docs/<doc_id>/` no longer exists, the document list omits it, and Doc2 is untouched; peers' copies are unchanged; an interruption after the commit-point directory rename leaves no listable Doc1 and the leftover is swept on the next start, while a failure before it leaves Doc1 fully loadable with the flushed edit; choosing Sync on Doc1 from a peer's catalog later re-downloads it as `Synced`.
+- **Verification Mode:** `weft-core` integration and fault-injection tests + `apps/desktop` Vitest.

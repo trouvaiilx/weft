@@ -110,4 +110,12 @@ impl LocalStore for InMemoryStore {
         let guard = self.lock_inner("list_document_ids")?;
         Ok(guard.docs.keys().copied().collect())
     }
+
+    fn delete_document(&self, doc_id: &DocumentId) -> Result<(), WeftError> {
+        let mut guard = self.lock_inner("delete_document")?;
+        guard.docs.remove(doc_id);
+        guard.last_seen.retain(|(id, _), _| id != doc_id);
+        guard.sync_states.retain(|(id, _), _| id != doc_id);
+        Ok(())
+    }
 }

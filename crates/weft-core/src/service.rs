@@ -203,6 +203,85 @@ impl<S: LocalStore> WeftService<S> {
         Ok(doc_id)
     }
 
+    /// Renames `doc_id` with an attributed `root.title` write and persists it atomically
+    /// (`FR-033`, `ADR-0009` §1). Returns the stored (trimmed) title.
+    ///
+    /// The title is validated before the document is touched. Pending debounced edits are
+    /// committed first so the rename is its own change; renaming to the current title commits
+    /// nothing. Concurrent renames resolve by Automerge last-writer-wins on `root.title`.
+    pub fn rename_document(
+        &mut self,
+        doc_id: DocumentId,
+        new_title: &str,
+    ) -> Result<String, WeftError> {
+        let trimmed = new_title.trim();
+        if trimmed.is_empty() {
+            return Err(WeftError::InvalidOperation(
+                "document title cannot be blank".into(),
+            ));
+        }
+        let (profile, actor) = self.require_local_profile()?;
+
+        let maybe_bytes = {
+            let doc = self.ensure_active_doc_mut(doc_id, actor)?;
+            let had_pending = doc.pending_ops() > 0;
+            doc.flush_commit()?;
+            let renamed = doc.set_title(trimmed)?;
+            if renamed {
+                doc.ensure_actor_upserted(&profile.display_name, current_epoch_ms())?;
+                doc.flush_commit()?;
+            }
+            (had_pending || renamed).then(|| doc.save())
+        };
+
+        if let Some(bytes) = maybe_bytes {
+            self.store.save_doc_bytes(&doc_id, &bytes)?;
+        }
+        Ok(trimmed.to_string())
+    }
+
+    /// Removes `doc_id` from this computer only (`FR-034`, `ADR-0009` §3). Peers keep their copies
+    /// and the sync protocol is unchanged.
+    ///
+    /// Order: stop sharing it for this LAN session, commit and persist pending edits (so a failed
+    /// delete loses nothing), remove every stored file through [`LocalStore::delete_document`],
+    /// then drop the in-memory document. An in-flight sync session for it fails with
+    /// `DocumentNotFound` on its next step and writes nothing. If the store delete fails, the
+    /// document stays in place and its previous share flag is restored.
+    pub fn delete_document(&mut self, doc_id: DocumentId) -> Result<(), WeftError> {
+        if !self.doc_exists_locally(&doc_id)? {
+            return Err(WeftError::DocumentNotFound(doc_id));
+        }
+
+        let previous_share = self.session_shared.remove(&doc_id);
+
+        let result = self.flush_pending_and_delete_stored(doc_id);
+        if let Err(err) = result {
+            if let Some(shared) = previous_share {
+                self.session_shared.insert(doc_id, shared);
+            }
+            return Err(err);
+        }
+
+        self.active_docs.remove(&doc_id);
+        self.checkpoint_baselines.remove(&doc_id);
+        self.synced_docs.remove(&doc_id);
+        Ok(())
+    }
+
+    fn flush_pending_and_delete_stored(&mut self, doc_id: DocumentId) -> Result<(), WeftError> {
+        if let Some(doc) = self
+            .active_docs
+            .get_mut(&doc_id)
+            .filter(|d| !d.last_committed_heads().is_empty() && d.pending_ops() > 0)
+        {
+            doc.flush_commit()?;
+            let bytes = doc.save();
+            self.store.save_doc_bytes(&doc_id, &bytes)?;
+        }
+        self.store.delete_document(&doc_id)
+    }
+
     /// Opens a persisted document by `DocumentId` and materializes its live `ProjectedTree` (`FR-002`).
     pub fn open_document(&mut self, doc_id: DocumentId) -> Result<ProjectedTree, WeftError> {
         let actor = self
@@ -876,10 +955,10 @@ impl<S: LocalStore> WeftService<S> {
                                 &committed_heads,
                                 std::slice::from_ref(local_actor),
                             )?;
-                            if !digest.entries.is_empty() {
+                            if !digest.is_empty() {
                                 self.synced_docs.remove(&doc_id);
                                 ReviewState::Unreviewed {
-                                    unreviewed_change_count: digest.entries.len(),
+                                    unreviewed_change_count: digest.review_item_count(),
                                 }
                             } else if self.synced_docs.contains(&doc_id) {
                                 ReviewState::Synced

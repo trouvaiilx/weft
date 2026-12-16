@@ -2,7 +2,7 @@
 title: Component Design
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-17
 tags:
   - weft
   - stage-3
@@ -21,6 +21,7 @@ related:
   - "[[2026-12-09-weft-design]]"
   - "[[Architecture-Overview]]"
   - "[[System-Context]]"
+  - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
 ---
 
 # Component Design
@@ -276,6 +277,24 @@ pub struct DiffDigest {
     pub target_heads: Vec<String>,
     pub solo_local_nodes_excluded: usize,
     pub entries: Vec<DiffEntry>,
+    /// Document title change requiring review (Stage 6d, `FR-033`); `#[serde(default)]`.
+    pub document_rename: Option<DocumentRenameEntry>,
+}
+
+impl DiffDigest {
+    /// `entries.len()` plus one for a document rename; drives `ReviewState::Unreviewed` counts.
+    pub fn review_item_count(&self) -> usize;
+    pub fn is_empty(&self) -> bool;
+}
+
+/// Document-level rename reported beside section entries (`FR-033`, `ADR-0009` §2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentRenameEntry {
+    pub old_title: String,
+    pub new_title: String,
+    pub contributors: Vec<ContributorInfo>,
+    pub is_conflict: bool,
+    pub rationales: Vec<RationaleStatus>,
 }
 ```
 
@@ -389,6 +408,11 @@ pub trait LocalStore: Send + Sync {
 
     /// Lists all `DocumentId` values present in local storage (`FR-002`, `FR-004`).
     fn list_document_ids(&self) -> Result<Vec<DocumentId>, WeftError>;
+
+    /// Removes everything stored for `doc_id` on this computer: document bytes, every local
+    /// user's `last_seen_heads` and every per-peer `sync::State` (`FR-034`, `ADR-0009`).
+    /// All-or-nothing from a reader's view; removing an absent document succeeds.
+    fn delete_document(&self, doc_id: &DocumentId) -> Result<(), WeftError>;
 }
 
 /// Callback port passed into `SyncTransport::exchange_sync_messages` (and used by
@@ -463,6 +487,9 @@ impl WeftDocument {
 
     /// Reads the document-level scalar `title` via `&self` `ReadDoc::get` (`FR-001`, `FR-018`).
     pub fn title(&self) -> Result<String, WeftError>;
+
+    /// Writes a trimmed, non-blank `root.title`; returns `false` without writing when unchanged (`FR-033`, `ADR-0009`).
+    pub fn set_title(&mut self, new_title: &str) -> Result<bool, WeftError>;
 
     /// Inserts or updates `actors[local_actor_hex]` with a trimmed `display_name` while preserving `first_seen_ms` (`FR-015`, `ADR-0006`).
     pub fn upsert_actor(&mut self, display_name: &str, now_ms: i64) -> Result<(), WeftError>;
@@ -627,6 +654,14 @@ impl<S: LocalStore> WeftService<S> {
     /// Creates a new document, registers the local actor in `actors`, initializes
     /// `last_seen_heads`, and persists atomically (`FR-001`, `FR-012`).
     pub fn create_document(&mut self, title: &str) -> Result<DocumentId, WeftError>;
+
+    /// Renames `doc_id` as an attributed `root.title` commit (pending edits flushed first, same
+    /// title commits nothing) and persists atomically; returns the stored title (`FR-033`, `ADR-0009`).
+    pub fn rename_document(&mut self, doc_id: DocumentId, new_title: &str) -> Result<String, WeftError>;
+
+    /// Removes `doc_id` from this computer only: unshares it, commits pending edits, calls
+    /// `LocalStore::delete_document`, then drops in-memory state. Peers keep their copies (`FR-034`, `ADR-0009`).
+    pub fn delete_document(&mut self, doc_id: DocumentId) -> Result<(), WeftError>;
 
     /// Opens a persisted document by `DocumentId` and restores its `last_seen_heads` (`FR-002`).
     pub fn open_document(&mut self, doc_id: DocumentId) -> Result<ProjectedTree, WeftError>;
@@ -950,6 +985,8 @@ pub struct AppState {
 | `get_workspace_snapshot(state: State<'_, AppState>)` | `WeftService` + `AppState::active_doc_id` + `StudyMode` | Returns active `WorkspaceSnapshot` including `checkpoint_baseline_heads` and `study_mode: Review \| SilentMerge` (`FR-002`, `FR-031`) |
 | `list_documents(state: State<'_, AppState>)` | `WeftService::list_documents` | Lists isolated workspace documents (`DocumentSummary`) with `ReviewState` (`FR-002`, `FR-004`) |
 | `create_document(title: String, state: State<'_, AppState>)` | `WeftService::create_document` | Creates a new hierarchical document, sets `active_doc_id`, and updates `WorkspaceSnapshot` (`FR-001`) |
+| `rename_document(doc_id: DocumentId, title: String, state)` | `AppState::flush_if_pending` + `WeftService::rename_document` | Commits pending debounced edits, then writes an attributed, synced `root.title`; returns the stored (trimmed) title. Blank titles return `InvalidOperation` ("Document title cannot be blank.") without echoing the title (`FR-033`, `NFR-010`, Stage 6d) |
+| `delete_document(doc_id: DocumentId, state)` | `AppState::cancel_debounce` + `WeftService::delete_document` | Removes the document from this computer only: unshares it, deletes its stored files and clears `active_doc_id` when it was open; peers keep their copies (`FR-034`, `ADR-0009`, Stage 6d) |
 | `open_document(doc_id: DocumentId, state: State<'_, AppState>)` | `WeftService::open_document` | Loads persisted Automerge document, sets `active_doc_id`, and restores `last_seen_heads` (`FR-002`) |
 | `add_node(doc_id, parent_id, title, body, after_sibling, state)` | `WeftService::add_node` | Adds root or child node (`FR-005`) |
 | `edit_node_body(doc_id, node_id, body, state)` | `WeftService::edit_node_body` | Updates Automerge `Text` `body` and schedules debounced auto-commit (`FR-006`, `FR-011`) |
@@ -974,7 +1011,7 @@ pub struct AppState {
 
 The React + TypeScript + Vite frontend strictly consumes `WorkspaceSnapshot`, `ProjectedTree`, and `DiffDigest` DTOs via typed Tauri `invoke` wrappers:
 
-- **`WorkspaceSidebar`:** Document switcher (`DocumentSummary`), local listening `IP:port` display, `LocalProfile` badge, and `.weft` export/import actions.
+- **`WorkspaceSidebar`:** Document switcher (`DocumentSummary`), local listening `IP:port` display, `LocalProfile` badge, and `.weft` export/import actions. Since Stage 6d each document row's right-click and `⋯` menus also offer `Rename…` (`F2`, inline in the row, via `rename_document`) and `Delete…` (`Delete`), which opens **`DeleteDocumentDialog`**: an `alertdialog` that names the document, states it is removed from this computer only and that peers keep their copies, offers `Export .weft first…`, and calls `delete_document` (`FR-033`, `FR-034`).
 - **`DocumentTree` & `NodeEditor`:** Deterministic hierarchical outline rendered from `ProjectedTree`, expand/collapse/selection state, inline `title` + plain-text `body` editing, structural controls (`add`, `delete`, `move`, `reorder`), and optional `"Checkpoint / Add rationale note"` trigger.
 - **`LanSyncModal`:** Manual `IP:port` target input (`FR-016`), optional mDNS peer picker (`FR-017`), peer shared-catalog browser (`FR-018`), and non-blocking unreachable/interrupted sync status banner (`FR-013`, `FR-020`).
-- **`ReviewDigestPanel`:** Conditionally mounted **only when `study_mode === "Review"`** (`FR-031`, `NFR-012`). Displays `DiffEntry` cards with `SemanticFacet` badges, move path diffs, plain-text excerpts, honest `ContributorInfo` labels, `RationaleStatus` (`"No rationale note provided"` fallback), compound conflict/rescue flags, click-to-navigate (or tombstone modal inspection per `FR-029`), and snapshot-locked `"Mark reviewed"` (`FR-030`).
+- **`ReviewDigestPanel`:** Conditionally mounted **only when `study_mode === "Review"`** (`FR-031`, `NFR-012`). A `DiffDigest::document_rename` renders as a first `Document title` card (Stage 6d, `FR-033`). Displays `DiffEntry` cards with `SemanticFacet` badges, move path diffs, plain-text excerpts, honest `ContributorInfo` labels, `RationaleStatus` (`"No rationale note provided"` fallback), compound conflict/rescue flags, click-to-navigate (or tombstone modal inspection per `FR-029`), and snapshot-locked `"Mark reviewed"` (`FR-030`).
