@@ -1,17 +1,26 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
 import {
   AlertCircle,
   AlertTriangle,
   ArrowRight,
   CheckCheck,
-  FileText,
+  Copy,
+  Filter,
   GitCommitHorizontal,
   HelpCircle,
+  ListFilter,
+  PanelLeft,
   PanelRightClose,
   PanelRightOpen,
   RefreshCw,
   Trash2,
-  User,
 } from "lucide-react";
 import { getErrorMessage } from "../api/weftClient";
 import type {
@@ -25,6 +34,7 @@ import type {
   SemanticFacet,
   TombstoneRecord,
 } from "../types/ipc";
+import { menuPositionFromEvent, useContextMenu, type MenuEntry } from "./ContextMenu";
 import { getFacetMeta, uniqueFacetSegments } from "./DocumentTree";
 
 export type DigestFilter =
@@ -106,6 +116,7 @@ export function DigestBadgeRow({
     <div className="digest-badge-row">
       {uniqueMeta.map((meta) => (
         <span key={meta.key} className={`facet-badge facet-badge--${meta.key}`}>
+          <span className="facet-dot" aria-hidden="true" />
           {meta.label}
         </span>
       ))}
@@ -134,9 +145,13 @@ export function DigestContributorList({
           title={`Actor ID ${contributor.actor_id_hex}`}
         >
           {contributor.is_unknown_actor ? (
-            <HelpCircle size={12} aria-hidden="true" />
+            <span className="contributor-avatar contributor-avatar--unknown" aria-hidden="true">
+              <HelpCircle size={12} aria-hidden="true" />
+            </span>
           ) : (
-            <User size={12} aria-hidden="true" />
+            <span className="contributor-avatar" aria-hidden="true">
+              {contributor.display_label.trim().charAt(0).toLocaleUpperCase()}
+            </span>
           )}
           <span>{contributor.display_label}</span>
         </span>
@@ -170,7 +185,7 @@ export function DigestRationaleList({
       {provided.map((item) => (
         <div key={item.Provided.checkpoint_id} className="digest-rationale">
           <div className="digest-rationale-header">
-            <GitCommitHorizontal size={12} aria-hidden="true" />
+            <GitCommitHorizontal size={14} aria-hidden="true" />
             <span className="digest-rationale-author">
               {item.Provided.author.display_label}
             </span>
@@ -346,6 +361,79 @@ export function ReviewDigestPanel({
     return counts;
   }, [entries]);
 
+  const { openMenu, openOwner } = useContextMenu();
+
+  function cardMenu(
+    entry: DiffEntry,
+    isTombstoned: boolean,
+    tombstone: TombstoneRecord | null
+  ): MenuEntry[] {
+    const filters = DIGEST_FILTERS.filter(
+      (filter) => filter !== "All" && matchesDigestFilter(entry, filter)
+    );
+    const items: MenuEntry[] = [
+      isTombstoned
+        ? {
+            id: "inspect",
+            label: "Inspect deleted section",
+            icon: Trash2,
+            onSelect: () => onInspectTombstone(entry, tombstone),
+          }
+        : {
+            id: "go",
+            label: "Go to section",
+            icon: PanelLeft,
+            onSelect: () => onSelectNode(entry.node_id),
+          },
+      {
+        id: "copy-path",
+        label: "Copy section path",
+        icon: Copy,
+        onSelect: () =>
+          navigator.clipboard.writeText(
+            [...entry.current_path, entry.display_title].join(" / ")
+          ),
+      },
+    ];
+    if (filters.length > 0) {
+      items.push({ kind: "separator", id: "sep-filter" });
+      for (const filter of filters) {
+        items.push({
+          id: `filter-${filter}`,
+          label: `Show only ${filter === "Conflict" ? "conflicts" : `${filter.toLowerCase()} changes`}`,
+          icon: Filter,
+          checked: activeFilter === filter,
+          onSelect: () => setActiveFilter(activeFilter === filter ? "All" : filter),
+        });
+      }
+    }
+    if (activeFilter !== "All") {
+      items.push({
+        id: "filter-all",
+        label: "Show all changes",
+        icon: ListFilter,
+        onSelect: () => setActiveFilter("All"),
+      });
+    }
+    return items;
+  }
+
+  function openCardMenu(
+    event: ReactMouseEvent<HTMLElement>,
+    entry: DiffEntry,
+    isTombstoned: boolean,
+    tombstone: TombstoneRecord | null
+  ) {
+    if ((window.getSelection()?.toString() ?? "").trim() !== "") return;
+    event.preventDefault();
+    openMenu({
+      label: `${entry.display_title} change options`,
+      items: cardMenu(entry, isTombstoned, tombstone),
+      owner: `card:${entry.node_id}`,
+      ...menuPositionFromEvent(event, event.currentTarget),
+    });
+  }
+
   const canMarkReviewed = Boolean(
     docId && digest && digest.target_heads.length > 0 && entries.length > 0
   );
@@ -438,7 +526,7 @@ export function ReviewDigestPanel({
   return (
     <aside className="review-drawer" aria-label="Review digest">
       <div className="review-drawer-header">
-        <h2 className="review-drawer-title">Review Digest</h2>
+        <h2 className="review-drawer-title">Review digest</h2>
         <div className="review-drawer-header-actions">
           {docId && onRefreshDigest && (
             <button
@@ -573,7 +661,13 @@ export function ReviewDigestPanel({
                       key={entry.node_id}
                       className="digest-card"
                       data-digest-node={entry.node_id}
+                      data-menu-open={
+                        openOwner === `card:${entry.node_id}` ? "true" : undefined
+                      }
                       style={{ "--stagger": Math.min(cardIndex, 5) } as CSSProperties}
+                      onContextMenu={(event) =>
+                        openCardMenu(event, entry, isTombstoned, tombstone)
+                      }
                     >
                       <div className="digest-thread-rail" aria-hidden="true">
                         {segments.map((seg) => (
@@ -597,11 +691,7 @@ export function ReviewDigestPanel({
                               }
                             }}
                           >
-                            {isTombstoned ? (
-                              <Trash2 size={14} aria-hidden="true" />
-                            ) : (
-                              <FileText size={14} aria-hidden="true" />
-                            )}
+                            {isTombstoned && <Trash2 size={14} aria-hidden="true" />}
                             <span className="digest-node-title">
                               {entry.display_title}
                             </span>

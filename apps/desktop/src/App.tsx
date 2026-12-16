@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, X } from "lucide-react";
 import { isTauriRuntime, weftClient } from "./api/weftClient";
+import { ContextMenuProvider } from "./components/ContextMenu";
 import { FirstRunProfileModal } from "./components/FirstRunProfileModal";
 import { LanSyncModal } from "./components/LanSyncModal";
 import { NodeEditor } from "./components/NodeEditor";
 import { ReviewDigestPanel } from "./components/ReviewDigestPanel";
-import { SettingsPopover, type ThemeMode } from "./components/SettingsPopover";
+import { SettingsPopover } from "./components/SettingsPopover";
 import { TitleBar } from "./components/TitleBar";
 import { TombstoneModal } from "./components/TombstoneModal";
 import { WorkspaceSidebar } from "./components/WorkspaceSidebar";
+import type { EditorCommandKind, SectionMenuActions } from "./components/sectionMenu";
+import { collectBranchIds, collectSubtreeIds, reorderNeighbors } from "./outline";
 import type {
   DiffEntry,
   DocumentId,
@@ -20,8 +23,22 @@ import type {
   TombstoneRecord,
   WorkspaceSnapshot,
 } from "./types/ipc";
+import {
+  THEME_STORAGE_KEY,
+  resolveTheme,
+  resolveThemePreference,
+  subscribeToSystemTheme,
+  type ResolvedTheme,
+  type ThemePreference,
+} from "./theme";
 
 const AUTO_COMMIT_RECONCILE_DELAY_MS = 700;
+
+export interface EditorCommand {
+  kind: EditorCommandKind;
+  nodeId: NodeId;
+  nonce: number;
+}
 
 interface PendingNodeEdit {
   latestSeq: number;
@@ -34,22 +51,12 @@ interface PendingNodeEdit {
   }>;
 }
 
-function resolveInitialTheme(): ThemeMode {
-  if (typeof window !== "undefined") {
-    const queryTheme = new URLSearchParams(window.location.search).get("theme");
-    if (queryTheme === "dark" || queryTheme === "light") {
-      return queryTheme;
-    }
-    const stored = window.localStorage.getItem("weft.theme");
-    if (stored === "dark" || stored === "light") {
-      return stored;
-    }
-  }
-  return "light";
-}
-
 export function App() {
-  const [theme, setTheme] = useState<ThemeMode>(resolveInitialTheme);
+  const [themePreference, setThemePreference] =
+    useState<ThemePreference>(resolveThemePreference);
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
+    resolveTheme(resolveThemePreference())
+  );
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
   const [documents, setDocuments] = useState<DocumentSummary[]>([]);
   const [selectedNodeId, setSelectedNodeId] = useState<NodeId | null>(null);
@@ -65,6 +72,8 @@ export function App() {
   const [drawerCollapsed, setDrawerCollapsed] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
   const [errorBanner, setErrorBanner] = useState<IpcError | null>(null);
+  const [editorCommand, setEditorCommand] = useState<EditorCommand | null>(null);
+  const editorCommandSeqRef = useRef(0);
 
   const unmountedRef = useRef(false);
   const activeDocIdRef = useRef<DocumentId | null>(null);
@@ -94,13 +103,19 @@ export function App() {
   }, [cancelReconcileTimer]);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
+    setResolvedTheme(resolveTheme(themePreference));
     try {
-      window.localStorage.setItem("weft.theme", theme);
+      window.localStorage.setItem(THEME_STORAGE_KEY, themePreference);
     } catch {
       // Ignore storage access failures in restricted environments.
     }
-  }, [theme]);
+    if (themePreference !== "system") return;
+    return subscribeToSystemTheme(() => setResolvedTheme(resolveTheme("system")));
+  }, [themePreference]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = resolvedTheme;
+  }, [resolvedTheme]);
 
   const refreshWorkspace = useCallback(async () => {
     cancelReconcileTimer();
@@ -386,14 +401,18 @@ export function App() {
     }
   }
 
-  async function handleAddNode(parentId: NodeId | null, title: string) {
+  async function handleAddNode(
+    parentId: NodeId | null,
+    title: string,
+    afterSibling: NodeId | null = null
+  ) {
     if (!activeDocId) return;
     const newNodeId = await weftClient.addNode({
       docId: activeDocId,
       parentId,
       title,
       body: "",
-      afterSibling: null,
+      afterSibling,
     });
     if (parentId) {
       handleSetExpandNode(parentId, true);
@@ -648,6 +667,54 @@ export function App() {
     setLanSyncOpen(true);
   }, []);
 
+  const handleSetBranchExpanded = useCallback(
+    (rootId: NodeId | null, expanded: boolean) => {
+      const docId = activeDocIdRef.current;
+      const tree = snapshot?.projected_tree;
+      if (!docId || !tree) return;
+      const branchIds = collectBranchIds(tree, rootId);
+      setExpandedByDoc((prev) => {
+        const next = new Set(prev[docId] ?? []);
+        if (expanded) {
+          for (const id of branchIds) next.add(id);
+        } else if (rootId) {
+          for (const id of collectSubtreeIds(tree, rootId)) next.delete(id);
+        } else {
+          next.clear();
+        }
+        return { ...prev, [docId]: next };
+      });
+    },
+    [snapshot?.projected_tree]
+  );
+
+  const runEditorCommand = useCallback(
+    (kind: EditorCommandKind, nodeId: NodeId) => {
+      setSelectedNodeId(nodeId);
+      editorCommandSeqRef.current += 1;
+      setEditorCommand({ kind, nodeId, nonce: editorCommandSeqRef.current });
+    },
+    []
+  );
+
+  const handleEditorCommandHandled = useCallback((nonce: number) => {
+    setEditorCommand((current) => (current?.nonce === nonce ? null : current));
+  }, []);
+
+  const sectionMenuActions: SectionMenuActions = {
+    openSection: (nodeId) => handleSelectNodeFromDigest(nodeId),
+    runEditorCommand,
+    reorder: (nodeId, direction) => {
+      const tree = snapshot?.projected_tree;
+      if (!tree) return;
+      const neighbors = reorderNeighbors(tree, nodeId, direction);
+      if (!neighbors) return;
+      void handleReorderNode(nodeId, neighbors.prevSibling, neighbors.nextSibling);
+    },
+    moveToTopLevel: (nodeId) => void handleMoveNode(nodeId, null),
+    setBranchExpanded: handleSetBranchExpanded,
+  };
+
   async function handleMarkReviewed(docId: DocumentId, targetHeads: string[]) {
     await weftClient.markReviewed(docId, targetHeads);
     await refreshWorkspace();
@@ -658,16 +725,16 @@ export function App() {
     await refreshWorkspace();
   }
 
-  async function handleExportWeft(includeLastSeen: boolean) {
-    if (!activeDocId) return;
+  async function handleExportWeft(docId: DocumentId, includeLastSeen: boolean) {
+    const summary = documents.find((d) => d.doc_id === docId) ?? null;
     try {
-      const slug = (activeDocSummary?.title ?? "weft-document")
+      const slug = (summary?.title ?? "weft-document")
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "");
       const path = await weftClient.pickExportPath(slug || "weft-document");
       if (!path) return;
-      await weftClient.exportWeftArchive(activeDocId, path, includeLastSeen);
+      await weftClient.exportWeftArchive(docId, path, includeLastSeen);
     } catch (err) {
       reportError(err);
     }
@@ -719,6 +786,7 @@ export function App() {
     : "workspace-grid";
 
   return (
+    <ContextMenuProvider>
     <div className="app-shell">
       <TitleBar
         activeDocTitle={activeDocSummary?.title ?? null}
@@ -735,8 +803,9 @@ export function App() {
       <SettingsPopover
         isOpen={settingsOpen && !hasBlockingModal}
         onClose={() => setSettingsOpen(false)}
-        theme={theme}
-        onChangeTheme={setTheme}
+        themePreference={themePreference}
+        resolvedTheme={resolvedTheme}
+        onChangeTheme={setThemePreference}
         studyMode={studyMode}
         onChangeStudyMode={handleChangeStudyMode}
         localProfile={snapshot?.local_profile ?? null}
@@ -776,6 +845,8 @@ export function App() {
           onAddRootNode={(title) => handleAddNode(null, title)}
           onExportWeft={handleExportWeft}
           onImportWeft={handleImportWeft}
+          onOpenLanSync={handleOpenLanSync}
+          sectionMenuActions={sectionMenuActions}
           studyMode={studyMode}
           facetsByNodeId={facetsByNodeId}
           localListenAddr={snapshot?.local_listen_addr ?? "0.0.0.0:0"}
@@ -797,6 +868,12 @@ export function App() {
           onMoveNode={handleMoveNode}
           onReorderNode={handleReorderNode}
           onAddRationaleCheckpoint={handleAddRationaleCheckpoint}
+          editorCommand={editorCommand}
+          onEditorCommandHandled={handleEditorCommandHandled}
+          sectionMenuActions={sectionMenuActions}
+          onCreateDocument={handleCreateDocument}
+          onImportWeft={handleImportWeft}
+          hasDocuments={documents.length > 0}
         />
 
         {showRightDrawer && (
@@ -840,6 +917,7 @@ export function App() {
         />
       )}
     </div>
+    </ContextMenuProvider>
   );
 }
 

@@ -1,103 +1,110 @@
+/*
+ * Weft design tokens.
+ * Surfaces are one neutral graphite ramp in both themes; colour is reserved for
+ * the provenance thread (facet hues) and one teal accent for focus and selection.
+ * The resolved theme lives on <html data-theme>; "system" is resolved before
+ * first paint in index.html and kept in sync by App.
+ */
 :root {
   color-scheme: light;
 
-  --font-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: "Cascadia Mono", "Consolas", "SFMono-Regular", ui-monospace, monospace;
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system,
+    BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system,
+    BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, "SFMono-Regular",
+    ui-monospace, monospace;
 
-  --titlebar-height: 36px;
-  --sidebar-width: 280px;
+  --titlebar-height: 40px;
+  --sidebar-width: 264px;
   --drawer-width: 360px;
   --editor-measure: 68ch;
   --editor-column: 720px;
 
-  --titlebar-bg: #17323f;
-  --titlebar-bg-hover: #214656;
-  --titlebar-bg-active: #285467;
-  --titlebar-border: #10252f;
-  --titlebar-ink: #f2f7f9;
-  --titlebar-ink-muted: #b7ccd5;
-  --titlebar-accent: #38b2ac;
-  --titlebar-accent-hover: #4ac4be;
-  --titlebar-accent-ink: #091a21;
-  --titlebar-close-hover: #c2383a;
-
-  --sidebar-bg: #edf2f4;
+  /* Graphite ramp, light. */
+  --chrome-bg: #f7f7f7;
+  --sidebar-bg: var(--chrome-bg);
+  --drawer-bg: var(--chrome-bg);
   --editor-bg: #ffffff;
-  --drawer-bg: #f4f7f8;
-  --surface-elevated: #f8fafb;
-  --surface-hover: #e2ecef;
-  --surface-selected: #d7e9ec;
+  --surface-elevated: #ffffff;
+  --surface-sunken: #f3f3f3;
   --surface-popover: #ffffff;
+  --surface-hover: rgba(0, 0, 0, 0.045);
+  --surface-pressed: rgba(0, 0, 0, 0.07);
+  --surface-selected: rgba(0, 0, 0, 0.065);
 
-  --ink-primary: #142228;
-  --ink-secondary: #3b535d;
-  --ink-muted: #506973;
+  --ink-primary: #171717;
+  --ink-secondary: #525252;
+  --ink-muted: #6b6b6b;
+  --ink-faint: #a3a3a3;
 
-  --border-subtle: #d2dde2;
-  --border-strong: #b2c3ca;
-  --border-selected: #7ab7be;
+  --border-subtle: #e7e7e7;
+  --border-strong: #d4d4d4;
+  --border-selected: #a3a3a3;
 
-  --accent: #0f6b75;
-  --accent-hover: #0c5860;
-  --accent-tint: #e3f2f4;
+  /* Primary actions are ink, not colour. */
+  --primary-fill: #171717;
+  --primary-fill-hover: #333333;
+  --primary-ink: #ffffff;
+
+  /* One accent: focus, caret, checked controls, the live selection marker. */
+  --accent: #0f766e;
+  --accent-hover: #115e59;
+  --accent-tint: rgba(15, 118, 110, 0.1);
   --accent-ink: #ffffff;
-  --focus-ring: #0f6b75;
-  --selection-bg: rgba(15, 107, 117, 0.2);
+  --focus-ring: #0f766e;
+  --selection-bg: rgba(15, 118, 110, 0.16);
 
-  --danger-ink: #9e2a2b;
-  --danger-bg: #fceaea;
-  --danger-border: #e5b3b3;
-  --danger-fill: #b42d2f;
+  /* Title bar sits on the chrome surface; window glyphs follow Windows 11. */
+  --titlebar-bg: var(--chrome-bg);
+  --titlebar-ink: var(--ink-primary);
+  --titlebar-ink-muted: var(--ink-muted);
+  --titlebar-close-hover: #c42b1c;
+  --brand-thread: #0f766e;
+
+  --danger-ink: #b42318;
+  --danger-bg: #fef3f2;
+  --danger-border: #fecdca;
+  --danger-fill: #d92d20;
+  --danger-fill-hover: #b42318;
   --danger-fill-ink: #ffffff;
 
-  --success-ink: #156e4b;
-  --success-bg: #e4f5ed;
-  --success-border: #a5d9c0;
+  --success-ink: #15803d;
+  --success-bg: #f0fdf4;
+  --success-border: #bbf7d0;
+  --success-dot: #22a55b;
 
-  --warning-ink: #8a4b08;
-  --warning-bg: #fdf1e2;
-  --warning-border: #e8c496;
+  --warning-ink: #a15c07;
+  --warning-bg: #fffaeb;
+  --warning-border: #fde3a7;
 
-  --facet-add-ink: #156e4b;
-  --facet-add-bg: #e4f5ed;
-  --facet-add-border: #a5d9c0;
-  --facet-add-thread: #1e8e62;
+  /*
+   * Provenance thread. Hues follow the diff convention people already read:
+   * green added, blue edited, red deleted; rename, move and the two structural
+   * repairs take the remaining distinct hues. Every hue is paired with a text
+   * label wherever it appears.
+   */
+  --facet-add: #16a34a;
+  --facet-edit: #2563eb;
+  --facet-rename: #7c3aed;
+  --facet-move: #d97706;
+  --facet-delete: #dc2626;
+  --facet-rescued: #0891b2;
+  --facet-cycle: #db2777;
+  --facet-add-ink: #15803d;
+  --facet-delete-ink: #b42318;
+  --facet-add-wash: rgba(22, 163, 74, 0.07);
+  --facet-delete-wash: rgba(220, 38, 38, 0.06);
 
-  --facet-edit-ink: #0f6b75;
-  --facet-edit-bg: #e3f3f5;
-  --facet-edit-border: #9fd2d8;
-  --facet-edit-thread: #0f6b75;
-
-  --facet-rename-ink: #29578a;
-  --facet-rename-bg: #e8f0fa;
-  --facet-rename-border: #afc7e6;
-  --facet-rename-thread: #326aa8;
-
-  --facet-move-ink: #8f4f0a;
-  --facet-move-bg: #fdf1e2;
-  --facet-move-border: #e8c496;
-  --facet-move-thread: #b86a14;
-
-  --facet-delete-ink: #9e2a2b;
-  --facet-delete-bg: #fceaea;
-  --facet-delete-border: #e5b3b3;
-  --facet-delete-thread: #c2383a;
-
-  --facet-rescued-ink: #6d3e91;
-  --facet-rescued-bg: #f3ecfa;
-  --facet-rescued-border: #ceb5e3;
-  --facet-rescued-thread: #854eb0;
-
-  --facet-cycle-ink: #8f2453;
-  --facet-cycle-bg: #fceaf2;
-  --facet-cycle-border: #e2adc4;
-  --facet-cycle-thread: #b3326b;
-
-  --backdrop: rgba(14, 31, 40, 0.54);
-  --shadow-popover: 0 12px 28px -6px rgba(14, 31, 40, 0.2), 0 4px 10px -2px rgba(14, 31, 40, 0.08);
-  --shadow-modal: 0 20px 44px -8px rgba(14, 31, 40, 0.28);
-  --scrollbar-thumb: rgba(20, 34, 40, 0.22);
-  --scrollbar-thumb-hover: rgba(20, 34, 40, 0.36);
+  --backdrop: rgba(0, 0, 0, 0.32);
+  --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-popover: 0 0 0 1px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.1),
+    0 2px 6px rgba(0, 0, 0, 0.05);
+  --shadow-modal: 0 0 0 1px rgba(0, 0, 0, 0.04), 0 24px 56px rgba(0, 0, 0, 0.16);
+  --highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --scrollbar-thumb: rgba(0, 0, 0, 0.16);
+  --scrollbar-thumb-hover: rgba(0, 0, 0, 0.3);
 
   --radius-xs: 4px;
   --radius-sm: 6px;
@@ -107,105 +114,81 @@
   /* One easing curve, three durations (feedback, menus, entrances). */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-fast: 140ms;
-  --dur-menu: 180ms;
+  --dur-menu: 160ms;
   --dur-enter: 280ms;
   --transition-fast: var(--dur-fast) var(--ease-out);
-
-  /* Quiet top highlight for filled controls on the dark chrome. */
-  --highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  --shadow-control: 0 1px 2px rgba(14, 31, 40, 0.06);
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --titlebar-bg: #0e1f28;
-  --titlebar-bg-hover: #183240;
-  --titlebar-bg-active: #204254;
-  --titlebar-border: #081319;
-  --titlebar-ink: #edf4f7;
-  --titlebar-ink-muted: #9eb9c4;
-  --titlebar-accent: #38b2ac;
-  --titlebar-accent-hover: #4cc9c2;
-  --titlebar-accent-ink: #07161c;
-  --titlebar-close-hover: #c2383a;
+  /* Graphite ramp, dark: chrome is the deepest step, the page one above. */
+  --chrome-bg: #141414;
+  --editor-bg: #1a1a1a;
+  --surface-elevated: #202020;
+  --surface-sunken: #171717;
+  --surface-popover: #222222;
+  --surface-hover: rgba(255, 255, 255, 0.055);
+  --surface-pressed: rgba(255, 255, 255, 0.08);
+  --surface-selected: rgba(255, 255, 255, 0.08);
 
-  --sidebar-bg: #131d24;
-  --editor-bg: #10171d;
-  --drawer-bg: #152028;
-  --surface-elevated: #192630;
-  --surface-hover: #1e2e39;
-  --surface-selected: #1b363e;
-  --surface-popover: #17232c;
+  --ink-primary: #ededed;
+  --ink-secondary: #a3a3a3;
+  --ink-muted: #8c8c8c;
+  --ink-faint: #5c5c5c;
 
-  --ink-primary: #e9f0f3;
-  --ink-secondary: #a1b8c3;
-  --ink-muted: #829ca8;
+  --border-subtle: #282828;
+  --border-strong: #363636;
+  --border-selected: #5c5c5c;
 
-  --border-subtle: #243642;
-  --border-strong: #354e5e;
-  --border-selected: #2d7e83;
+  --primary-fill: #ededed;
+  --primary-fill-hover: #ffffff;
+  --primary-ink: #141414;
 
-  --accent: #38b2ac;
-  --accent-hover: #4cc9c2;
-  --accent-tint: #153136;
-  --accent-ink: #08161c;
-  --focus-ring: #4fd1ca;
-  --selection-bg: rgba(56, 178, 172, 0.28);
+  --accent: #2dd4bf;
+  --accent-hover: #5eead4;
+  --accent-tint: rgba(45, 212, 191, 0.12);
+  --accent-ink: #042f2e;
+  --focus-ring: #2dd4bf;
+  --selection-bg: rgba(45, 212, 191, 0.24);
 
-  --danger-ink: #f48b89;
-  --danger-bg: #35191c;
-  --danger-border: #6b2f32;
-  --danger-fill: #c93b3d;
+  --titlebar-close-hover: #c42b1c;
+  --brand-thread: #2dd4bf;
+
+  --danger-ink: #f97066;
+  --danger-bg: rgba(240, 68, 56, 0.1);
+  --danger-border: rgba(240, 68, 56, 0.32);
+  --danger-fill: #e5484d;
+  --danger-fill-hover: #ec5d5e;
   --danger-fill-ink: #ffffff;
 
-  --success-ink: #5ce0a8;
-  --success-bg: #143026;
-  --success-border: #245b46;
+  --success-ink: #4cc38a;
+  --success-bg: rgba(76, 195, 138, 0.1);
+  --success-border: rgba(76, 195, 138, 0.3);
+  --success-dot: #4cc38a;
 
-  --warning-ink: #f3af5b;
-  --warning-bg: #332412;
-  --warning-border: #63441e;
+  --warning-ink: #f5b44a;
+  --warning-bg: rgba(245, 180, 74, 0.1);
+  --warning-border: rgba(245, 180, 74, 0.3);
 
-  --facet-add-ink: #5ce0a8;
-  --facet-add-bg: #143026;
-  --facet-add-border: #245b46;
-  --facet-add-thread: #38c68b;
+  --facet-add: #4cc38a;
+  --facet-edit: #60a5fa;
+  --facet-rename: #a78bfa;
+  --facet-move: #f5b44a;
+  --facet-delete: #f87171;
+  --facet-rescued: #22d3ee;
+  --facet-cycle: #f472b6;
+  --facet-add-ink: #4cc38a;
+  --facet-delete-ink: #f97066;
+  --facet-add-wash: rgba(76, 195, 138, 0.08);
+  --facet-delete-wash: rgba(248, 113, 113, 0.08);
 
-  --facet-edit-ink: #4fd1ca;
-  --facet-edit-bg: #132e33;
-  --facet-edit-border: #235a63;
-  --facet-edit-thread: #38b2ac;
-
-  --facet-rename-ink: #7bb4f5;
-  --facet-rename-bg: #17283d;
-  --facet-rename-border: #2a4b73;
-  --facet-rename-thread: #5b9ce8;
-
-  --facet-move-ink: #f3af5b;
-  --facet-move-bg: #332412;
-  --facet-move-border: #63441e;
-  --facet-move-thread: #e69b3e;
-
-  --facet-delete-ink: #f28482;
-  --facet-delete-bg: #36191b;
-  --facet-delete-border: #6b2f32;
-  --facet-delete-thread: #e05d5b;
-
-  --facet-rescued-ink: #c79af2;
-  --facet-rescued-bg: #281b38;
-  --facet-rescued-border: #513573;
-  --facet-rescued-thread: #ae76e6;
-
-  --facet-cycle-ink: #f48ab6;
-  --facet-cycle-bg: #351726;
-  --facet-cycle-border: #6a2c4a;
-  --facet-cycle-thread: #df5c94;
-
-  --backdrop: rgba(6, 12, 16, 0.68);
-  --shadow-popover: 0 14px 32px -6px rgba(0, 0, 0, 0.52), 0 4px 12px -2px rgba(0, 0, 0, 0.34);
-  --shadow-modal: 0 24px 48px -8px rgba(0, 0, 0, 0.64);
-  --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.32);
-  --scrollbar-thumb: rgba(233, 240, 243, 0.2);
-  --scrollbar-thumb-hover: rgba(233, 240, 243, 0.34);
+  --backdrop: rgba(0, 0, 0, 0.56);
+  --shadow-control: none;
+  --shadow-card: none;
+  --shadow-popover: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 12px 32px rgba(0, 0, 0, 0.5);
+  --shadow-modal: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 24px 64px rgba(0, 0, 0, 0.6);
+  --highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.16);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.3);
 }
