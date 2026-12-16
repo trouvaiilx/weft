@@ -136,6 +136,11 @@ related:
 
 - **Status (`Confirmed`, user decision `2026-12-17`):** Through Stage 6c the desktop shell could create, open, import, export and share documents but not rename or delete one, because both need `weft-core` APIs that the Stage 6c freeze ruled out. The earlier plan to defer this past Stage 7 was replaced on `2026-12-17`: rename and delete are being built now as Stage 6d ([[2026-12-17-stage-6d-document-lifecycle]], `FR-033`, `FR-034`), before Stage 7.
 - **Decided behaviour ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]):** a rename is a synced, attributed edit of `root.title` (last-writer-wins on concurrent renames) that peers see as a document-level review digest entry; a delete is local only (unshare, flush pending edits, atomic removal of every file), peers keep their copies, and choosing Sync on a deleted document from a peer's catalog later re-downloads it as a fresh join.
+- **Confirmed `weft-core` boundaries (Task 2):**
+  - A deleted document cannot be restored from this computer. The ways back are importing a `.weft` exported earlier or choosing Sync on it from a peer that still shares it.
+  - A re-download after delete starts a fresh review frontier (`ReviewState::Synced`), so peer changes made before the re-download are not listed as unreviewed.
+  - Removing the renamed `docs/<id>.deleting.*` directory is best-effort. If Windows briefly holds a file in it, the directory stays on disk, invisible to the app, until the next start or document listing sweeps it.
+  - Two people renaming at the same time keep both values in the CRDT; everyone sees the same deterministic winner until someone renames again.
 - Until Stage 6d's final code commit is recorded in [[Development-Log]], the frozen Stage 6 code baseline remains `af009ac`, which has neither feature.
 
 ---

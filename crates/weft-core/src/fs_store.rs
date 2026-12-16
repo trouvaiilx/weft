@@ -23,6 +23,10 @@ const DOC_FILE: &str = "doc.automerge";
 const LAST_SEEN_FILE: &str = "last_seen.json";
 const SYNC_STATES_DIR: &str = "sync_states";
 const LOCAL_PROFILE_FILE: &str = "local_profile.json";
+/// Infix of a document directory renamed away by `delete_document` and awaiting removal (`ADR-0009`).
+const DELETING_MARKER: &str = ".deleting.";
+/// Bounded backoff for transient Windows `PermissionDenied` on `rename` (antivirus, indexer).
+const RENAME_RETRY_BACKOFFS_MS: [u64; 5] = [5, 10, 15, 20, 20];
 
 /// Encodes a `peer_key` deterministically as lowercase UTF-8 hex (`NFR-009`).
 ///
@@ -44,11 +48,13 @@ pub struct FsLocalStore {
 }
 
 impl FsLocalStore {
-    /// Initializes an `FsLocalStore` rooted at `root_dir`, creating directories and sweeping stale `*.tmp.*` files.
+    /// Initializes an `FsLocalStore` rooted at `root_dir`, creating directories and sweeping stale
+    /// `*.tmp.*` files and `docs/*.deleting.*` directories left by an interrupted delete.
     pub fn new(root_dir: impl Into<PathBuf>) -> Result<Self, WeftError> {
         let root_dir = root_dir.into();
         fs::create_dir_all(root_dir.join(DOCS_DIR))
             .map_err(|e| persistence_err("init_store", e))?;
+        sweep_deleting_dirs(&root_dir.join(DOCS_DIR));
         sweep_stale_temps_under(&root_dir);
         Ok(Self {
             root_dir,
@@ -189,6 +195,7 @@ impl LocalStore for FsLocalStore {
 
     fn list_document_ids(&self) -> Result<Vec<DocumentId>, WeftError> {
         let _guard = self.lock_writes("list_document_ids")?;
+        sweep_deleting_dirs(&self.docs_dir());
         sweep_stale_temps_under(&self.root_dir);
 
         let docs_dir = self.docs_dir();
@@ -217,6 +224,40 @@ impl LocalStore for FsLocalStore {
         }
         doc_ids.sort();
         Ok(doc_ids)
+    }
+
+    /// Deletes `docs/<doc_id>/` with a single directory rename as the commit point (`ADR-0009` §4):
+    /// 1. Rename `docs/<doc_id>/` to `docs/<doc_id>.deleting.<pid>.<counter>/`. From here on the
+    ///    document is neither listed nor loadable (`list_document_ids` only accepts bare UUIDs).
+    /// 2. `#[cfg(unix)]` sync `docs/` so the rename is durable.
+    /// 3. Best-effort `remove_dir_all` of the renamed directory; a leftover is swept by
+    ///    [`FsLocalStore::new`] or the next `list_document_ids`.
+    fn delete_document(&self, doc_id: &DocumentId) -> Result<(), WeftError> {
+        let _guard = self.lock_writes("delete_document")?;
+        let doc_dir = self.doc_dir(doc_id);
+        match fs::symlink_metadata(&doc_dir) {
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(persistence_err("delete_document", e)),
+        }
+
+        let pid = std::process::id();
+        let counter = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let doomed = self
+            .docs_dir()
+            .join(format!("{doc_id}{DELETING_MARKER}{pid}.{counter}"));
+        rename_with_retry("delete_document", &doc_dir, &doomed)?;
+
+        #[cfg(unix)]
+        {
+            let dir = fs::File::open(self.docs_dir())
+                .map_err(|e| persistence_err("delete_document", e))?;
+            dir.sync_all()
+                .map_err(|e| persistence_err("delete_document", e))?;
+        }
+
+        let _ = fs::remove_dir_all(&doomed);
+        Ok(())
     }
 }
 
@@ -295,24 +336,9 @@ fn atomic_write(operation: &str, final_path: &Path, payload: &[u8]) -> Result<()
     // Mandatory on Windows NTFS: release open file handle before calling `rename`.
     drop(tmp_file);
 
-    let backoffs_ms = [5u64, 10, 15, 20, 20];
-    let mut attempt = 0usize;
-    loop {
-        match fs::rename(&tmp_path, final_path) {
-            Ok(()) => break,
-            Err(e)
-                if cfg!(windows)
-                    && e.kind() == io::ErrorKind::PermissionDenied
-                    && attempt < backoffs_ms.len() =>
-            {
-                std::thread::sleep(std::time::Duration::from_millis(backoffs_ms[attempt]));
-                attempt += 1;
-            }
-            Err(e) => {
-                let _ = fs::remove_file(&tmp_path);
-                return Err(persistence_err(operation, e));
-            }
-        }
+    if let Err(e) = rename_with_retry(operation, &tmp_path, final_path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e);
     }
 
     #[cfg(unix)]
@@ -322,6 +348,45 @@ fn atomic_write(operation: &str, final_path: &Path, payload: &[u8]) -> Result<()
     }
 
     Ok(())
+}
+
+/// `fs::rename` with a bounded retry on transient Windows `PermissionDenied` (antivirus, indexer).
+fn rename_with_retry(operation: &str, from: &Path, to: &Path) -> Result<(), WeftError> {
+    let mut attempt = 0usize;
+    loop {
+        match fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(e)
+                if cfg!(windows)
+                    && e.kind() == io::ErrorKind::PermissionDenied
+                    && attempt < RENAME_RETRY_BACKOFFS_MS.len() =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(
+                    RENAME_RETRY_BACKOFFS_MS[attempt],
+                ));
+                attempt += 1;
+            }
+            Err(e) => return Err(persistence_err(operation, e)),
+        }
+    }
+}
+
+/// Best-effort removal of `docs/*.deleting.*` directories left by an interrupted `delete_document`.
+fn sweep_deleting_dirs(docs_dir: &Path) {
+    let Ok(entries) = fs::read_dir(docs_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let is_dir = entry.file_type().is_ok_and(|ft| ft.is_dir());
+        if is_dir
+            && entry
+                .file_name()
+                .to_string_lossy()
+                .contains(DELETING_MARKER)
+        {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
 }
 
 /// Best-effort removal of orphaned `*.tmp.*` files across root, `docs/`, `<doc_id>/`, and `sync_states/`.

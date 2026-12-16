@@ -2,7 +2,7 @@
 title: Synchronization Design
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-17
 tags:
   - weft
   - stage-3
@@ -17,6 +17,7 @@ related:
   - "[[Component-Design]]"
   - "[[ADR-0005-Local-Persistence-and-Crash-Recovery]]"
   - "[[ADR-0008-LAN-Transport-and-Frontend-Stack]]"
+  - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[Functional-Requirements]]"
   - "[[Non-Functional-Requirements]]"
   - "[[Acceptance-Criteria]]"
@@ -180,6 +181,12 @@ This guarantees deadlock-free convergence in all cases: (a) already-synced peers
    - `WeftService` ensures `doc_id` is loaded in `active_docs`, flushes any pending uncommitted local mutations (`flush_commit()` + `save_doc_bytes`), and loads `sync_states/<peer_key>.bin` if present (decoding with `automerge::sync::State::decode`).
    - `is_initial_pull` is `false` whenever `load_last_seen` is already `Some(_)`.
    - Upon completion (whether `converged == true` or interrupted), `last_seen_heads` is **never** modified (`FR-024`, `FR-030`). Remote changes merged into `doc.automerge` immediately transition `ReviewState` to `Unreviewed` when any remote or multi-author change exists between `last_seen_heads` and `current_heads` (`FR-025`).
+
+### 3.1 Renamed and Deleted Documents (Stage 6d, [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]])
+
+- **Rename travels like any edit:** `rename_document` commits a `root.title` write under the local `ActorId`; it syncs through the same `sync::State` rounds, and concurrent renames converge to one Automerge last-writer-wins title on every replica (`FR-033`, `NFR-001`). Catalogs (`SharedDocSummary.title`) show the renamed title.
+- **Delete is local and needs no protocol change:** `delete_document` first removes the document from `session_shared`, so a later inbound `SyncStart` is refused with `"document not shared"`. An in-flight session for the document fails with `DocumentNotFound` on its next step once the document leaves `active_docs`, and `finish_sync_session` returns early without writing, so a delete is never undone by a late round (`FR-034`).
+- **Re-sync after delete is a fresh join:** choosing Sync on that document in a peer's catalog later finds no local bytes and no `last_seen`, so it runs as a first-time pull (item 1 above) and opens in `ReviewState::Synced` with full history. No deletion list is kept and `crates/weft-sync` is unchanged.
 
 ---
 

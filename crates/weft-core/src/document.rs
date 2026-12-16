@@ -103,6 +103,25 @@ impl WeftDocument {
         self.doc.get_actor().to_hex_string()
     }
 
+    /// Renames the document by writing `root.title` (`FR-033`, `ADR-0009`).
+    ///
+    /// Trims `new_title` and rejects a blank one like [`WeftDocument::create_document`].
+    /// Writes nothing and returns `Ok(false)` when the trimmed title equals the current one;
+    /// returns `Ok(true)` when a pending `root.title` operation was written.
+    pub fn set_title(&mut self, new_title: &str) -> Result<bool, WeftError> {
+        let trimmed = new_title.trim();
+        if trimmed.is_empty() {
+            return Err(WeftError::InvalidOperation(
+                "document title cannot be blank".into(),
+            ));
+        }
+        if self.title()? == trimmed {
+            return Ok(false);
+        }
+        self.doc.put(ROOT, TITLE_KEY, trimmed).map_err(crdt_err)?;
+        Ok(true)
+    }
+
     /// Reads the document-level scalar `title` via `&self` `ReadDoc::get`.
     pub fn title(&self) -> Result<String, WeftError> {
         match self.doc.get(ROOT, TITLE_KEY).map_err(crdt_err)? {

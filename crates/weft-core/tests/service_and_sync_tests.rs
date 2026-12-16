@@ -86,6 +86,9 @@ impl LocalStore for SharedInMemoryStore {
     fn list_document_ids(&self) -> Result<Vec<DocumentId>, WeftError> {
         self.0.list_document_ids()
     }
+    fn delete_document(&self, doc_id: &DocumentId) -> Result<(), WeftError> {
+        self.0.delete_document(doc_id)
+    }
 }
 
 fn block_on<F: Future>(fut: F) -> F::Output {
