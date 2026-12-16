@@ -2,7 +2,7 @@
 title: Architecture Overview
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-17
 tags:
   - weft
   - stage-3
@@ -24,11 +24,12 @@ related:
   - "[[2026-12-09-weft-design]]"
   - "[[System-Context]]"
   - "[[Component-Design]]"
+  - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
 ---
 
 # Architecture Overview
 
-> **Status:** `Proposed` (Establishes Stage 3 layered software architecture realizing `OBJ-2`–`OBJ-5`, [[Functional-Requirements]] `FR-001`..`FR-032`, and [[Non-Functional-Requirements]] `NFR-001`..`NFR-012`; specific internal algorithms and backends are finalized in Stage 3b ADRs `ADR-0002`–`ADR-0008` and Stage 3d subsystem specs.)
+> **Status:** `Proposed` (Establishes Stage 3 layered software architecture realizing `OBJ-2`–`OBJ-5`, [[Functional-Requirements]] `FR-001`..`FR-034`, and [[Non-Functional-Requirements]] `NFR-001`..`NFR-012`; specific internal algorithms and backends are finalized in Stage 3b ADRs `ADR-0002`–`ADR-0008` and Stage 3d subsystem specs.)
 
 Weft implements a **review-oriented, offline-first synchronization layer** for hierarchical plain-text documents in Rust on top of `automerge 0.12.0` (`[SRC-17]`). Its central architectural constraint is keeping every document model, CRDT wrapper, deterministic tree projection, semantic diff engine, and personal `last_seen_heads` review tracker inside a pure, UI-independent Rust core (`weft-core`), while isolating LAN peer transport (`weft-sync`), automated evaluation (`weft-eval`), and the cross-platform Tauri desktop shell (`apps/desktop`) into outer adapter and presentation layers ([[2026-12-09-weft-design]] §5.8).
 
@@ -156,3 +157,4 @@ Stage 3 resolves open architectural questions (`OQ-01`..`OQ-04`, `OQ-06`..`OQ-08
 | `OQ-07`: `LocalUserId`, `ActorId`, `actors` directory & `Author` | [[ADR-0006-Identity-Attribution-and-Automerge-Author]] | [[Identity-and-Attribution]] | `weft-core` (`LocalProfile`, attribution extractor) |
 | `OQ-08`: Hybrid semantic diff classification & multi-label F1 scoring | [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]] | [[Review-and-Semantic-Diff-Design]] | `weft-core` (`compute_digest`), `weft-eval` |
 | `OQ-06`: LAN transport framing (`tokio-tungstenite`, `mdns-sd`) & Tauri/React stack | [[ADR-0008-LAN-Transport-and-Frontend-Stack]] | [[Synchronization-Design]], [[Persistence-and-Transport]] | `weft-sync`, `apps/desktop` |
+| Stage 6d: document rename attribution, local-only delete & re-sync behaviour (`FR-033`, `FR-034`) | [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] | [[Data-Model]], [[Persistence-and-Transport]], [[Review-and-Semantic-Diff-Design]] | `weft-core` (`rename_document`, `delete_document`, `LocalStore`), `apps/desktop` |

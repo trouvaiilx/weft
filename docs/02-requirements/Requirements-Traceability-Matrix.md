@@ -2,7 +2,7 @@
 title: Requirements Traceability Matrix
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-17
 tags:
   - weft
   - stage-2
@@ -41,6 +41,7 @@ related:
   - "[[ADR-0006-Identity-Attribution-and-Automerge-Author]]"
   - "[[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]]"
   - "[[ADR-0008-LAN-Transport-and-Frontend-Stack]]"
+  - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[Work-Breakdown-Structure]]"
   - "[[Milestones-and-Roadmap]]"
   - "[[Definition-of-Done]]"
@@ -54,18 +55,18 @@ related:
 
 # Requirements Traceability Matrix
 
-> **Status:** `Proposed` (Stage 0–5 baseline counts, bidirectional parity checks, `ADR-0001`..`ADR-0008` mappings, `WBS-0`..`WBS-7` / `M0`..`M7c` bindings, and `TEST-001`..`TEST-048` verification mappings are `Confirmed` by automated cross-reference audit; forward bindings to `Proposed` requirements, Stage 6 product code `WBS-5.1`–`WBS-5.5`, unresolved `OQ-05` / `OQ-06` gates, and Stage 7 execution in [[Evaluation-Results]] remain `Proposed` / `Pending Stage 7 Execution`.)
+> **Status:** `Proposed` (Stage 0–5 baseline counts, bidirectional parity checks, `ADR-0001`..`ADR-0009` mappings, `WBS-0`..`WBS-7` / `M0`..`M7c` bindings (including Stage 6d `WBS-5.6` / `M7a.1`), and `TEST-001`..`TEST-053` verification mappings are `Confirmed` by automated cross-reference audit; forward bindings to `Proposed` requirements, Stage 6 product code `WBS-5.1`–`WBS-5.6`, unresolved `OQ-05` / `OQ-06` gates, and Stage 7 execution in [[Evaluation-Results]] remain `Proposed` / `Pending Stage 7 Execution`.)
 
-This matrix anchors Weft's Stage 0–5 engineering baseline (`OBJ-2`), linking every approved project objective (`OBJ-1`..`OBJ-7`) from [[Project-Charter]] through canonical actors (`ACT-1`..`ACT-5`), actor-goal use cases (`UC-001`..`UC-036`), atomic requirements (`FR-001`..`FR-032`, `NFR-001`..`NFR-012`), acceptance criteria (`AC-001`..`AC-044`), Stage 3 architecture/ADRs (`ADR-0002`..`ADR-0008`), and Stage 5 verification protocols (`TEST-001`..`TEST-048`) to Stage 7 evaluation evidence.
+This matrix anchors Weft's Stage 0–5 engineering baseline (`OBJ-2`), linking every approved project objective (`OBJ-1`..`OBJ-7`) from [[Project-Charter]] through canonical actors (`ACT-1`..`ACT-5`), actor-goal use cases (`UC-001`..`UC-039`), atomic requirements (`FR-001`..`FR-034`, `NFR-001`..`NFR-012`), acceptance criteria (`AC-001`..`AC-047`), architecture/ADRs (`ADR-0002`..`ADR-0009`), and verification protocols (`TEST-001`..`TEST-053`) to Stage 7 evaluation evidence. Stage 6d (`2026-12-17`) added `FR-033`, `FR-034`, `UC-037`..`UC-039`, `AC-045`..`AC-047`, `ADR-0009` and `TEST-049`..`TEST-053`.
 
 ```mermaid
 flowchart LR
   OBJ["Objectives (OBJ-1..OBJ-7)"] --> ACT["Actors (ACT-1..ACT-5)"]
-  ACT --> UC["Use Cases (UC-001..UC-036)"]
+  ACT --> UC["Use Cases (UC-001..UC-039)"]
   UC --> REQ["Requirements (FR-001..032 / NFR-001..012)"]
-  REQ --> AC["Acceptance Criteria (AC-001..AC-044)"]
-  AC --> ADR["Stage 3 Architecture and ADRs (ADR-0002..ADR-0008)"]
-  ADR --> VER["Stage 5 Tests and Protocols (TEST-001..TEST-048)"]
+  REQ --> AC["Acceptance Criteria (AC-001..AC-047)"]
+  AC --> ADR["Architecture and ADRs (ADR-0002..ADR-0009)"]
+  ADR --> VER["Tests and Protocols (TEST-001..TEST-053)"]
   VER --> EV["Evaluation Results (Pending Stage 7 Execution)"]
 ```
 
@@ -80,20 +81,20 @@ Every approved objective in [[Project-Charter]] maps explicitly to project stake
 | Objective ID | Objective Summary ([[Project-Charter]]) | Stakeholders & Actors | Covered Use Cases | Covered FRs & NFRs | Verification & Evaluation Evidence |
 |---|---|---|---|---|---|
 | **OBJ-1** | Review existing literature & related systems on CRDTs, local-first software, and collaborative change tracking; identify the gap Weft addresses. | FYP Team, Supervisor & Examiners; indirect `ACT-1`, `ACT-3`, `ACT-4` | Informs entire Stage 2 catalogue; directly anchors privacy/local-first expectations in `UC-012`, `UC-015`, `UC-020` | Stage 1 gap basis for `FR-001`..`FR-032`; directly linked to `NFR-010` | **Stage 1 (`Confirmed`):** [[Research-Plan]], [[Source-Register]] (`SRC-01`–`SRC-28`, `2026-12-09`), [[Literature-Review]], [[Related-Systems-Review]] Problem-Gap Statement. **Stage 5–7 (`Proposed`):** [[Test-Strategy]] (`TEST-042`, `AC-042` static endpoint & log-redaction audit), [[Evaluation-Results]]. |
-| **OBJ-2** | Specify requirements (>= 30 use cases) and design a layered architecture with a UI-independent Rust core and Tauri desktop client. | FYP Team, Supervisor & Examiners; `ACT-1`, `ACT-2`, `ACT-3`, `ACT-4`, `ACT-5` | All `UC-001`..`UC-036` (36 UCs); directly exercises `FR-004`/`FR-032`/`NFR-008`/`NFR-009` in `UC-001`, `UC-002`, `UC-018`, `UC-019`, `UC-020`, `UC-036` | `FR-004`, `FR-032`; `NFR-008`, `NFR-009` (plus Stage 2 requirements suite `FR-001`..`FR-032`, `NFR-001`..`NFR-012`) | **Stage 2–4 (`Confirmed` artifacts; `Proposed` specs):** 36-UC catalogue (`UC-001`..`UC-036`), [[Use-Case-Diagram]], this RTM, [[Architecture-Overview]], [[System-Context]], [[Component-Design]], [[ADR-0008-LAN-Transport-and-Frontend-Stack]], [[Work-Breakdown-Structure]], [[Definition-of-Done]]. **Stage 5–7 (`Proposed`):** `TEST-004`, `TEST-032`, `TEST-040`, `TEST-041` (`cargo tree -p weft-core` zero-Tauri check, `cargo test -p weft-eval`, cross-OS Windows/macOS/Linux matrix) -> [[Evaluation-Results]]. |
+| **OBJ-2** | Specify requirements (>= 30 use cases) and design a layered architecture with a UI-independent Rust core and Tauri desktop client. | FYP Team, Supervisor & Examiners; `ACT-1`, `ACT-2`, `ACT-3`, `ACT-4`, `ACT-5` | All `UC-001`..`UC-039` (39 UCs); directly exercises `FR-004`/`FR-032`/`NFR-008`/`NFR-009` in `UC-001`, `UC-002`, `UC-018`, `UC-019`, `UC-020`, `UC-036` | `FR-004`, `FR-032`; `NFR-008`, `NFR-009` (plus requirements suite `FR-001`..`FR-034`, `NFR-001`..`NFR-012`) | **Stage 2–4 (`Confirmed` artifacts; `Proposed` specs):** 39-UC catalogue (`UC-001`..`UC-039`), [[Use-Case-Diagram]], this RTM, [[Architecture-Overview]], [[System-Context]], [[Component-Design]], [[ADR-0008-LAN-Transport-and-Frontend-Stack]], [[Work-Breakdown-Structure]], [[Definition-of-Done]]. **Stage 5–7 (`Proposed`):** `TEST-004`, `TEST-032`, `TEST-040`, `TEST-041` (`cargo tree -p weft-core` zero-Tauri check, `cargo test -p weft-eval`, cross-OS Windows/macOS/Linux matrix) -> [[Evaluation-Results]]. |
 | **OBJ-3** | Design a data model for hierarchical documents on Automerge supporting structural operations (`add`/`create`, `edit`, `rename`, `delete`, `move`). | FYP Team; `ACT-1`, `ACT-2`, `ACT-3`, `ACT-4`, `ACT-5` | `UC-001`..`UC-015`, `UC-021`..`UC-032`, `UC-036` | `FR-001`..`FR-003`, `FR-005`..`FR-014`, `FR-021`..`FR-023`; `NFR-001`..`NFR-004` | **Stage 3 (`Proposed` / Spike-Validated):** [[Data-Model]], [[ADR-0002-Flat-Node-Map-and-Fractional-Indexing]], [[ADR-0003-Move-Tree-Cycle-Resolution-and-Child-Rescue]], [[ADR-0005-Local-Persistence-and-Crash-Recovery]], and `spikes/move-tree-spike/` (`5/5` tests incl. 256-case `proptest`). **Stage 5–7 (`Proposed`):** `TEST-001`..`TEST-003`, `TEST-005`..`TEST-014`, `TEST-021`..`TEST-023`, `TEST-033`..`TEST-036`, `TEST-046`, `TEST-048` in [[Test-Strategy]] & [[Correctness-Evaluation]] -> [[Evaluation-Results]]. |
-| **OBJ-4** | Implement the synchronization and review layer, including per-user `last-seen` state, attributed change digests, and semantic tree diff. | FYP Team; `ACT-1`, `ACT-2`, `ACT-3`, `ACT-4`, `ACT-5` | `UC-001`..`UC-020`, `UC-023`..`UC-032` | `FR-002`, `FR-008`, `FR-012`, `FR-014`, `FR-015`..`FR-020`, `FR-023`, `FR-024`..`FR-030`; `NFR-003`, `NFR-004`, `NFR-007`, `NFR-010` | **Stage 3 (`Proposed` / Spike-Validated):** [[Synchronization-Design]], [[Review-and-Semantic-Diff-Design]], [[Identity-and-Attribution]], [[Persistence-and-Transport]], [[ADR-0004-Rationale-Batch-Metadata-Schema]], [[ADR-0005-Local-Persistence-and-Crash-Recovery]], [[ADR-0006-Identity-Attribution-and-Automerge-Author]], [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]], [[ADR-0008-LAN-Transport-and-Frontend-Stack]]. **Stage 5–7 (`Proposed`):** `TEST-015`..`TEST-020`, `TEST-024`..`TEST-030`, `TEST-039`, `TEST-042`, `TEST-045`..`TEST-048` in [[Test-Strategy]] -> [[Evaluation-Results]]. |
+| **OBJ-4** | Implement the synchronization and review layer, including per-user `last-seen` state, attributed change digests, and semantic tree diff. | FYP Team; `ACT-1`, `ACT-2`, `ACT-3`, `ACT-4`, `ACT-5` | `UC-001`..`UC-020`, `UC-023`..`UC-032`, `UC-037`..`UC-039` | `FR-002`, `FR-008`, `FR-012`, `FR-014`, `FR-015`..`FR-020`, `FR-023`, `FR-024`..`FR-030`, `FR-033`, `FR-034`; `NFR-003`, `NFR-004`, `NFR-007`, `NFR-010` | **Stage 3 (`Proposed` / Spike-Validated):** [[Synchronization-Design]], [[Review-and-Semantic-Diff-Design]], [[Identity-and-Attribution]], [[Persistence-and-Transport]], [[ADR-0004-Rationale-Batch-Metadata-Schema]], [[ADR-0005-Local-Persistence-and-Crash-Recovery]], [[ADR-0006-Identity-Attribution-and-Automerge-Author]], [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]], [[ADR-0008-LAN-Transport-and-Frontend-Stack]], [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]. **Stage 5–7 (`Proposed`):** `TEST-015`..`TEST-020`, `TEST-024`..`TEST-030`, `TEST-039`, `TEST-042`, `TEST-045`..`TEST-053` in [[Test-Strategy]] -> [[Evaluation-Results]]. |
 | **OBJ-5** | Evaluate the system for correctness (convergence under random offline edits), performance (sync time, memory, storage growth), and diff accuracy. | FYP Team, Supervisor & Examiners; `ACT-1`, `ACT-2`, `ACT-5` | `UC-003`, `UC-008`, `UC-009`, `UC-021`, `UC-022`, `UC-023`, `UC-026`, `UC-027`, `UC-029`, `UC-036` | `FR-021`, `FR-022`, `FR-032`; `NFR-001`, `NFR-002`, `NFR-005`, `NFR-006`, `NFR-011` | **Stage 5 Protocols (`Proposed`):** [[Correctness-Evaluation]] (`TEST-033`, `TEST-034`), [[Performance-Evaluation]] (`TEST-037`, `50/500/2,000` × `100/1,000/10,000`), [[Diff-Accuracy-Evaluation]] (`TEST-038`, multi-label micro-F1 oracle), [[Test-Strategy]] (`TEST-032`, `TEST-043`). **Stage 7 (`Pending Stage 7 Execution`):** [[Evaluation-Results]]. |
 | **OBJ-6** | Evaluate usability through a small user study comparing change-identification speed and accuracy against a conventional approach. | Usability Volunteers (~8–12, ethics-gated), Supervisor & Examiners, FYP Team; `ACT-1`, `ACT-3`, `ACT-5` | `UC-025`, `UC-026`, `UC-028`, `UC-033`, `UC-034`, `UC-035` | `FR-031`; `NFR-012` | **Stage 5 Protocol (`Proposed`, ethics-gated on `OQ-05`):** [[Usability-Study-Plan]] (`TEST-031` offline mode check + `TEST-044` counterbalanced `Review` vs. `SilentMerge` timing, `what`/`where`/`who`/`why` accuracy, SUS, and debrief). **Stage 7 (`Pending Stage 7 Execution`):** [[Evaluation-Results]]. |
 | **OBJ-7** | Document findings, limitations, and design trade-offs of the approach. | FYP Team, Supervisor & Examiners; `ACT-1`, `ACT-2`, `ACT-3`, `ACT-5` | `UC-016`, `UC-024`, `UC-028`, `UC-029`, `UC-036` | `FR-028`; `NFR-007`, `NFR-011` (plus trust/scale/ethics constraints in [[Open-Questions-and-Assumptions]] & [[Risk-Register]]) | **Stage 3–5 Foundations (`Proposed`):** Unauthenticated LAN trust bounds in [[Identity-and-Attribution]], sample limitations in [[Usability-Study-Plan]], ambiguity taxonomy in [[Diff-Accuracy-Evaluation]], and `TEST-039`/`TEST-043`. **Stage 7 (`Pending Stage 7 Execution`):** `WBS-7.1`–`WBS-7.2` in [[Evaluation-Results]] & BIT304 final report (`OQ-05`). |
 
 ---
 
-## 2. Full Forward Traceability Matrix (`FR-001`..`FR-032` & `NFR-001`..`NFR-012`)
+## 2. Full Forward Traceability Matrix (`FR-001`..`FR-034` & `NFR-001`..`NFR-012`)
 
 Every requirement in [[Functional-Requirements]] and [[Non-Functional-Requirements]] traces strictly to upstream objectives/actors/use cases and downstream acceptance criteria, verification tests, and evaluation evidence.
 
-### 2.1 Functional Requirements Forward Traceability (`FR-001`..`FR-032`)
+### 2.1 Functional Requirements Forward Traceability (`FR-001`..`FR-034`)
 
 > **Actor note:** For FRs whose statements name only primary or infrastructure actors, the `Actors` column records the exact union of participating `ACT-*` values from the FR specification and its linked use cases in [[Use-Case-Catalogue]].
 
@@ -131,6 +132,8 @@ Every requirement in [[Functional-Requirements]] and [[Non-Functional-Requiremen
 | **FR-030:** Snapshot-Locked "Mark Reviewed" Action | `Proposed` / `Must` / `MVP` | `OBJ-4` | `ACT-1`, `ACT-2`, `ACT-3`, `ACT-4` | `UC-031`, `UC-032` | `AC-030` | [[ADR-0005-Local-Persistence-and-Crash-Recovery]], [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]], [[Review-and-Semantic-Diff-Design]] | [[Test-Strategy]]: `TEST-030` (`target_heads` `H1` vs. `H2` lock) | [[Correctness-Evaluation]], [[Evaluation-Results]] |
 | **FR-031:** Portable `.weft` Backup Export/Import and Silent-Merge Study Mode Toggle | `Proposed` / `Should` / `Evaluation / Extended` | `OBJ-6` | `ACT-1`, `ACT-3`, `ACT-5` | `UC-033`, `UC-034`, `UC-035` | `AC-031` | [[ADR-0005-Local-Persistence-and-Crash-Recovery]], [[ADR-0008-LAN-Transport-and-Frontend-Stack]], [[Persistence-and-Transport]] | [[Test-Strategy]]: `TEST-031` (`.weft` v1 round-trip + `StudyMode` toggle) | [[Usability-Study-Plan]] (`OQ-05`), [[Evaluation-Results]] |
 | **FR-032:** Headless Evaluation and Scenario Runner API in `weft-core` / `weft-eval` | `Proposed` / `Must` / `Evaluation / Extended` | `OBJ-2`, `OBJ-5` | `ACT-5` | `UC-036` | `AC-032` | [[ADR-0008-LAN-Transport-and-Frontend-Stack]], [[Component-Design]] | [[Test-Strategy]]: `TEST-032` (`cargo test/bench -p weft-eval`) | [[Correctness-Evaluation]], [[Performance-Evaluation]], [[Diff-Accuracy-Evaluation]], [[Evaluation-Results]] |
+| **FR-033:** Rename a Document as an Attributed, Synced Title Edit (Stage 6d) | `Proposed` / `Should` / `MVP` | `OBJ-3`, `OBJ-4` | `ACT-1`, `ACT-2`, `ACT-3` | `UC-037`, `UC-038` | `AC-045`, `AC-046` | [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]], [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]], [[Data-Model]], [[Review-and-Semantic-Diff-Design]] | [[Test-Strategy]]: `TEST-049`, `TEST-050`, `TEST-051`, `TEST-053` | [[Diff-Accuracy-Evaluation]] (Category G), [[Development-Log]] |
+| **FR-034:** Delete a Document from This Computer Only (Stage 6d) | `Proposed` / `Should` / `MVP` | `OBJ-3`, `OBJ-4` | `ACT-1`, `ACT-3`, `ACT-4` | `UC-039` | `AC-047` | [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]], [[ADR-0005-Local-Persistence-and-Crash-Recovery]], [[Persistence-and-Transport]], [[Synchronization-Design]] | [[Test-Strategy]]: `TEST-052`, `TEST-053` | [[Development-Log]] |
 
 ### 2.2 Non-Functional Requirements Forward Traceability (`NFR-001`..`NFR-012`)
 
@@ -151,7 +154,7 @@ Every requirement in [[Functional-Requirements]] and [[Non-Functional-Requiremen
 
 ---
 
-## 3. Reverse Use-Case Traceability Index (`UC-001`..`UC-036`)
+## 3. Reverse Use-Case Traceability Index (`UC-001`..`UC-039`)
 
 Every use case in [[Use-Case-Catalogue]] traces cleanly to canonical actors, requirements, acceptance criteria, and epistemic standing with zero dangling flows:
 
@@ -193,6 +196,9 @@ Every use case in [[Use-Case-Catalogue]] traces cleanly to canonical actors, req
 | `UC-034` Import or restore a document from a local `.weft` backup file | 5. Data Portability & Evaluation Support | `ACT-1`, `ACT-3` | `FR-031` | `AC-031` | `Proposed` |
 | `UC-035` Toggle Silent-Merge Study Mode for controlled usability evaluation | 5. Data Portability & Evaluation Support | `ACT-1`, `ACT-5` | `FR-031`; `NFR-012` | `AC-031`, `AC-044` | `Proposed` |
 | `UC-036` Execute reproducible convergence, benchmark, and diff-accuracy suites | 5. Data Portability & Evaluation Support | `ACT-5` | `FR-032`; `NFR-001`, `NFR-002`, `NFR-005`, `NFR-006`, `NFR-008`, `NFR-011` | `AC-032`, `AC-033`, `AC-034`, `AC-037`, `AC-038`, `AC-040`, `AC-043` | `Proposed` |
+| `UC-037` Rename a document | 6. Document Lifecycle Maintenance | `ACT-1`, `ACT-3` | `FR-033`; `NFR-001`, `NFR-007`, `NFR-010` | `AC-045` | `Proposed` |
+| `UC-038` Review a peer's document rename | 6. Document Lifecycle Maintenance | `ACT-1`, `ACT-2`, `ACT-3` | `FR-033`, `FR-025`, `FR-028`, `FR-030`; `NFR-006`, `NFR-007` | `AC-046` | `Proposed` |
+| `UC-039` Delete a document from this computer | 6. Document Lifecycle Maintenance | `ACT-1`, `ACT-3`, `ACT-4` | `FR-034`; `NFR-004`, `NFR-010` | `AC-047` | `Proposed` |
 
 ---
 
@@ -203,21 +209,21 @@ Every use case in [[Use-Case-Catalogue]] traces cleanly to canonical actors, req
 | Artifact Class | Canonical Location | Verified Count | Breakdown & Coverage Result |
 |---|---|---|---|
 | **Project Objectives** | [[Project-Charter]] | **7** (`OBJ-1`..`OBJ-7`) | **0 uncovered objectives** (7/7 covered across Stage 1–5 deliverables and Stage 7 targets) |
-| **System Actors** | [[Stakeholders-and-Actors]] | **5** (`ACT-1`..`ACT-5`) | **0 unused actors** (`ACT-1`: 35 UCs, `ACT-2`: 12 UCs, `ACT-3`: 16 UCs, `ACT-4`: 8 UCs, `ACT-5`: 5 UCs; exact match with [[Use-Case-Diagram]]) |
-| **Use Cases** | [[Use-Case-Catalogue]] | **36** (`UC-001`..`UC-036`) | Exceeds `>= 30` target without padding; 5 `Approved`, 31 `Proposed`; all 36 contain all 12 mandatory sections and link to FR/NFR + AC |
-| **Functional Requirements** | [[Functional-Requirements]] | **32** (`FR-001`..`FR-032`) | **0 orphaned FRs**; `Must`: 25, `Should`: 6, `Could`: 1; `MVP`: 24, `Evaluation / Extended`: 8; `Approved`: 10, `Proposed`: 22; 100% bound to ADRs and `TEST-*` |
+| **System Actors** | [[Stakeholders-and-Actors]] | **5** (`ACT-1`..`ACT-5`) | **0 unused actors** (`ACT-1`: 38 UCs, `ACT-2`: 13 UCs, `ACT-3`: 19 UCs, `ACT-4`: 9 UCs, `ACT-5`: 5 UCs; exact match with [[Use-Case-Diagram]]) |
+| **Use Cases** | [[Use-Case-Catalogue]] | **39** (`UC-001`..`UC-039`) | Exceeds `>= 30` target without padding; 5 `Approved`, 34 `Proposed`; all 39 contain all 12 mandatory sections and link to FR/NFR + AC |
+| **Functional Requirements** | [[Functional-Requirements]] | **34** (`FR-001`..`FR-034`) | **0 orphaned FRs**; `Must`: 25, `Should`: 8, `Could`: 1; `MVP`: 26, `Evaluation / Extended`: 8; `Approved`: 10, `Proposed`: 24; 100% bound to ADRs and `TEST-*` |
 | **Non-Functional Requirements** | [[Non-Functional-Requirements]] | **12** (`NFR-001`..`NFR-012`) | **0 orphaned NFRs**; `Must`: 9, `Should`: 3, `Could`: 0; `MVP`: 7, `Evaluation / Extended`: 5; `Approved`: 4, `Proposed`: 8; 100% bound to ADRs and `TEST-*` |
-| **Acceptance Criteria** | [[Acceptance-Criteria]] | **44** (`AC-001`..`AC-044`) | **0 orphaned ACs**; `AC-001`..`AC-032` map 1:1 to `FR-001`..`FR-032`; `AC-033`..`AC-044` map 1:1 to `NFR-001`..`NFR-012` |
-| **Architecture Specs & ADRs** | [[Architecture-Overview]], [[Component-Design]] | **16** (8 core/subsystem + 8 ADRs) | `ADR-0001`–`ADR-0008` resolve `OQ-01`..`OQ-04`, `OQ-07`, `OQ-08`, and baseline crate pins (`OQ-06`); `ADR-0003`/`ADR-0004` spike-validated (`5/5` tests passing) |
-| **Planning & Risk Artifacts** | [[Work-Breakdown-Structure]] | **4** (`WBS-0`..`WBS-7`, `M0`..`M7c`, `RISK-01`..`RISK-12`, DoD) | Vertical slices `WBS-5.1`–`WBS-5.5` and Stage 7 `WBS-6`–`WBS-7` fully gated by [[Definition-of-Done]] |
-| **Verification & Evaluation Plans** | [[Test-Strategy]] | **6** (`TEST-001`..`TEST-048` + 5 protocols/templates) | 100% of `FR-001`..`FR-032`, `NFR-001`..`NFR-012`, and `AC-001`..`AC-044` bound to concrete `TEST-*` suites; [[Evaluation-Results]] explicitly `Pending Stage 7 Execution` |
+| **Acceptance Criteria** | [[Acceptance-Criteria]] | **47** (`AC-001`..`AC-047`) | **0 orphaned ACs**; `AC-001`..`AC-032` map 1:1 to `FR-001`..`FR-032`; `AC-033`..`AC-044` map 1:1 to `NFR-001`..`NFR-012`; `AC-045`, `AC-046` verify `FR-033` and `AC-047` verifies `FR-034` |
+| **Architecture Specs & ADRs** | [[Architecture-Overview]], [[Component-Design]] | **17** (8 core/subsystem + 9 ADRs) | `ADR-0001`–`ADR-0008` resolve `OQ-01`..`OQ-04`, `OQ-07`, `OQ-08`, and baseline crate pins (`OQ-06`); `ADR-0009` records the Stage 6d document lifecycle decisions; `ADR-0003`/`ADR-0004` spike-validated (`5/5` tests passing) |
+| **Planning & Risk Artifacts** | [[Work-Breakdown-Structure]] | **4** (`WBS-0`..`WBS-7`, `M0`..`M7c` incl. `M7a.1`, `RISK-01`..`RISK-13`, DoD) | Vertical slices `WBS-5.1`–`WBS-5.6` and Stage 7 `WBS-6`–`WBS-7` fully gated by [[Definition-of-Done]] |
+| **Verification & Evaluation Plans** | [[Test-Strategy]] | **6** (`TEST-001`..`TEST-053` + 5 protocols/templates) | 100% of `FR-001`..`FR-034`, `NFR-001`..`NFR-012`, and `AC-001`..`AC-047` bound to concrete `TEST-*` suites; [[Evaluation-Results]] explicitly `Pending Stage 7 Execution` |
 
 ### 4.2 Cross-Reference & Scope Hygiene Findings (`Confirmed`)
 
-1. **Zero Orphaned or Dangling Identifiers:** Bidirectional verification confirms 100% parity between `FR-001`..`FR-032` <-> `UC-001`..`UC-036`, `NFR-001`..`NFR-012` <-> `UC-001`..`UC-036`, `AC-001`..`AC-044` -> `FR/NFR` & `UC`, `ADR-0002`..`ADR-0008` -> `FR/NFR`, and `TEST-001`..`TEST-048` -> `FR/NFR` & `AC`.
+1. **Zero Orphaned or Dangling Identifiers:** Bidirectional verification confirms 100% parity between `FR-001`..`FR-034` <-> `UC-001`..`UC-039`, `NFR-001`..`NFR-012` <-> `UC-001`..`UC-039`, `AC-001`..`AC-047` -> `FR/NFR` & `UC`, `ADR-0002`..`ADR-0009` -> `FR/NFR`, and `TEST-001`..`TEST-053` -> `FR/NFR` & `AC`.
 2. **Stage 0–5 Identifier Harmonization:** Harmonized three-digit `UC-001..`, four-digit `ADR-0001..`, `WBS-0..7`, `M0..M7`, `RISK-01..12`, and `TEST-001..` in [[Documentation-Conventions]] and synchronized [[00-Home]], [[Open-Questions-and-Assumptions]], and [[Change-Log]].
 3. **Zero Out-of-Scope Leaks:** Automated scans confirm zero occurrences of excluded capabilities from [[Scope-and-Boundaries]] and [[Requirements-Overview]] §5 (`cloud relay`, `user account`, `selective revert`, `infer why`, `pre-merge gate`) inside [[Functional-Requirements]], [[Use-Case-Catalogue]], or Stage 3–5 specs, and zero `Admin`/`Auth` actors in [[Use-Case-Diagram]].
-4. **Testability & Non-Fabrication Guard:** Zero unqualified vague adjectives (`fast`, `seamless`, `user-friendly`, `efficient`, `secure`) appear in `FR-001`..`FR-032`; zero arbitrary numeric latency/throughput pass thresholds are invented ahead of `criterion` characterization (`NFR-005`, `ASM-01`); zero calendar deadlines appear in [[Milestones-and-Roadmap]]; and [[Evaluation-Results]] holds zero fabricated Stage 7 measurements.
+4. **Testability & Non-Fabrication Guard:** Zero unqualified vague adjectives (`fast`, `seamless`, `user-friendly`, `efficient`, `secure`) appear in `FR-001`..`FR-034`; zero arbitrary numeric latency/throughput pass thresholds are invented ahead of `criterion` characterization (`NFR-005`, `ASM-01`); zero calendar deadlines appear in [[Milestones-and-Roadmap]]; and [[Evaluation-Results]] holds zero fabricated Stage 7 measurements.
 5. **Vault Wikilink Integrity:** Every internal Obsidian wikilink across `docs/00-*` through `docs/05-*` resolves cleanly against existing `.md` notes inside `docs/`.
 
 ### 4.3 Open-Question Resolution & Stage 6 Handoff (`Open-Questions-and-Assumptions`)
