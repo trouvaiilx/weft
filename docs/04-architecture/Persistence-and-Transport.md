@@ -2,7 +2,7 @@
 title: Persistence and Transport
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-17
 tags:
   - weft
   - stage-3
@@ -17,6 +17,7 @@ related:
   - "[[Component-Design]]"
   - "[[ADR-0005-Local-Persistence-and-Crash-Recovery]]"
   - "[[ADR-0008-LAN-Transport-and-Frontend-Stack]]"
+  - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[Functional-Requirements]]"
   - "[[Non-Functional-Requirements]]"
   - "[[Acceptance-Criteria]]"
@@ -48,6 +49,7 @@ Platform user-data directory discovery (e.g., via Tauri path resolution) occurs 
         ├── last_seen.json                    # JSON map: { "<local_user_id_uuid>": ["<change_hash_hex>", ...] }
         └── sync_states/
             └── <peer_key_hex>.bin            # Raw automerge::sync::State::encode() bytes
+    (transient) <doc_id_uuid>.deleting.<pid>.<counter>/   # Renamed away by delete_document; swept (§2.3)
 ```
 
 ### 1.1 Isolation & Cross-OS `peer_key` Filename Sanitization
@@ -70,7 +72,7 @@ Every `LocalStore` write (`save_doc_bytes`, `save_last_seen`, `save_sync_state`,
 5. **Explicit Handle Closure (Mandatory for Windows NTFS):** Drop/close the `std::fs::File` handle **before** calling `rename` (`drop(file)`). Windows NTFS refuses `rename` (`ERROR_SHARING_VIOLATION` / `AccessDenied`) while an open handle exists on either source temp file or target.
 6. **Atomic Replace:** Call `std::fs::rename(&tmp_path, &final_path)`. On Windows, if an antivirus scanner or search indexer briefly holds a transient handle (`PermissionDenied`), perform a short bounded retry loop (e.g., up to 5 attempts with 5–20 ms backoff); if replacement still fails, delete `&tmp_path` best-effort and return `PersistenceError`, leaving `<final_path>` intact.
 7. **Unix Directory Sync:** Under `#[cfg(unix)]`, open `parent_dir` and invoke `dir.sync_all()` to make the directory entry update durable across sudden power loss.
-8. **Startup Temp Sweep (`UC-011` `7a`):** On `FsLocalStore::new` and `list_document_ids`, ignore and best-effort remove stale `*.tmp.*` files left behind by crashed prior processes.
+8. **Startup Temp Sweep (`UC-011` `7a`):** On `FsLocalStore::new` and `list_document_ids`, ignore and best-effort remove stale `*.tmp.*` files left behind by crashed prior processes, and any `docs/*.deleting.*` directory left by an interrupted delete (§2.3).
 
 ### 2.2 Strict Multi-Artifact Flush Ordering (`doc.automerge` -> `sync_state` -> `last_seen.json`)
 
@@ -91,6 +93,24 @@ flowchart TD
 
 - **Debounced Auto-Commit Flush (`FR-011`, `UC-010`):** Local mutations update `WeftDocument` in memory immediately; the outer desktop scheduler triggers `WeftDocument::flush_commit()` + Stage 1 (`save_doc_bytes`) after an idle debounce window, and **immediately** before `add_rationale_checkpoint`, `open_outbound_sync_session`, `open_inbound_sync_session`, `export_weft`, or clean shutdown (`ADR-0004` §1).
 - **Corrupted `sync_states/<peer_key_hex>.bin` Recovery (`UC-014` `7b`):** If `sync::State::decode` returns an error on load, `WeftService` emits a redacted warning (`doc_id`, sanitized `peer_key`), discards the corrupt cache, and initializes `sync::State::new()` without touching `doc.automerge` or `last_seen.json`.
+
+### 2.3 Local Document Delete (`FR-034`, Stage 6d)
+
+`WeftService::delete_document(doc_id)` ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] §3–§4) removes a document from this computer only. Under the service lock it unshares the document, commits and saves pending edits (so a failed delete loses nothing), calls `LocalStore::delete_document`, and only then drops the in-memory document, checkpoint baseline and `synced` marker. If the store call fails, the document stays and its previous share flag is restored.
+
+`FsLocalStore::delete_document` uses one directory rename as its commit point:
+
+1. Under the store write lock, rename `docs/<doc_id>/` to `docs/<doc_id>.deleting.<pid>.<counter>/` with the same bounded Windows `PermissionDenied` retry as file renames (§2.1 step 6). `list_document_ids` only accepts bare UUID directory names, and `load_doc_bytes(doc_id)` finds nothing, so the document is gone for every reader from here on.
+2. Under `#[cfg(unix)]`, sync `docs/` so the rename is durable.
+3. Best-effort `remove_dir_all` of the renamed directory (`doc.automerge`, `last_seen.json` for every local user, every `sync_states/*.bin`). A leftover is removed by the §2.1 step 8 sweep.
+
+| Interruption point | State after restart |
+|---|---|
+| Before step 1 | Document fully present and loadable; pending edits already saved. |
+| After step 1, before or during step 3 | Document absent; leftover `*.deleting.*` directory swept on next start or listing. |
+| After step 3 | Document absent; nothing to sweep. |
+
+Deleting an absent document at store level succeeds. `InMemoryStore::delete_document` removes the bytes, every `last_seen` entry and every `sync_state` entry for the id. Verified by `crates/weft-core/tests/document_lifecycle_tests.rs` (`TEST-052`).
 
 ---
 

@@ -2,7 +2,7 @@
 title: Data Model
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-17
 tags:
   - weft
   - stage-3
@@ -18,6 +18,7 @@ related:
   - "[[ADR-0003-Move-Tree-Cycle-Resolution-and-Child-Rescue]]"
   - "[[ADR-0004-Rationale-Batch-Metadata-Schema]]"
   - "[[ADR-0006-Identity-Attribution-and-Automerge-Author]]"
+  - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[Functional-Requirements]]"
   - "[[Non-Functional-Requirements]]"
   - "[[Acceptance-Criteria]]"
@@ -79,7 +80,7 @@ Every `WeftDocument` created via `WeftDocument::create_document` ([[Component-De
 
 | Root Key | Automerge Type | Required | Description & Ownership | Traceability |
 |---|---|---|---|---|
-| `title` | `ScalarValue::Str` | Yes | Document-level display title (returned in `DocumentSummary` and `SharedDocSummary`). Converges as an Automerge LWW scalar string; initialized by `create_document`. | `FR-001`, `FR-018`, `ADR-0002` |
+| `title` | `ScalarValue::Str` | Yes | Document-level display title (returned in `DocumentSummary` and `SharedDocSummary`). Converges as an Automerge LWW scalar string; initialized by `create_document` and rewritten by the attributed `set_title` / `rename_document` (Stage 6d); concurrent renames keep both values as an Automerge conflict with one deterministic visible winner. | `FR-001`, `FR-018`, `FR-033`, `ADR-0002`, `ADR-0009` |
 | `nodes` | `ObjType::Map` | Yes | Flat directory of all hierarchical nodes keyed by canonical lowercase hyphenated UUIDv4 string of `NodeId`. | `FR-005`..`FR-010`, `ADR-0002` |
 | `actors` | `ObjType::Map` | Yes | Shared contributor profile directory keyed by lowercase hex encoding of `ActorId` (`actor_id_hex`). Detailed in [[Identity-and-Attribution]]. | `FR-015`, `FR-028`, `ADR-0006` |
 | `checkpoints` | `ObjType::Map` | Yes | Optional author-supplied rationale batches keyed by canonical lowercase hyphenated UUIDv4 string of `CheckpointId`. | `FR-026`, `ADR-0004` |
@@ -202,6 +203,7 @@ Before modifying Automerge state, `WeftDocument` evaluates the current live `Pro
 | `create_document(doc_id, actor, title)` | Non-empty/valid `actor` | Initializes root `title`, `nodes`, `actors`, `checkpoints` and commits genesis state (`AutoCommit::commit()`). |
 | `add_node(parent_id, title, body, after_sibling)` | If `Some(pid)`: `pid` must be live (`NodeNotFound` / `NodeTombstoned`); if `Some(sib)`: `sib` must exist, be live, and share `parent_id` (`NodeNotFound` / `NodeTombstoned` / `InvalidParent`) | Allocates `NodeId = Uuid::new_v4()`, normalizes contiguous tied run in the same transaction if `siblings[pos + 1].order_key == sib.order_key`, computes `order_key` via `fractional_between`, `next_seq = max_move_seq() + 1`, writes all 7 `NodeRecord` fields, splices `\n`-normalized `initial_body`. |
 | `edit_node_body(node_id, new_body)` | `node_id` must be live (`NodeNotFound` / `NodeTombstoned`) | Normalizes CRLF `\r\n` -> `\n` (`Architecture-Overview` §4.3) and applies `AutoCommit::update_text(&body_obj, normalized)`. |
+| `set_title(new_title)` (Stage 6d) | Trimmed `new_title` must be non-blank (`InvalidOperation("document title cannot be blank")`) | Writes `root.title` only when the trimmed value differs from the current title; returns whether an operation was written. `WeftService::rename_document` commits it as its own change after flushing pending edits and upserting the local actor (`FR-033`, [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] §1). |
 | `rename_node(node_id, new_title)` | `node_id` must be live | Updates `nodes[node_id].title`; leaves `NodeId`, `body`, `parent_id`, `order_key`, and `move_seq` untouched (`AC-007`). |
 | `delete_node_subtree(node_id)` | `node_id` must be live (`NodeNotFound` / `NodeTombstoned`) | BFS over `ProjectedTree` starting at `node_id` collects `node_id` and all currently live descendants (`C_old`, `G_old`); sets `deleted = true` on each inside one transaction while preserving `parent_id`, `title`, `body`, `order_key` (`FR-008`, `AC-008`). |
 | `move_node(node_id, new_parent, after_sibling)` | `node_id` must be live; guard `after_sibling != Some(node_id)` (`InvalidOperation`); if `Some(sib)`: live sibling under `new_parent` (`InvalidParent`); if `Some(target)`: live and walking `ProjectedTree` ancestors from `target` upward must never reach `node_id`, else `Err(InvalidMoveCycle { node_id, target_parent })` (`FR-009`, `AC-009`) | Excludes `node_id` from target sibling vector; if `after_sibling = Some(sib)` has `siblings[pos + 1].order_key == sib.order_key`, minimally normalizes the tied run atomically; computes `order_key` via `fractional_between`, `next_seq = max_move_seq() + 1`, writes `parent_id`, `order_key`, `move_seq`, and `move_actor = local_actor_hex`. |
