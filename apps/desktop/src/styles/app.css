@@ -761,6 +761,11 @@ kbd {
   gap: 4px;
 }
 
+/* Document rename: the creation form, in place of the row it renames. */
+.doc-rename-form {
+  margin: 2px 0 4px;
+}
+
 .sidebar-empty {
   display: flex;
   flex-direction: column;
@@ -1872,6 +1877,23 @@ kbd {
   white-space: nowrap;
 }
 
+/* The document's own title change: a static heading, since there is no section to open. */
+.digest-document-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  margin: -2px 0 0;
+  color: var(--ink-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.digest-document-heading svg {
+  flex-shrink: 0;
+  color: var(--ink-muted);
+}
+
 .digest-tombstone-tag {
   flex-shrink: 0;
   margin-left: auto;
@@ -2301,6 +2323,47 @@ kbd {
 
 .modal-panel--wide {
   max-width: 560px;
+}
+
+/* Delete document confirmation: the export escape hatch is an inline panel above the footer. */
+.delete-doc-dialog {
+  max-width: 480px;
+}
+
+.delete-doc-export {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 8px 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+.delete-doc-export-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+}
+
+.delete-doc-export .btn {
+  flex-shrink: 0;
+}
+
+.delete-doc-footer {
+  flex-wrap: wrap;
+}
+
+.delete-doc-title {
+  overflow-wrap: anywhere;
+}
+
+.delete-doc-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .modal-panel--lan {
