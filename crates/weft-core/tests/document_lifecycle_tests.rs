@@ -731,3 +731,67 @@ fn in_memory_store_delete_removes_every_entry_for_the_id_only() {
     }
     store.delete_document(&doomed).unwrap();
 }
+
+// ---------------------------------------------------------------------------
+// TEST-051: a peer's rename is reviewed like any change
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_peer_rename_counts_as_unreviewed_until_marked_reviewed() {
+    let dir_a = TempDir::new("weft-rename-review-a");
+    let dir_b = TempDir::new("weft-rename-review-b");
+    let svc_a = fs_service(dir_a.path(), "Ana");
+    let svc_b = fs_service(dir_b.path(), "Ben");
+
+    let doc = svc_a.lock().unwrap().create_document("Plan").unwrap();
+    svc_a.lock().unwrap().set_doc_shared(doc, true).unwrap();
+    pull(&svc_b, "ben", &svc_a, "ana", doc);
+    svc_b
+        .lock()
+        .unwrap()
+        .rename_document(doc, "Plan v2")
+        .unwrap();
+    svc_b.lock().unwrap().set_doc_shared(doc, true).unwrap();
+    pull(&svc_a, "ana", &svc_b, "ben", doc);
+
+    let summary = |svc: &FsService| {
+        svc.lock()
+            .unwrap()
+            .list_documents()
+            .unwrap()
+            .into_iter()
+            .find(|s| s.doc_id == doc)
+            .unwrap()
+    };
+    assert_eq!(
+        summary(&svc_a).review_state,
+        ReviewState::Unreviewed {
+            unreviewed_change_count: 1
+        }
+    );
+    let digest = svc_a.lock().unwrap().compute_digest(doc, None).unwrap();
+    let rename = digest.document_rename.clone().expect("rename entry");
+    assert_eq!(
+        (rename.old_title.as_str(), rename.new_title.as_str()),
+        ("Plan", "Plan v2")
+    );
+
+    let target = parse_heads(&digest.target_heads);
+    svc_a.lock().unwrap().mark_reviewed(doc, &target).unwrap();
+    assert_eq!(summary(&svc_a).review_state, ReviewState::Reviewed);
+    assert!(svc_a
+        .lock()
+        .unwrap()
+        .compute_digest(doc, None)
+        .unwrap()
+        .is_empty());
+
+    // Ben's own rename never shows up for Ben.
+    assert!(svc_b
+        .lock()
+        .unwrap()
+        .compute_digest(doc, None)
+        .unwrap()
+        .document_rename
+        .is_none());
+}

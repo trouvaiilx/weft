@@ -277,6 +277,24 @@ pub struct DiffDigest {
     pub target_heads: Vec<String>,
     pub solo_local_nodes_excluded: usize,
     pub entries: Vec<DiffEntry>,
+    /// Document title change requiring review (Stage 6d, `FR-033`); `#[serde(default)]`.
+    pub document_rename: Option<DocumentRenameEntry>,
+}
+
+impl DiffDigest {
+    /// `entries.len()` plus one for a document rename; drives `ReviewState::Unreviewed` counts.
+    pub fn review_item_count(&self) -> usize;
+    pub fn is_empty(&self) -> bool;
+}
+
+/// Document-level rename reported beside section entries (`FR-033`, `ADR-0009` §2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentRenameEntry {
+    pub old_title: String,
+    pub new_title: String,
+    pub contributors: Vec<ContributorInfo>,
+    pub is_conflict: bool,
+    pub rationales: Vec<RationaleStatus>,
 }
 ```
 

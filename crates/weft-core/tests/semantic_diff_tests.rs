@@ -1073,3 +1073,219 @@ fn changes_between_and_compute_digest_are_sync_order_invariant() {
         .expect("digest cba");
     assert_eq!(dig_abc, dig_cba);
 }
+
+// ---------------------------------------------------------------------------
+// Stage 6d: document-level rename entry (`FR-033`, `ADR-0009` §2, `TEST-051`)
+// ---------------------------------------------------------------------------
+
+/// Reviewer (`0x01`) creates "Plan" with one section; Alice (`0x22`) joins.
+/// Returns `(reviewer, alice, section, base_heads)`.
+fn reviewer_and_alice() -> (
+    WeftDocument,
+    WeftDocument,
+    NodeId,
+    Vec<automerge::ChangeHash>,
+) {
+    let doc_id = DocumentId::new();
+    let mut reviewer = WeftDocument::create_document(doc_id, actor(0x01), "Plan").expect("create");
+    reviewer
+        .upsert_actor("Reviewer", 100)
+        .expect("upsert reviewer");
+    let section = reviewer
+        .add_node(None, "Scope".into(), "v1".into(), None)
+        .expect("add section");
+    reviewer.flush_commit().expect("flush");
+
+    let mut alice = WeftDocument::empty_for_sync(doc_id, actor(0x22));
+    sync_docs(&mut reviewer, &mut alice);
+    alice.upsert_actor("Alice", 200).expect("upsert alice");
+    alice.flush_commit().expect("flush alice");
+    sync_docs(&mut reviewer, &mut alice);
+    let base = reviewer.heads();
+    (reviewer, alice, section, base)
+}
+
+fn labels(contributors: &[weft_core::ContributorInfo]) -> BTreeSet<String> {
+    contributors
+        .iter()
+        .map(|c| c.display_label.clone())
+        .collect()
+}
+
+#[test]
+fn remote_document_rename_is_one_attributed_review_item() {
+    let (mut reviewer, mut alice, section, base) = reviewer_and_alice();
+
+    assert!(alice.set_title("  Plan v2 ").expect("rename"));
+    alice.flush_commit().expect("flush");
+    sync_docs(&mut reviewer, &mut alice);
+    let target = reviewer.heads();
+
+    let digest = reviewer
+        .compute_digest(&base, &target, &[actor(0x01)])
+        .expect("digest");
+    assert!(
+        digest.entries.is_empty(),
+        "a title change is not a section entry"
+    );
+    let rename = digest.document_rename.as_ref().expect("document rename");
+    assert_eq!(rename.old_title, "Plan");
+    assert_eq!(rename.new_title, "Plan v2");
+    assert_eq!(
+        labels(&rename.contributors),
+        BTreeSet::from(["Alice".to_string()])
+    );
+    assert!(!rename.is_conflict);
+    assert_eq!(rename.rationales, vec![RationaleStatus::NotProvided]);
+    assert_eq!(digest.review_item_count(), 1);
+
+    // A section edit in the same window is a separate item.
+    alice.edit_node_body(section, "v2").expect("edit");
+    alice.flush_commit().expect("flush");
+    sync_docs(&mut reviewer, &mut alice);
+    let target_2 = reviewer.heads();
+    let digest_2 = reviewer
+        .compute_digest(&base, &target_2, &[actor(0x01)])
+        .expect("digest 2");
+    assert_eq!(digest_2.entries.len(), 1);
+    assert!(digest_2.document_rename.is_some());
+    assert_eq!(digest_2.review_item_count(), 2);
+
+    // Reviewing up to the target clears it: the next window is empty.
+    let digest_3 = reviewer
+        .compute_digest(&target_2, &target_2, &[actor(0x01)])
+        .expect("digest 3");
+    assert!(digest_3.is_empty());
+}
+
+#[test]
+fn own_document_rename_and_unchanged_title_produce_no_entry() {
+    let (mut reviewer, mut alice, _section, base) = reviewer_and_alice();
+
+    // FR-025: the reviewer's own rename is excluded.
+    reviewer.set_title("Reviewer's name").expect("rename");
+    reviewer.flush_commit().expect("flush");
+    let target = reviewer.heads();
+    let own = reviewer
+        .compute_digest(&base, &target, &[actor(0x01)])
+        .expect("digest");
+    assert_eq!(own.document_rename, None);
+    assert!(own.is_empty());
+
+    // Setting the current title writes nothing at all.
+    let before = alice.heads();
+    assert!(!alice.set_title("Plan").expect("same title"));
+    alice.flush_commit().expect("flush");
+    assert_eq!(alice.heads(), before);
+
+    // Peer sees the reviewer's rename as remote.
+    sync_docs(&mut reviewer, &mut alice);
+    let alice_target = alice.heads();
+    let peer_view = alice
+        .compute_digest(&base, &alice_target, &[actor(0x22)])
+        .expect("peer digest");
+    let rename = peer_view.document_rename.expect("remote for alice");
+    assert_eq!(rename.new_title, "Reviewer's name");
+    assert_eq!(
+        labels(&rename.contributors),
+        BTreeSet::from(["Reviewer".to_string()])
+    );
+}
+
+#[test]
+fn concurrent_document_renames_are_one_conflicting_entry_with_both_authors() {
+    let (mut reviewer, mut alice, _section, base) = reviewer_and_alice();
+
+    reviewer.set_title("Alpha").expect("reviewer rename");
+    reviewer.flush_commit().expect("flush");
+    alice.set_title("Beta").expect("alice rename");
+    alice.flush_commit().expect("flush");
+    sync_docs(&mut reviewer, &mut alice);
+    assert_eq!(reviewer.title().unwrap(), alice.title().unwrap());
+
+    let target = reviewer.heads();
+    let digest = reviewer
+        .compute_digest(&base, &target, &[actor(0x01)])
+        .expect("digest");
+    let rename = digest.document_rename.expect("conflicting rename");
+    assert_eq!(rename.old_title, "Plan");
+    assert_eq!(rename.new_title, reviewer.title().unwrap());
+    assert!(rename.is_conflict);
+    assert_eq!(
+        labels(&rename.contributors),
+        BTreeSet::from(["Alice".to_string(), "Reviewer".to_string()])
+    );
+}
+
+#[test]
+fn rename_and_revert_inside_the_window_is_flagged_churn() {
+    let (mut reviewer, mut alice, _section, base) = reviewer_and_alice();
+
+    alice.set_title("Draft").expect("rename");
+    alice.flush_commit().expect("flush");
+    alice.set_title("Plan").expect("revert");
+    alice.flush_commit().expect("flush");
+    sync_docs(&mut reviewer, &mut alice);
+    let target = reviewer.heads();
+
+    let digest = reviewer
+        .compute_digest(&base, &target, &[actor(0x01)])
+        .expect("digest");
+    let rename = digest.document_rename.expect("churn entry");
+    assert_eq!(rename.old_title, "Plan");
+    assert_eq!(rename.new_title, "Draft");
+    assert!(rename.is_conflict);
+    assert_eq!(reviewer.title().unwrap(), "Plan");
+}
+
+#[test]
+fn rationale_attaches_to_a_document_rename_only_when_it_covers_the_title_write() {
+    let (mut reviewer, mut alice, _section, base) = reviewer_and_alice();
+
+    let h0 = alice.heads();
+    alice.set_title("Plan (final)").expect("rename");
+    let h1 = alice.flush_commit().expect("flush");
+    let cp_ts = 1_765_000_000_777_i64;
+    let cp = alice
+        .add_rationale_checkpoint(&h0, &h1, "Final scope agreed".into(), cp_ts)
+        .expect("checkpoint");
+    sync_docs(&mut reviewer, &mut alice);
+    let target = reviewer.heads();
+
+    let digest = reviewer
+        .compute_digest(&base, &target, &[actor(0x01)])
+        .expect("digest");
+    let rename = digest.document_rename.expect("rename");
+    assert!(matches!(
+        rename.rationales.as_slice(),
+        [RationaleStatus::Provided { checkpoint_id, note, author, created_at_ms }]
+            if *checkpoint_id == cp
+                && note == "Final scope agreed"
+                && author.display_label == "Alice"
+                && *created_at_ms == cp_ts
+    ));
+
+    // A later checkpoint that covers only a section edit does not attach to the title.
+    let (mut reviewer_2, mut alice_2, section_2, base_2) = reviewer_and_alice();
+    alice_2.set_title("Renamed without a note").expect("rename");
+    alice_2.flush_commit().expect("flush");
+    let h2 = alice_2.heads();
+    alice_2.edit_node_body(section_2, "v2").expect("edit");
+    let h3 = alice_2.flush_commit().expect("flush");
+    alice_2
+        .add_rationale_checkpoint(&h2, &h3, "Edit note".into(), cp_ts)
+        .expect("checkpoint");
+    sync_docs(&mut reviewer_2, &mut alice_2);
+    let target_2 = reviewer_2.heads();
+    let digest_2 = reviewer_2
+        .compute_digest(&base_2, &target_2, &[actor(0x01)])
+        .expect("digest");
+    assert_eq!(
+        digest_2.document_rename.expect("rename").rationales,
+        vec![RationaleStatus::NotProvided]
+    );
+    assert!(matches!(
+        digest_2.entries[0].rationales.as_slice(),
+        [RationaleStatus::Provided { .. }]
+    ));
+}

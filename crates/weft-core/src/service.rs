@@ -955,10 +955,10 @@ impl<S: LocalStore> WeftService<S> {
                                 &committed_heads,
                                 std::slice::from_ref(local_actor),
                             )?;
-                            if !digest.entries.is_empty() {
+                            if !digest.is_empty() {
                                 self.synced_docs.remove(&doc_id);
                                 ReviewState::Unreviewed {
-                                    unreviewed_change_count: digest.entries.len(),
+                                    unreviewed_change_count: digest.review_item_count(),
                                 }
                             } else if self.synced_docs.contains(&doc_id) {
                                 ReviewState::Synced
