@@ -2,12 +2,13 @@
 title: Known Limitations and Implementation Nuances
 status: Active
 created: 2026-12-10
-updated: 2026-12-10
+updated: 2026-12-16
 tags:
   - weft
   - stage-6
   - stage-6a
   - stage-6b
+  - stage-6c
   - limitations
   - risk-notes
 related:
@@ -25,11 +26,12 @@ related:
   - "[[ADR-0008-LAN-Transport-and-Frontend-Stack]]"
   - "[[2026-12-10-stage-6a-weft-core-and-eval]]"
   - "[[2026-12-10-stage-6b-weft-sync]]"
+  - "[[2026-12-10-stage-6c-desktop-app]]"
 ---
 
 # Known Limitations and Implementation Nuances
 
-> **Status:** `Active` (**Stage 6a & Stage 6b Observed Boundaries** — documents factual implementation boundaries, `automerge 0.12.0` API nuances, `weft-sync` LAN transport/discovery constraints, and remaining pre-Stage 7 evaluation gaps discovered during `weft-core`, `weft-eval`, and `weft-sync` construction without altering [[Evaluation-Results]] `Pending Stage 7 Execution` status.)
+> **Status:** `Active` (**Stage 6a, Stage 6b & Stage 6c Observed Boundaries** — documents factual implementation boundaries, `automerge 0.12.0` API nuances, `weft-sync` LAN transport/discovery constraints, `apps/desktop` Tauri/UI verification scope, and remaining pre-Stage 7 evaluation gaps discovered during `weft-core`, `weft-eval`, `weft-sync`, and `weft-desktop` construction without altering [[Evaluation-Results]] `Pending Stage 7 Execution` status.)
 
 ---
 
@@ -69,10 +71,10 @@ related:
 
 ---
 
-## 6. Debug-Profile Verification & Pending Plan 5 / Stage 7 Subsystems
+## 6. Debug-Profile Verification & Pending Stage 7 Evaluation Scope
 
-- **Pre-Stage 7 Debug-Profile Scope (`Confirmed`):** All Stage 6a–6b `cargo test --workspace` suites (`82` tests total, including `256` default `proptest` cases), the Stage 6a `probe --nodes 50 --changes 100` smoke check (~`16.0 MiB` peak RSS), and the Stage 6b `lan_probe --nodes 50 --changes 100` loopback smoke check executed in debug (`dev`) builds; [[Evaluation-Results]] stays `Pending Stage 7 Execution` until full `--release` benchmarks, `>= 1,000`-case `proptest` campaigns, full Track B/C probes, and cross-OS two-host LAN runs execute in Stage 7.
-- **Deferred Desktop UI, Cross-OS LAN Matrix & Study Components (`Confirmed`):** Tauri v2 + React/TypeScript/Vite desktop integration (`apps/desktop` + `tauri` / `pnpm-lock.yaml` pins in `OQ-06`, debounced auto-commit timer, and `StudyMode::SilentMerge` toggle, Plan 5), cross-OS hardware sync tests (`NFR-009`), and ethics-approved human usability trials (`OQ-05`, `NFR-012`) are not yet built or measured.
+- **Pre-Stage 7 Debug-Profile Scope (`Confirmed`):** Stage 6a–6c `cargo test --workspace` suites (`86` Rust tests total across `weft-core`, `weft-desktop`, `weft-eval`, and `weft-sync`, including `256` default `proptest` cases), the `17` `apps/desktop` Vitest unit/integration tests, the Stage 6a `probe --nodes 50 --changes 100` smoke check (~`16.0 MiB` peak RSS), and the Stage 6b `lan_probe --nodes 50 --changes 100` loopback smoke check executed in debug (`dev`) / mocked JS builds; [[Evaluation-Results]] stays `Pending Stage 7 Execution` until full `--release` benchmarks, `>= 1,000`-case `proptest` campaigns, full Track B/C probes, and cross-OS two-host LAN runs execute in Stage 7.
+- **Deferred Cross-OS Matrix & Human Usability Study (`Confirmed`):** While the `apps/desktop` Tauri v2 + React/TypeScript/Vite shell is now built and verified on Windows (`x86_64-pc-windows-msvc`), native macOS/Linux Tauri builds and heterogeneous multi-OS LAN interop (`TEST-041`, `NFR-009`), full `--release` performance sweeps (`TEST-037`), and ethics-approved human usability trials (`OQ-05`, `NFR-012`) remain pending Stage 7.
 
 ---
 
@@ -105,3 +107,22 @@ related:
 
 - **Passive `Ping` Flushing & Bounded Frame Limits (`Confirmed`):** `recv_ws_payload_inner` (`crates/weft-sync/src/session.rs`) responds to inbound WebSocket `Message::Ping` frames by flushing `tungstenite`'s queued `Pong` within `io_timeout` and ignoring `Pong` frames, without transmitting unsolicited active heartbeat `Ping` frames from Weft itself. Stalls are bounded by `connect_timeout_ms`, `io_timeout_ms` (`DEFAULT_IO_TIMEOUT_MS = 10_000` ms), `MAX_SYNC_ROUNDS = 128`, and `DEFAULT_MAX_MESSAGE_BYTES = 16 MiB` (`build_ws_config`); sync messages exceeding the configured cap are rejected with `WeftError::ProtocolError`.
 - **Debug Loopback `lan_probe` vs. Stage 7 Track B Matrix (`Confirmed` / `Pending`):** The Stage 6b `lan_probe --nodes 50 --changes 100` smoke verification (`dev` profile) exercises only a single-machine `127.0.0.1` loopback `W_50_100` scenario; full `--release` Track B loopback scaling (`W_50_100`..`W_2000_10000`) and physical two-host LAN trials (`NFR-009`) remain pending Stage 7 in [[Evaluation-Results]].
+
+---
+
+## 12. Windows MSVC Desktop Verification vs. Cross-OS Matrix (`TEST-041`, `NFR-009`)
+
+- **Windows MSVC Verified Only (`Confirmed`):** Stage 6c `weft-desktop` compilation (`apps/desktop/src-tauri`), `ipc_smoke_tests`, `pnpm --dir apps/desktop typecheck` / `test` / `build`, and `impeccable` Playwright preview captures ran exclusively on Windows (`x86_64-pc-windows-msvc`). Native macOS (`WKWebView`) and Linux (`WebKitGTK`) Tauri v2 builds, frameless window drag/chrome behavior, native `.weft` file dialog integration, and cross-OS physical LAN sync tests (`TEST-041`) remain pending Stage 7.
+
+---
+
+## 13. Standalone Browser Preview Fixture (`window.__TAURI_INTERNALS__` Absent)
+
+- **Preview Mock Isolated Outside Tauri Runtime (`Confirmed`):** In `apps/desktop/src/api/weftClient.ts`, `callCommand`, `pickExportPath`, `pickImportPath`, and window controls fall back to in-memory `apps/desktop/src/api/previewMock.ts` strictly when `window.__TAURI_INTERNALS__` is absent—used only for headless browser UI inspection (`vite preview` + `.impeccable/review/*.png` captures) and standalone browser preview. Inside Tauri (`__TAURI_INTERNALS__` present), all 22 IPC commands delegate to `weft-desktop` (`weft-core` / `weft-sync`), and `previewMock.ts` is never used for empirical correctness, sync, or Stage 7 results.
+
+---
+
+## 14. Desktop `<workspace_root>` Storage Scoping & Session `StudyMode` (`FR-015`, `FR-031`)
+
+- **Per-Installation `app_data_dir()/workspace` Scoping (`Confirmed`):** As wired in `apps/desktop/src-tauri/src/lib.rs`, `weft-desktop` persists `local_profile.json`, isolated document stores (`doc.automerge`, `sync_states/<peer_key_hex>.bin`), and private `last_seen/<local_user_id_hex>.json` inside a single `<app_data_dir>/workspace` directory (`FsLocalStore` root; see §1 above). Each device installation root therefore holds one local identity and one private `last_seen` frontier unless run against separate app-data roots.
+- **Session-Local `StudyMode` Default & Debounce Reconciliation (`Confirmed`):** `AppState::study_mode` (`apps/desktop/src-tauri/src/state.rs`) initializes to `StudyMode::Review` on each desktop startup and toggles in memory via `set_study_mode` without disk persistence; usability-study facilitators (`TEST-044`) switch to `StudyMode::SilentMerge` in `SettingsPopover` per counterbalanced block. On `edit_node_body`, `AppState::schedule_debounced_flush` arms a `600` ms per-document auto-commit timer while `apps/desktop/src/App.tsx` schedules a `700` ms (`AUTO_COMMIT_RECONCILE_DELAY_MS`) `get_workspace_snapshot` check to reconcile `"Auto-commit pending"` once `has_uncommitted_ops` clears (and structural mutations, document switches, sharing, export, or window shutdown flush immediately).
