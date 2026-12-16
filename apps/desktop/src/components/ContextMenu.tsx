@@ -92,13 +92,14 @@ export function formatShortcut(keys: string): string {
   const key = parts.pop() ?? "";
   const label = key.length === 1 ? key.toUpperCase() : key;
   if (IS_MAC) {
+    const keyGlyphs: Record<string, string> = { Backspace: "⌫" };
     const glyphs: Record<string, string> = { mod: "⌘", shift: "⇧", alt: "⌥", ctrl: "⌃" };
     const order = ["ctrl", "alt", "shift", "mod"];
     return (
       order
         .filter((m) => parts.includes(m))
         .map((m) => glyphs[m])
-        .join("") + label
+        .join("") + (keyGlyphs[key] ?? label)
     );
   }
   const names: Record<string, string> = { mod: "Ctrl", shift: "Shift", alt: "Alt", ctrl: "Ctrl" };
