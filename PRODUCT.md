@@ -1,0 +1,55 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+## Stack
+
+Tauri v2 (`2.13.0`) + React + TypeScript + Vite (managed via `pnpm`), wrapping `weft-core` and `weft-sync` Rust crates behind typed `#[tauri::command]` IPC.
+
+## Users
+
+Collaborators and academic evaluators working offline on structured hierarchical documents (technical outlines, project specifications, research notes) across workstations or laptops on a local area network, as well as BIT304 usability study participants comparing Weft's `Review` and `SilentMerge` modes.
+
+## Product Purpose
+
+An offline-first hierarchical plain-text collaborative document desktop workspace powered by Automerge CRDTs and direct LAN peer-to-peer synchronization, featuring a post-merge attributed semantic catch-up review layer (`what + who + optional author-supplied rationale note`) that explicitly advances a private local `last_seen` frontier.
+
+## Positioning
+
+CRDT convergence alone is not reviewability: Automerge merges concurrent edits immediately offline without pre-merge PR gates, whereas Weft surfaces a deterministic, tree-level attributed semantic diff (`Add`, `Delete`, `Rename`, `Edit`, `Move`, `Rescued`, `CycleResolved`) scoped strictly to remote or multi-author changes since the user's private `last_seen_heads` checkpoint.
+
+## Operating Context
+
+- Direct desktop authoring (`Operate` mode) across Windows, macOS, and Linux.
+- 3-pane workspace layout: left `WorkspaceSidebar` (workspace documents switcher, hierarchical document outline tree, and LAN connection/mDNS peer status), center `NodeEditor` (inline node title + plain-text body editing and optional `"Checkpoint / Add rationale note"` action), and collapsible right `ReviewDigestPanel` drawer (hidden completely when `study_mode === "SilentMerge"`).
+- Custom integrated frameless title bar (`decorations: false`): React top chrome containing window drag region, workspace toolbar/controls, compact Settings popover (Light-first with Dark Mode toggle, Study Mode `Review` vs. `SilentMerge` switch, local `display_name` identity), and native-style minimize/maximize/close controls.
+- On-demand LAN sync modal supporting manual `IP:port` entry, optional `_weft._tcp.local.` mDNS peer discovery, session-shared catalog browsing (`SharedDocSummary`), non-blocking unreachable/interrupted peer recovery banners, and portable `.weft` archive export/import.
+
+## Capabilities and Constraints
+
+- Strict core/UI separation (`NFR-008`): TypeScript/React owns strictly presentation and ephemeral UI state (active selection, tree expand/collapse, modals, theme); zero CRDT bytes, tree projection, fractional `order_key` generation, or semantic diffing run in JS.
+- Confirmed non-goals: zero cloud backends or hosted relays, zero user accounts/auth/passwords/roles, zero real-time cursors/comments/notifications/rich-text/binary attachments, zero pre-merge blocking queues, zero selective per-change revert, and zero automated author-intent inference.
+- Honest attribution and trust rules: missing actor profiles display `Unknown actor (<short-id>)`; duplicate `display_name` entries disambiguate with `(<short-id>)`; missing rationale notes explicitly state `"No rationale note provided"`; unauthenticated LAN peers trust self-asserted local names (`ASM-02`).
+- Redacted diagnostics (`NFR-010`) and identical tree editor + LAN sync pipeline across `Review` and `SilentMerge` modes (`FR-031`, `NFR-012`).
+
+## Evidence on Hand
+
+- Implemented and verified Rust crates on `main`: `crates/weft-core` (`37` tests), `crates/weft-eval` (`15` tests), and `crates/weft-sync` (`30` tests).
+- Stage 7 empirical benchmarks (`criterion` / `probe` / multi-host LAN) and ethics-gated human usability trials (`OQ-05`) have NOT been executed yet and must never be fabricated in UI copy or demo metrics.
+
+## Product Principles
+
+1. **Offline-first immediacy:** Local document creation, structural tree edits, and review snapshot locking stay fast and non-blocking even when LAN peers are slow, offline, or unreachable.
+2. **Honest provenance over guesswork:** Every semantic change, multi-author conflict, rescued child, or broken cycle is shown transparently alongside real author labels and optional rationale notes—never invented intent.
+3. **Calm scanability in dense trees:** Structural changes, ancestor path transitions, and body excerpts scan cleanly at a glance inside standard product ergonomics without visual clutter.
+4. **Experimental fairness:** `Review` and `SilentMerge` share the exact same editor, chrome, and on-demand sync workflow so only the semantic review digest panel varies.
+5. **Thin presentation shell:** All persistence, CRDT durability, and wire synchronization truth remain authoritative in `crates/weft-core` and `crates/weft-sync`.
+
+## Accessibility & Inclusion
+
+- Keyboard navigable hierarchical tree, toolbar controls, modals, and review digest cards with clear focus indicators.
+- Explicit ARIA roles (`tree`, `treeitem`, `dialog`, `region`, `alert`) and non-color indicators (badges, icons, text labels) paired with semantic status colors for diff facets, tombstones, and conflicts.

@@ -2,7 +2,7 @@
 title: Weft Vault Home
 status: Confirmed
 created: 2026-12-09
-updated: 2026-12-10
+updated: 2026-12-16
 tags:
   - weft
   - home
@@ -16,6 +16,7 @@ tags:
   - stage-6
   - stage-6a
   - stage-6b
+  - stage-6c
 related:
   - "[[Project-Charter]]"
   - "[[Scope-and-Boundaries]]"
@@ -68,6 +69,7 @@ related:
   - "[[2026-12-09-stage-3-to-5-architecture-planning-evaluation]]"
   - "[[2026-12-10-stage-6a-weft-core-and-eval]]"
   - "[[2026-12-10-stage-6b-weft-sync]]"
+  - "[[2026-12-10-stage-6c-desktop-app]]"
   - "[[Development-Log]]"
   - "[[Known-Limitations]]"
 ---
@@ -77,7 +79,7 @@ related:
 **Design and Evaluation of a Review-Oriented, Offline-First Synchronization Layer for Hierarchical Collaborative Documents Using Automerge in Rust**
 
 - **Course / Team:** BIT304 Final Year Project I — `E2400077`, `E2400067`, `E2400072` (`Confirmed`)
-- **Current Stage:** `Stages 0–5 & Stages 6a–6b Complete; Stage 6c Desktop App Next` (Completed Stages 0–5 specifications, ADRs, spike, planning, and evaluation protocols, Stage 6a `crates/weft-core` and `crates/weft-eval`, and Stage 6b `crates/weft-sync` documented in [[Development-Log]] and [[Known-Limitations]]; Stage 6c `apps/desktop` and Stage 7 evaluation remain next, with [[Evaluation-Results]] strictly `Pending Stage 7 Execution`.)
+- **Current Stage:** `Stages 0–6 Complete; Stage 7 Evaluation Next` (Completed Stages 0–5 specifications, ADRs, spike, planning, and evaluation protocols, Stage 6a `crates/weft-core` and `crates/weft-eval`, Stage 6b `crates/weft-sync`, and Stage 6c `apps/desktop` documented in [[Development-Log]] and [[Known-Limitations]], with the frozen Stage 6 code baseline at `af009ac`; Stage 7 empirical `--release` & ethics-gated usability evaluation remain next, with [[Evaluation-Results]] strictly `Pending Stage 7 Execution`.)
 
 ---
 
@@ -174,8 +176,8 @@ related:
 
 | Note | Purpose | Status |
 |---|---|---|
-| [[Development-Log]] | Stage 6a (`weft-core` & `weft-eval`) and Stage 6b (`weft-sync`) implementation history, commit mapping, and verified Rust gate outputs (`Cargo.lock` pins under `rustc 1.98.1`) | `Active` |
-| [[Known-Limitations]] | Confirmed Stage 6a–6b implementation boundaries (`automerge 0.12.0` timestamps, `W_2000_*` snapshot lookup, `ASM-02` `ws://`, `ASM-05` mDNS fallback, `inbound:{ip}` keying) and pending Plan 5 / Stage 7 scope | `Active` |
+| [[Development-Log]] | Stage 6a (`weft-core` & `weft-eval`), Stage 6b (`weft-sync`), and Stage 6c (`apps/desktop`) implementation history, commit mapping, and verified Rust/frontend/Impeccable gate outputs (`Cargo.lock` & `apps/desktop/pnpm-lock.yaml` pins) | `Active` |
+| [[Known-Limitations]] | Confirmed Stage 6a–6c implementation boundaries (`automerge 0.12.0` timestamps, `W_2000_*` snapshot lookup, `ASM-02` `ws://`, `ASM-05` mDNS fallback, `inbound:{ip}` keying, Windows-only desktop verification, and `window.__TAURI_INTERNALS__` preview fallback) and pending Stage 7 scope | `Active` |
 
 ---
 
@@ -187,6 +189,7 @@ related:
 - [[2026-12-09-stage-3-to-5-architecture-planning-evaluation]] — Stage 3–5 implementation plan for layered architecture, `ADR-0001`..`ADR-0008`, `spikes/move-tree-spike/`, planning (`WBS-0`..`WBS-7`), and Stage 5 verification/evaluation design.
 - [[2026-12-10-stage-6a-weft-core-and-eval]] — Stage 6a implementation plan for the `weft-core` and `weft-eval` Cargo workspace (`Tasks 1–7`).
 - [[2026-12-10-stage-6b-weft-sync]] — Stage 6b implementation plan for the `crates/weft-sync` LAN WebSocket transport, redacted diagnostics, optional mDNS discovery, and Track B loopback `lan_probe` (`Tasks 1–5`).
+- [[2026-12-10-stage-6c-desktop-app]] — Stage 6c implementation plan for the `apps/desktop` Tauri v2 + React/TypeScript/Vite workspace shell, Impeccable visual audit & root `DESIGN.md` / `PRODUCT.md` / `.impeccable/design.json`, and vault sync (`Tasks 1–6`).
 
 ---
 
@@ -200,7 +203,8 @@ related:
 - **Stage 5 (Completed):** Verification & evaluation protocols (`Test-Strategy` `TEST-001`..`TEST-048`, `Correctness-Evaluation`, `Performance-Evaluation`, `Diff-Accuracy-Evaluation`, ethics-gated `Usability-Study-Plan`, and `Evaluation-Results` `Pending Stage 7 Execution`) in `docs/05-quality-and-evaluation/`, plus full Stage 0–5 vault synchronization.
 - **Stage 6a (Completed):** Headless `crates/weft-core` and `crates/weft-eval` workspace implemented and verified across all Stage 6a Rust gates (`fmt`, `clippy -D warnings`, `cargo test --workspace`, `core_benchmarks -- --test`, `probe`, and `cargo tree -p weft-core`) as recorded in [[Development-Log]], [[Known-Limitations]], and [[Open-Questions-and-Assumptions]] (`OQ-06` Rust `Cargo.lock` pins).
 - **Stage 6b (Completed):** Direct LAN transport `crates/weft-sync` implemented and verified across all Stage 6b Rust gates (`fmt`, `clippy -D warnings`, `cargo test --workspace` [`82` passed, `0` failed], Track B `lan_probe --nodes 50 --changes 100`, and `cargo tree --locked` boundary checks) as recorded in [[Development-Log]], [[Known-Limitations]], and [[Open-Questions-and-Assumptions]] (`OQ-06` Stage 6b `Cargo.lock` pins).
-- **Next Up:** Stage 6c (`apps/desktop` Tauri v2 + React/TS/Vite shell via `impeccable` with user UI approvals + `pnpm-lock.yaml` pins) -> Stage 7 empirical `--release` & ethics-gated usability evaluation (`WBS-6`–`WBS-7`, populating [[Evaluation-Results]]).
+- **Stage 6c (Completed):** Cross-platform Tauri v2 (`2.13.0`) + React/TypeScript/Vite desktop shell (`apps/desktop`) implemented and verified across all Rust (`86` workspace tests including `3` `ipc_smoke_tests`), frontend (`typecheck`, `20` Vitest tests, `vite build`), Impeccable (`detect` `[]`, 6 Playwright preview captures, root `PRODUCT.md`, `DESIGN.md`, `.impeccable/design.json`), and `cargo tree --locked` boundary gates as recorded in [[Development-Log]], [[Known-Limitations]], and [[Open-Questions-and-Assumptions]] (`OQ-06` resolved across `Cargo.lock` and `apps/desktop/pnpm-lock.yaml`); code frozen at `af009ac` for Stage 7 (superseding the `bfa163d` and `b071129` freezes after the graphite redesign, system theme default, in-app menus, and the Settings dialog with reading fonts, zoom and accessibility preferences).
+- **Next Up:** Stage 7 empirical `--release` benchmarks, `>= 1,000`-case `proptest` sweeps, cross-OS native desktop/LAN matrix (`TEST-041`), and ethics-gated (`OQ-05`) volunteer usability study (`WBS-6`–`WBS-7`, populating [[Evaluation-Results]]).
 
 ### Stage 0 Exit-Criteria Checklist
 
@@ -254,3 +258,12 @@ related:
 - [x] `crates/weft-sync` wired into root Cargo workspace (`Cargo.toml`, `Cargo.lock`) with zero `tauri`/`wry`/`tao`/`webview` dependencies and keeping `weft-core` & `weft-eval` free of `tokio`/`tungstenite`/`mdns-sd` (`cargo tree --locked`, `NFR-008`).
 - [x] `LanSyncClient` (`SyncTransport`), `LanSyncServer<S>` / `LanSyncServerHandle`, `/weft/v1` half-duplex `SyncTurnIdle` / `SyncEnd` framing, redacted `SyncDiagnosticSink` (`NFR-010`), optional `MdnsDiscovery` (`_weft._tcp.local.` with `ASM-05` fallback), and Track B loopback `lan_probe` implemented and verified (`30` `weft-sync` tests passing; `82` workspace tests total).
 - [x] All Stage 6b Rust gates passed (`cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo run -p weft-sync --bin lan_probe -- --nodes 50 --changes 100`, `cargo tree --locked`) and documented in [[Development-Log]], [[Known-Limitations]], [[Open-Questions-and-Assumptions]] (`OQ-06`), and [[Change-Log]] while leaving [[Evaluation-Results]] strictly `Pending Stage 7 Execution`.
+
+### Stage 6c Exit-Criteria Checklist (`M7a`: `apps/desktop`)
+
+- [x] Thin Tauri v2 backend (`apps/desktop/src-tauri`, `weft-desktop`) implemented with `AppState` (`StudyMode::{Review, SilentMerge}`, `600` ms debounced auto-commit flusher, `WindowEvent::CloseRequested` / `RunEvent::Exit` shutdown), frameless `decorations: false` window config, `IpcError` redaction (`NFR-010`), `WeftService::checkpoint_baseline_heads`, and all 22 `#[tauri::command]` handlers while keeping `weft-core` and `weft-eval` strictly isolated (`cargo tree --locked`, `NFR-008`).
+- [x] Slate-Teal Light-first + `[data-theme="dark"]` React/TypeScript/Vite frontend (`apps/desktop/src`) implemented with zero CDN fonts (`NFR-003`), custom `36px` `TitleBar`, `FirstRunProfileModal`, `SettingsPopover`, WAI-ARIA `DocumentTree`, `NodeEditor`, `Review`-only `ReviewDigestPanel` (unmounted cleanly in `SilentMerge`), `TombstoneModal`, `LanSyncModal`, and `window.__TAURI_INTERNALS__`-guarded `previewMock`.
+- [x] All Stage 6c Rust (`cargo fmt`, `clippy -D warnings`, `cargo test --workspace` [`86` passed]), frontend (`pnpm typecheck`, `pnpm test` [`17` passed across `3` files], `pnpm build`), Impeccable (`detect` `[]`, 6 Playwright preview captures, `DESIGN.md`, `.impeccable/design.json`), and lockfile (`Cargo.lock` + `apps/desktop/pnpm-lock.yaml`, resolving `OQ-06`) gates passed and documented in [[Development-Log]], [[Known-Limitations]], [[Open-Questions-and-Assumptions]], and [[Change-Log]] while leaving [[Evaluation-Results]] strictly `Pending Stage 7 Execution`.
+- [x] Final UI pass committed and all gates re-run at `b071129`, recorded in [[Development-Log]] §5 as the frozen Stage 6 code baseline that Stage 7 must build from.
+- [x] Graphite redesign, system theme default, and in-app context/`⋯` menus committed at `bfa163d`.
+- [x] Centred Settings dialog, interface/document fonts (incl. OpenDyslexic), zoom (`Ctrl` + scroll), accessibility preferences and the droplet theme change committed at `af009ac`; all gates re-run and the frozen Stage 6 code baseline re-recorded as `af009ac` in [[Development-Log]] §5. Document rename/delete deferred past Stage 7 ([[Known-Limitations]] §15).

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Weft</title>
+    <script>
+      // Resolve the theme before first paint so a dark OS never flashes white.
+      // App.tsx owns the preference afterwards (see resolveThemePreference).
+      (function () {
+        var pref = "system";
+        try {
+          var stored = window.localStorage.getItem("weft.themePreference");
+          if (stored === "light" || stored === "dark" || stored === "system") pref = stored;
+        } catch (e) {}
+        var query = new URLSearchParams(window.location.search).get("theme");
+        if (query === "light" || query === "dark" || query === "system") pref = query;
+        var dark =
+          pref === "dark" ||
+          (pref === "system" &&
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: dark)").matches);
+        var root = document.documentElement;
+        root.dataset.theme = dark ? "dark" : "light";
+
+        // Display preferences (preferences.ts), so fonts and contrast are
+        // right on the first frame. Zoom waits for the webview API.
+        try {
+          var p = JSON.parse(window.localStorage.getItem("weft.displayPreferences") || "{}");
+          var mq = function (q) {
+            return window.matchMedia ? window.matchMedia(q).matches : false;
+          };
+          if (/^(system|inter|atkinson|opendyslexic)$/.test(p.interfaceFont))
+            root.dataset.interfaceFont = p.interfaceFont;
+          if (/^(interface|literata|mono|atkinson|opendyslexic)$/.test(p.documentFont))
+            root.dataset.documentFont = p.documentFont;
+          if ([14, 15, 16, 18, 20].indexOf(p.documentTextSize) !== -1)
+            root.style.setProperty("--document-font-size", p.documentTextSize + "px");
+          root.dataset.motion =
+            p.motion === "reduce" || (p.motion !== "full" && mq("(prefers-reduced-motion: reduce)"))
+              ? "reduce"
+              : "full";
+          root.dataset.contrast =
+            p.contrast === "more" || (p.contrast !== "standard" && mq("(prefers-contrast: more)"))
+              ? "more"
+              : "standard";
+          root.dataset.readingSpacing = p.relaxedSpacing === true ? "relaxed" : "default";
+          root.dataset.rowActions = p.rowActions === "always" ? "always" : "hover";
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

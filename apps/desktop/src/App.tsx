@@ -1,0 +1,1070 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { AlertCircle, X } from "lucide-react";
+import { isTauriRuntime, weftClient } from "./api/weftClient";
+import { ContextMenuProvider } from "./components/ContextMenu";
+import { FirstRunProfileModal } from "./components/FirstRunProfileModal";
+import { LanSyncModal } from "./components/LanSyncModal";
+import { NodeEditor } from "./components/NodeEditor";
+import { ReviewDigestPanel } from "./components/ReviewDigestPanel";
+import { SettingsDialog } from "./components/SettingsDialog";
+import { TitleBar } from "./components/TitleBar";
+import { TombstoneModal } from "./components/TombstoneModal";
+import { WorkspaceSidebar } from "./components/WorkspaceSidebar";
+import type { EditorCommandKind, SectionMenuActions } from "./components/sectionMenu";
+import { collectBranchIds, collectSubtreeIds, reorderNeighbors } from "./outline";
+import { formatZoom, stepZoom, useDisplayPreferences } from "./preferences";
+import { runDropletTransition, type DropletOrigin } from "./themeTransition";
+import type {
+  DiffEntry,
+  DocumentId,
+  DocumentSummary,
+  IpcError,
+  NodeId,
+  SemanticFacet,
+  StudyMode,
+  TombstoneRecord,
+  WorkspaceSnapshot,
+} from "./types/ipc";
+import {
+  THEME_STORAGE_KEY,
+  resolveTheme,
+  resolveThemePreference,
+  subscribeToSystemTheme,
+  type ResolvedTheme,
+  type ThemePreference,
+} from "./theme";
+
+const AUTO_COMMIT_RECONCILE_DELAY_MS = 700;
+
+export interface EditorCommand {
+  kind: EditorCommandKind;
+  nodeId: NodeId;
+  nonce: number;
+}
+
+interface PendingNodeEdit {
+  latestSeq: number;
+  latestBody: string;
+  inFlight: boolean;
+  waiters: Array<{
+    seq: number;
+    resolve: () => void;
+    reject: (err: unknown) => void;
+  }>;
+}
+
+export function App() {
+  const [themePreference, setThemePreference] =
+    useState<ThemePreference>(resolveThemePreference);
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
+    resolveTheme(resolveThemePreference())
+  );
+  const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
+  const [documents, setDocuments] = useState<DocumentSummary[]>([]);
+  const [selectedNodeId, setSelectedNodeId] = useState<NodeId | null>(null);
+  const [expandedByDoc, setExpandedByDoc] = useState<Record<DocumentId, Set<NodeId>>>(
+    {}
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const { preferences, updatePreferences, resolved: resolvedPreferences } =
+    useDisplayPreferences();
+  const [zoomHud, setZoomHud] = useState<{ level: number; key: number } | null>(null);
+  const zoomHudTimerRef = useRef<number | null>(null);
+  const zoomRef = useRef(preferences.zoom);
+  zoomRef.current = preferences.zoom;
+  const settingsReturnFocusRef = useRef<HTMLElement | null>(null);
+  const settingsOpenRef = useRef(settingsOpen);
+  settingsOpenRef.current = settingsOpen;
+
+  // Opening Settings makes the title bar inert, which blurs the trigger before
+  // the dialog mounts, so the place to return focus is captured here.
+  const toggleSettings = useCallback(() => {
+    if (!settingsOpenRef.current) {
+      const active = document.activeElement;
+      settingsReturnFocusRef.current =
+        active instanceof HTMLElement && active !== document.body
+          ? active
+          : document.querySelector<HTMLElement>("[data-settings-trigger='true']");
+    }
+    setSettingsOpen((open) => !open);
+  }, []);
+  const [lanSyncOpen, setLanSyncOpen] = useState(false);
+  const [tombstoneInspect, setTombstoneInspect] = useState<{
+    entry: DiffEntry | null;
+    tombstone: TombstoneRecord | null;
+  } | null>(null);
+  const [drawerCollapsed, setDrawerCollapsed] = useState(false);
+  const [isMaximized, setIsMaximized] = useState(false);
+  const [errorBanner, setErrorBanner] = useState<IpcError | null>(null);
+  const [editorCommand, setEditorCommand] = useState<EditorCommand | null>(null);
+  const editorCommandSeqRef = useRef(0);
+
+  const unmountedRef = useRef(false);
+  const activeDocIdRef = useRef<DocumentId | null>(null);
+  const refreshSeqRef = useRef(0);
+  const pendingEditsRef = useRef<Map<string, PendingNodeEdit>>(new Map());
+  const renameSeqRef = useRef<Map<string, number>>(new Map());
+  const reconcileTimerRef = useRef<number | null>(null);
+  const reconcileEpochRef = useRef(0);
+  const previewModalAppliedRef = useRef(false);
+  const previewExpandedDocsRef = useRef<Set<DocumentId>>(new Set());
+  const modalReturnFocusRef = useRef<HTMLElement | null>(null);
+
+  const cancelReconcileTimer = useCallback(() => {
+    reconcileEpochRef.current += 1;
+    if (reconcileTimerRef.current !== null) {
+      window.clearTimeout(reconcileTimerRef.current);
+      reconcileTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      cancelReconcileTimer();
+    };
+  }, [cancelReconcileTimer]);
+
+  useEffect(() => {
+    setResolvedTheme(resolveTheme(themePreference));
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, themePreference);
+    } catch {
+      // Ignore storage access failures in restricted environments.
+    }
+    if (themePreference !== "system") return;
+    return subscribeToSystemTheme(() => setResolvedTheme(resolveTheme("system")));
+  }, [themePreference]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = resolvedTheme;
+  }, [resolvedTheme]);
+
+  const handleChangeTheme = useCallback(
+    (preference: ThemePreference, origin: DropletOrigin | null) => {
+      const next = resolveTheme(preference);
+      const apply = () => {
+        document.documentElement.dataset.theme = next;
+        flushSync(() => {
+          setThemePreference(preference);
+          setResolvedTheme(next);
+        });
+      };
+      if (next === document.documentElement.dataset.theme) {
+        setThemePreference(preference);
+        return;
+      }
+      runDropletTransition(origin, apply, {
+        reducedMotion: resolvedPreferences.motionReduced,
+      });
+    },
+    [resolvedPreferences.motionReduced]
+  );
+
+  // Page zoom is native (Tauri webview zoom), so layout and pointer
+  // coordinates scale together.
+  useEffect(() => {
+    void weftClient.setPageZoom(preferences.zoom).catch(() => {});
+  }, [preferences.zoom]);
+
+  const changeZoom = useCallback(
+    (level: number) => {
+      updatePreferences({ zoom: level });
+      setZoomHud((prev) => ({ level, key: (prev?.key ?? 0) + 1 }));
+      if (zoomHudTimerRef.current !== null) window.clearTimeout(zoomHudTimerRef.current);
+      zoomHudTimerRef.current = window.setTimeout(() => setZoomHud(null), 1600);
+    },
+    [updatePreferences]
+  );
+
+  useEffect(
+    () => () => {
+      if (zoomHudTimerRef.current !== null) window.clearTimeout(zoomHudTimerRef.current);
+    },
+    []
+  );
+
+  // Ctrl/⌘ + = / - / 0 and Ctrl + scroll (also what touchpad pinch sends).
+  useEffect(() => {
+    let wheelDelta = 0;
+    let wheelResetTimer: number | null = null;
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (event.key === "," && !event.shiftKey) {
+        event.preventDefault();
+        toggleSettings();
+        return;
+      }
+      if (event.key === "=" || event.key === "+" || event.code === "NumpadAdd") {
+        event.preventDefault();
+        changeZoom(stepZoom(zoomRef.current, 1));
+      } else if (event.key === "-" || event.key === "_" || event.code === "NumpadSubtract") {
+        event.preventDefault();
+        changeZoom(stepZoom(zoomRef.current, -1));
+      } else if (event.key === "0" || event.code === "Numpad0") {
+        event.preventDefault();
+        changeZoom(1);
+      }
+    }
+
+    function handleWheel(event: WheelEvent) {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      const pixels = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+      wheelDelta += pixels;
+      if (wheelResetTimer !== null) window.clearTimeout(wheelResetTimer);
+      wheelResetTimer = window.setTimeout(() => {
+        wheelDelta = 0;
+      }, 240);
+      // One mouse-wheel notch is ~100px; touchpads send many small deltas.
+      if (Math.abs(wheelDelta) >= 60) {
+        changeZoom(stepZoom(zoomRef.current, wheelDelta < 0 ? 1 : -1));
+        wheelDelta = 0;
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("wheel", handleWheel, { passive: false });
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("wheel", handleWheel);
+      if (wheelResetTimer !== null) window.clearTimeout(wheelResetTimer);
+    };
+  }, [changeZoom, toggleSettings]);
+
+  const refreshWorkspace = useCallback(async () => {
+    cancelReconcileTimer();
+    const seq = ++refreshSeqRef.current;
+    const nextSnapshot = await weftClient.getWorkspaceSnapshot();
+    const nextDocs = nextSnapshot.local_profile
+      ? await weftClient.listDocuments()
+      : [];
+
+    if (unmountedRef.current || refreshSeqRef.current !== seq) {
+      return;
+    }
+
+    activeDocIdRef.current = nextSnapshot.active_doc_id;
+    setSnapshot(nextSnapshot);
+    setDocuments(nextDocs);
+
+    const tree = nextSnapshot.projected_tree;
+    if (tree) {
+      setSelectedNodeId((prev) =>
+        prev && tree.nodes[prev] ? prev : (tree.roots[0] ?? null)
+      );
+    } else {
+      setSelectedNodeId(null);
+    }
+  }, [cancelReconcileTimer]);
+
+  useEffect(() => {
+    void refreshWorkspace().catch((err) => {
+      setErrorBanner(
+        typeof err === "object" && err !== null && "message" in err
+          ? (err as IpcError)
+          : {
+              code: "WorkspaceLoadError",
+              message: "Failed to load workspace snapshot.",
+              recoverable: true,
+            }
+      );
+    });
+  }, [refreshWorkspace]);
+
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | undefined;
+
+    void weftClient
+      .isWindowMaximized()
+      .then((max) => {
+        if (active) setIsMaximized(max);
+      })
+      .catch(() => {});
+
+    void weftClient
+      .onWindowResized(() => {
+        void weftClient
+          .isWindowMaximized()
+          .then((max) => {
+            if (active) setIsMaximized(max);
+          })
+          .catch(() => {});
+      })
+      .then((fn) => {
+        if (active) {
+          unlisten = fn;
+        } else {
+          fn();
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      if (unlisten) unlisten();
+    };
+  }, []);
+
+  const reportError = useCallback((err: unknown) => {
+    if (typeof err === "object" && err !== null && "message" in err) {
+      setErrorBanner(err as IpcError);
+    } else {
+      setErrorBanner({
+        code: "WorkspaceError",
+        message: "The requested operation could not be completed.",
+        recoverable: true,
+      });
+    }
+  }, []);
+
+  const activeDocId = snapshot?.active_doc_id ?? null;
+
+  useEffect(() => {
+    activeDocIdRef.current = activeDocId;
+    cancelReconcileTimer();
+  }, [activeDocId, cancelReconcileTimer]);
+
+  const scheduleAutoCommitReconcile = useCallback(
+    (targetDocId: DocumentId) => {
+      cancelReconcileTimer();
+      const epoch = reconcileEpochRef.current;
+      reconcileTimerRef.current = window.setTimeout(() => {
+        reconcileTimerRef.current = null;
+        void (async () => {
+          try {
+            const nextSnapshot = await weftClient.getWorkspaceSnapshot();
+            if (
+              unmountedRef.current ||
+              reconcileEpochRef.current !== epoch ||
+              nextSnapshot.active_doc_id !== targetDocId
+            ) {
+              return;
+            }
+            for (const [key, entry] of pendingEditsRef.current.entries()) {
+              if (
+                key.startsWith(`${targetDocId}:`) &&
+                (entry.inFlight || entry.waiters.length > 0)
+              ) {
+                return;
+              }
+            }
+            activeDocIdRef.current = nextSnapshot.active_doc_id;
+            setSnapshot(nextSnapshot);
+          } catch {
+            // Background reconciliation errors do not clobber active editor state.
+          }
+        })();
+      }, AUTO_COMMIT_RECONCILE_DELAY_MS);
+    },
+    [cancelReconcileTimer]
+  );
+
+  const firstRunModalOpen = Boolean(snapshot && snapshot.local_profile === null);
+  const hasBlockingModal =
+    firstRunModalOpen || lanSyncOpen || tombstoneInspect !== null;
+  const settingsDialogOpen = settingsOpen && !hasBlockingModal;
+  const workspaceInert = hasBlockingModal || settingsDialogOpen;
+
+  useEffect(() => {
+    if (hasBlockingModal) {
+      setSettingsOpen(false);
+    }
+  }, [hasBlockingModal]);
+
+  useEffect(() => {
+    if (snapshot?.study_mode !== "Review" && tombstoneInspect !== null) {
+      setTombstoneInspect(null);
+    }
+  }, [snapshot?.study_mode, tombstoneInspect]);
+
+  useEffect(() => {
+    if (
+      isTauriRuntime() ||
+      previewModalAppliedRef.current ||
+      !snapshot?.local_profile ||
+      typeof window === "undefined"
+    ) {
+      return;
+    }
+    const modalParam = new URLSearchParams(window.location.search).get("modal");
+    if (!modalParam) return;
+    previewModalAppliedRef.current = true;
+
+    if (modalParam === "sync") {
+      setLanSyncOpen(true);
+    } else if (modalParam === "tombstone") {
+      const tombEntry =
+        snapshot.review_digest?.entries.find((e) => e.is_tombstoned) ?? null;
+      const tombMap = snapshot.projected_tree?.tombstones ?? {};
+      const tombRecord = tombEntry
+        ? (tombMap[tombEntry.node_id] ?? null)
+        : (Object.values(tombMap)[0] ?? null);
+      if (tombEntry || tombRecord) {
+        setTombstoneInspect({ entry: tombEntry, tombstone: tombRecord });
+      }
+    }
+  }, [snapshot]);
+
+  useEffect(() => {
+    if (
+      isTauriRuntime() ||
+      typeof window === "undefined" ||
+      !snapshot?.active_doc_id ||
+      !snapshot?.projected_tree
+    ) {
+      return;
+    }
+    const expandParam = new URLSearchParams(window.location.search).get("expand");
+    if (expandParam !== "all") return;
+    const docId = snapshot.active_doc_id;
+    if (previewExpandedDocsRef.current.has(docId)) return;
+    previewExpandedDocsRef.current.add(docId);
+
+    const expandableIds = Object.values(snapshot.projected_tree.nodes)
+      .filter((n) => n.children.length > 0)
+      .map((n) => n.id);
+    if (expandableIds.length > 0) {
+      setExpandedByDoc((prev) => ({
+        ...prev,
+        [docId]: new Set(expandableIds),
+      }));
+    }
+  }, [snapshot]);
+
+  const activeDocSummary = useMemo(
+    () => documents.find((d) => d.doc_id === activeDocId) ?? null,
+    [documents, activeDocId]
+  );
+
+  const studyMode: StudyMode = snapshot?.study_mode ?? "Review";
+
+  const facetsByNodeId = useMemo(() => {
+    const map = new Map<NodeId, SemanticFacet[]>();
+    if (studyMode !== "Review" || !snapshot?.review_digest) {
+      return map;
+    }
+    for (const entry of snapshot.review_digest.entries) {
+      if (!entry.is_tombstoned && entry.facets.length > 0) {
+        map.set(entry.node_id, entry.facets);
+      }
+    }
+    return map;
+  }, [studyMode, snapshot?.review_digest]);
+
+  const activeExpandedSet = useMemo(() => {
+    if (!activeDocId) return new Set<NodeId>();
+    return expandedByDoc[activeDocId] ?? new Set<NodeId>();
+  }, [activeDocId, expandedByDoc]);
+
+  const handleToggleExpandNode = useCallback(
+    (nodeId: NodeId) => {
+      if (!activeDocId) return;
+      setExpandedByDoc((prev) => {
+        const current = new Set(prev[activeDocId] ?? []);
+        if (current.has(nodeId)) {
+          current.delete(nodeId);
+        } else {
+          current.add(nodeId);
+        }
+        return { ...prev, [activeDocId]: current };
+      });
+    },
+    [activeDocId]
+  );
+
+  const handleSetExpandNode = useCallback(
+    (nodeId: NodeId, expanded: boolean) => {
+      if (!activeDocId) return;
+      setExpandedByDoc((prev) => {
+        const current = new Set(prev[activeDocId] ?? []);
+        if (expanded) {
+          current.add(nodeId);
+        } else {
+          current.delete(nodeId);
+        }
+        return { ...prev, [activeDocId]: current };
+      });
+    },
+    [activeDocId]
+  );
+
+  async function handleSaveProfile(displayName: string) {
+    await weftClient.setLocalProfile(displayName);
+    await refreshWorkspace();
+  }
+
+  async function handleChangeStudyMode(mode: StudyMode) {
+    try {
+      await weftClient.setStudyMode(mode);
+      await refreshWorkspace();
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handleCreateDocument(title: string) {
+    await weftClient.createDocument(title);
+    await refreshWorkspace();
+  }
+
+  async function handleOpenDocument(docId: DocumentId) {
+    try {
+      await weftClient.openDocument(docId);
+      await refreshWorkspace();
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handleAddNode(
+    parentId: NodeId | null,
+    title: string,
+    afterSibling: NodeId | null = null
+  ) {
+    if (!activeDocId) return;
+    const newNodeId = await weftClient.addNode({
+      docId: activeDocId,
+      parentId,
+      title,
+      body: "",
+      afterSibling,
+    });
+    if (parentId) {
+      handleSetExpandNode(parentId, true);
+    }
+    await refreshWorkspace();
+    setSelectedNodeId(newNodeId);
+  }
+
+  async function drainPendingBodyEdits(
+    docId: DocumentId,
+    nodeId: NodeId,
+    key: string
+  ): Promise<void> {
+    const entry = pendingEditsRef.current.get(key);
+    if (!entry || entry.inFlight) return;
+    entry.inFlight = true;
+
+    try {
+      while (entry.waiters.length > 0 && !unmountedRef.current) {
+        const seqToSend = entry.latestSeq;
+        const bodyToSend = entry.latestBody;
+
+        try {
+          await weftClient.editNodeBody(docId, nodeId, bodyToSend);
+        } catch (err) {
+          if (entry.latestSeq > seqToSend && !unmountedRef.current) {
+            const superseded = entry.waiters.filter((w) => w.seq <= seqToSend);
+            entry.waiters = entry.waiters.filter((w) => w.seq > seqToSend);
+            for (const w of superseded) {
+              w.resolve();
+            }
+            continue;
+          }
+
+          if (!unmountedRef.current) {
+            reportError(err);
+          }
+          const failed = entry.waiters.splice(0, entry.waiters.length);
+          for (const w of failed) {
+            w.reject(err);
+          }
+          break;
+        }
+
+        if (unmountedRef.current) {
+          const remaining = entry.waiters.splice(0, entry.waiters.length);
+          for (const w of remaining) {
+            w.resolve();
+          }
+          break;
+        }
+
+        if (entry.latestSeq > seqToSend) {
+          const superseded = entry.waiters.filter((w) => w.seq <= seqToSend);
+          entry.waiters = entry.waiters.filter((w) => w.seq > seqToSend);
+          for (const w of superseded) {
+            w.resolve();
+          }
+          continue;
+        }
+
+        if (activeDocIdRef.current === docId) {
+          setSnapshot((prev) => {
+            if (
+              !prev ||
+              prev.active_doc_id !== docId ||
+              !prev.projected_tree?.nodes[nodeId]
+            ) {
+              return prev;
+            }
+            return {
+              ...prev,
+              projected_tree: {
+                ...prev.projected_tree,
+                has_uncommitted_ops: true,
+                nodes: {
+                  ...prev.projected_tree.nodes,
+                  [nodeId]: {
+                    ...prev.projected_tree.nodes[nodeId],
+                    body: bodyToSend,
+                  },
+                },
+              },
+            };
+          });
+          scheduleAutoCommitReconcile(docId);
+        }
+
+        const settled = entry.waiters.splice(0, entry.waiters.length);
+        for (const w of settled) {
+          w.resolve();
+        }
+      }
+    } finally {
+      entry.inFlight = false;
+      if (entry.waiters.length === 0) {
+        pendingEditsRef.current.delete(key);
+      }
+    }
+  }
+
+  function handleEditBody(nodeId: NodeId, body: string): Promise<void> {
+    const targetDocId = activeDocId;
+    if (!targetDocId) return Promise.resolve();
+
+    cancelReconcileTimer();
+    const key = `${targetDocId}:${nodeId}`;
+    let entry = pendingEditsRef.current.get(key);
+    if (!entry) {
+      entry = {
+        latestSeq: 0,
+        latestBody: body,
+        inFlight: false,
+        waiters: [],
+      };
+      pendingEditsRef.current.set(key, entry);
+    }
+
+    const seq = ++entry.latestSeq;
+    entry.latestBody = body;
+
+    return new Promise<void>((resolve, reject) => {
+      entry.waiters.push({ seq, resolve, reject });
+      void drainPendingBodyEdits(targetDocId, nodeId, key);
+    });
+  }
+
+  async function handleRenameNode(nodeId: NodeId, title: string) {
+    const targetDocId = activeDocId;
+    if (!targetDocId) return;
+    const key = `${targetDocId}:${nodeId}`;
+    const seq = (renameSeqRef.current.get(key) ?? 0) + 1;
+    renameSeqRef.current.set(key, seq);
+    try {
+      await weftClient.renameNode(targetDocId, nodeId, title);
+      if (
+        unmountedRef.current ||
+        renameSeqRef.current.get(key) !== seq ||
+        activeDocIdRef.current !== targetDocId
+      ) {
+        return;
+      }
+      await refreshWorkspace();
+    } catch (err) {
+      reportError(err);
+      throw err;
+    }
+  }
+
+  async function handleDeleteSubtree(nodeId: NodeId) {
+    if (!activeDocId) return;
+    try {
+      await weftClient.deleteNodeSubtree(activeDocId, nodeId);
+      await refreshWorkspace();
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handleMoveNode(nodeId: NodeId, newParent: NodeId | null) {
+    if (!activeDocId) return;
+    try {
+      await weftClient.moveNode({
+        docId: activeDocId,
+        nodeId,
+        newParent,
+        afterSibling: null,
+      });
+      if (newParent) {
+        handleSetExpandNode(newParent, true);
+      }
+      await refreshWorkspace();
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handleReorderNode(
+    nodeId: NodeId,
+    prevSibling: NodeId | null,
+    nextSibling: NodeId | null
+  ) {
+    if (!activeDocId) return;
+    try {
+      await weftClient.reorderNode({
+        docId: activeDocId,
+        nodeId,
+        prevSibling,
+        nextSibling,
+      });
+      await refreshWorkspace();
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handleAddRationaleCheckpoint(note: string) {
+    if (!activeDocId) return;
+    await weftClient.addRationaleCheckpoint({
+      docId: activeDocId,
+      startHeads: snapshot?.checkpoint_baseline_heads ?? null,
+      endHeads: null,
+      note,
+    });
+    await refreshWorkspace();
+  }
+
+  const handleSelectNodeFromDigest = useCallback(
+    (nodeId: NodeId) => {
+      setSelectedNodeId(nodeId);
+      const docId = activeDocIdRef.current;
+      const tree = snapshot?.projected_tree;
+      if (!docId || !tree) return;
+
+      const ancestors: NodeId[] = [];
+      let cursor = tree.nodes[nodeId]?.parent_id ?? null;
+      const seen = new Set<NodeId>();
+      while (cursor && !seen.has(cursor)) {
+        seen.add(cursor);
+        ancestors.push(cursor);
+        cursor = tree.nodes[cursor]?.parent_id ?? null;
+      }
+      if (ancestors.length > 0) {
+        setExpandedByDoc((prev) => {
+          const next = new Set(prev[docId] ?? []);
+          for (const id of ancestors) {
+            next.add(id);
+          }
+          return { ...prev, [docId]: next };
+        });
+      }
+    },
+    [snapshot?.projected_tree]
+  );
+
+  const handleInspectTombstone = useCallback(
+    (entry: DiffEntry, tombstone: TombstoneRecord | null) => {
+      modalReturnFocusRef.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+      setTombstoneInspect({ entry, tombstone });
+    },
+    []
+  );
+
+  const handleOpenLanSync = useCallback(() => {
+    modalReturnFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    setLanSyncOpen(true);
+  }, []);
+
+  const handleOpenLanSyncFromSettings = useCallback(() => {
+    // Settings unmounts on the way; hand focus back to its trigger afterwards.
+    modalReturnFocusRef.current = document.querySelector<HTMLElement>(
+      "[data-settings-trigger='true']"
+    );
+    setSettingsOpen(false);
+    setLanSyncOpen(true);
+  }, []);
+
+  const handleSetBranchExpanded = useCallback(
+    (rootId: NodeId | null, expanded: boolean) => {
+      const docId = activeDocIdRef.current;
+      const tree = snapshot?.projected_tree;
+      if (!docId || !tree) return;
+      const branchIds = collectBranchIds(tree, rootId);
+      setExpandedByDoc((prev) => {
+        const next = new Set(prev[docId] ?? []);
+        if (expanded) {
+          for (const id of branchIds) next.add(id);
+        } else if (rootId) {
+          for (const id of collectSubtreeIds(tree, rootId)) next.delete(id);
+        } else {
+          next.clear();
+        }
+        return { ...prev, [docId]: next };
+      });
+    },
+    [snapshot?.projected_tree]
+  );
+
+  const runEditorCommand = useCallback(
+    (kind: EditorCommandKind, nodeId: NodeId) => {
+      setSelectedNodeId(nodeId);
+      editorCommandSeqRef.current += 1;
+      setEditorCommand({ kind, nodeId, nonce: editorCommandSeqRef.current });
+    },
+    []
+  );
+
+  const handleEditorCommandHandled = useCallback((nonce: number) => {
+    setEditorCommand((current) => (current?.nonce === nonce ? null : current));
+  }, []);
+
+  const sectionMenuActions: SectionMenuActions = {
+    openSection: (nodeId) => handleSelectNodeFromDigest(nodeId),
+    runEditorCommand,
+    reorder: (nodeId, direction) => {
+      const tree = snapshot?.projected_tree;
+      if (!tree) return;
+      const neighbors = reorderNeighbors(tree, nodeId, direction);
+      if (!neighbors) return;
+      void handleReorderNode(nodeId, neighbors.prevSibling, neighbors.nextSibling);
+    },
+    moveToTopLevel: (nodeId) => void handleMoveNode(nodeId, null),
+    setBranchExpanded: handleSetBranchExpanded,
+  };
+
+  async function handleMarkReviewed(docId: DocumentId, targetHeads: string[]) {
+    await weftClient.markReviewed(docId, targetHeads);
+    await refreshWorkspace();
+  }
+
+  async function handleRefreshDigest(docId: DocumentId) {
+    await weftClient.computeDigest(docId, null);
+    await refreshWorkspace();
+  }
+
+  async function handleExportWeft(docId: DocumentId, includeLastSeen: boolean) {
+    const summary = documents.find((d) => d.doc_id === docId) ?? null;
+    try {
+      const slug = (summary?.title ?? "weft-document")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+      const path = await weftClient.pickExportPath(slug || "weft-document");
+      if (!path) return;
+      await weftClient.exportWeftArchive(docId, path, includeLastSeen);
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handleImportWeft() {
+    try {
+      const path = await weftClient.pickImportPath();
+      if (!path) return;
+      await weftClient.importWeftArchive(path);
+      await refreshWorkspace();
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handleMinimizeWindow() {
+    try {
+      await weftClient.minimizeWindow();
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handleToggleMaximizeWindow() {
+    try {
+      const nextMaximized = await weftClient.toggleMaximizeWindow();
+      if (!unmountedRef.current) {
+        setIsMaximized(nextMaximized);
+      }
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handleCloseWindow() {
+    try {
+      await weftClient.closeWindow();
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  const showRightDrawer = studyMode === "Review";
+  const gridClassName = showRightDrawer
+    ? drawerCollapsed
+      ? "workspace-grid workspace-grid--drawer-collapsed"
+      : "workspace-grid workspace-grid--with-drawer"
+    : "workspace-grid";
+
+  return (
+    <ContextMenuProvider>
+    <div className="app-shell">
+      <TitleBar
+        activeDocTitle={activeDocSummary?.title ?? null}
+        settingsOpen={settingsOpen}
+        onToggleSettings={toggleSettings}
+        onOpenLanSync={handleOpenLanSync}
+        isMaximized={isMaximized}
+        onMinimize={handleMinimizeWindow}
+        onToggleMaximize={handleToggleMaximizeWindow}
+        onClose={handleCloseWindow}
+        inert={workspaceInert}
+      />
+
+      {settingsDialogOpen && (
+        <SettingsDialog
+          onClose={() => setSettingsOpen(false)}
+          returnFocusTo={settingsReturnFocusRef.current}
+          themePreference={themePreference}
+          resolvedTheme={resolvedTheme}
+          onChangeTheme={handleChangeTheme}
+          preferences={preferences}
+          resolvedPreferences={resolvedPreferences}
+          onChangePreferences={updatePreferences}
+          studyMode={studyMode}
+          onChangeStudyMode={handleChangeStudyMode}
+          localProfile={snapshot?.local_profile ?? null}
+          onUpdateDisplayName={handleSaveProfile}
+          localListenAddr={snapshot?.local_listen_addr ?? "0.0.0.0:0"}
+          onOpenLanSync={handleOpenLanSyncFromSettings}
+        />
+      )}
+
+      {zoomHud && (
+        <div key={zoomHud.key} className="zoom-hud" role="status">
+          <span className="mono-tabular">{formatZoom(zoomHud.level)}</span>
+          {zoomHud.level !== 1 && (
+            <button type="button" className="zoom-hud-reset" onClick={() => changeZoom(1)}>
+              Reset
+            </button>
+          )}
+        </div>
+      )}
+
+      {errorBanner && (
+        <div className="workspace-alert" role="alert" inert={workspaceInert}>
+          <div className="workspace-alert-body">
+            <AlertCircle size={16} aria-hidden="true" />
+            <span>{errorBanner.message}</span>
+          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Dismiss alert"
+            onClick={() => setErrorBanner(null)}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
+      <div className={gridClassName} inert={workspaceInert}>
+        <WorkspaceSidebar
+          documents={documents}
+          activeDocId={activeDocId}
+          projectedTree={snapshot?.projected_tree ?? null}
+          selectedNodeId={selectedNodeId}
+          expandedNodeIds={activeExpandedSet}
+          onToggleExpandNode={handleToggleExpandNode}
+          onSetExpandNode={handleSetExpandNode}
+          onSelectNode={setSelectedNodeId}
+          onCreateDocument={handleCreateDocument}
+          onOpenDocument={handleOpenDocument}
+          onAddRootNode={(title) => handleAddNode(null, title)}
+          onExportWeft={handleExportWeft}
+          onImportWeft={handleImportWeft}
+          onOpenLanSync={handleOpenLanSync}
+          sectionMenuActions={sectionMenuActions}
+          studyMode={studyMode}
+          facetsByNodeId={facetsByNodeId}
+          localListenAddr={snapshot?.local_listen_addr ?? "0.0.0.0:0"}
+          mdnsEnabled={snapshot?.mdns_enabled ?? false}
+        />
+
+        <NodeEditor
+          key={activeDocId ?? "no-doc"}
+          docId={activeDocId}
+          docTitle={activeDocSummary?.title ?? null}
+          tree={snapshot?.projected_tree ?? null}
+          selectedNodeId={selectedNodeId}
+          checkpointBaselineHeads={snapshot?.checkpoint_baseline_heads ?? null}
+          onSelectNode={setSelectedNodeId}
+          onAddNode={handleAddNode}
+          onEditBody={handleEditBody}
+          onRenameNode={handleRenameNode}
+          onDeleteSubtree={handleDeleteSubtree}
+          onMoveNode={handleMoveNode}
+          onReorderNode={handleReorderNode}
+          onAddRationaleCheckpoint={handleAddRationaleCheckpoint}
+          editorCommand={editorCommand}
+          onEditorCommandHandled={handleEditorCommandHandled}
+          sectionMenuActions={sectionMenuActions}
+          onCreateDocument={handleCreateDocument}
+          onImportWeft={handleImportWeft}
+          hasDocuments={documents.length > 0}
+        />
+
+        {showRightDrawer && (
+          <ReviewDigestPanel
+            docId={activeDocId}
+            digest={snapshot?.review_digest ?? null}
+            tree={snapshot?.projected_tree ?? null}
+            collapsed={drawerCollapsed}
+            onToggleCollapsed={() => setDrawerCollapsed((prev) => !prev)}
+            onSelectNode={handleSelectNodeFromDigest}
+            onInspectTombstone={handleInspectTombstone}
+            onMarkReviewed={handleMarkReviewed}
+            onRefreshDigest={handleRefreshDigest}
+          />
+        )}
+      </div>
+
+      {firstRunModalOpen && (
+        <FirstRunProfileModal onSaveProfile={handleSaveProfile} />
+      )}
+
+      {lanSyncOpen && (
+        <LanSyncModal
+          onClose={() => setLanSyncOpen(false)}
+          documents={documents}
+          localListenAddr={snapshot?.local_listen_addr ?? "0.0.0.0:0"}
+          mdnsEnabled={snapshot?.mdns_enabled ?? false}
+          onWorkspaceChanged={refreshWorkspace}
+          onOpenDocument={handleOpenDocument}
+          returnFocusTo={modalReturnFocusRef.current}
+        />
+      )}
+
+      {tombstoneInspect && (
+        <TombstoneModal
+          entry={tombstoneInspect.entry}
+          tombstone={tombstoneInspect.tombstone}
+          tree={snapshot?.projected_tree ?? null}
+          onClose={() => setTombstoneInspect(null)}
+          returnFocusTo={modalReturnFocusRef.current}
+        />
+      )}
+    </div>
+    </ContextMenuProvider>
+  );
+}
+
+export default App;

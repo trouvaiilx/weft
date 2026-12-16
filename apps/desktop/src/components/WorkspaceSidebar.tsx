@@ -1,0 +1,567 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
+import {
+  ChevronsDownUp,
+  ChevronsUpDown,
+  FileInput,
+  FileOutput,
+  FilePlus2,
+  FileText,
+  ListPlus,
+  MoreHorizontal,
+  Network,
+  PanelLeft,
+  Plus,
+  Radio,
+} from "lucide-react";
+import { getErrorMessage } from "../api/weftClient";
+import type {
+  DocumentId,
+  DocumentSummary,
+  NodeId,
+  ProjectedTree,
+  SemanticFacet,
+  StudyMode,
+} from "../types/ipc";
+import { menuPositionFromEvent, useContextMenu, type MenuEntry } from "./ContextMenu";
+import { DocumentTree } from "./DocumentTree";
+import { buildSectionMenu, type SectionMenuActions } from "./sectionMenu";
+
+interface WorkspaceSidebarProps {
+  documents: DocumentSummary[];
+  activeDocId: DocumentId | null;
+  projectedTree: ProjectedTree | null;
+  selectedNodeId: NodeId | null;
+  expandedNodeIds: Set<NodeId>;
+  onToggleExpandNode: (nodeId: NodeId) => void;
+  onSetExpandNode: (nodeId: NodeId, expanded: boolean) => void;
+  onSelectNode: (nodeId: NodeId) => void;
+  onCreateDocument: (title: string) => Promise<void>;
+  onOpenDocument: (docId: DocumentId) => Promise<void>;
+  onAddRootNode: (title: string) => Promise<void>;
+  onExportWeft: (docId: DocumentId, includeLastSeen: boolean) => Promise<void>;
+  onImportWeft: () => Promise<void>;
+  onOpenLanSync: () => void;
+  sectionMenuActions: SectionMenuActions;
+  studyMode: StudyMode;
+  facetsByNodeId: Map<NodeId, SemanticFacet[]>;
+  localListenAddr: string;
+  mdnsEnabled: boolean;
+}
+
+function isMenuKey(event: ReactKeyboardEvent): boolean {
+  return event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey);
+}
+
+export function WorkspaceSidebar({
+  documents,
+  activeDocId,
+  projectedTree,
+  selectedNodeId,
+  expandedNodeIds,
+  onToggleExpandNode,
+  onSetExpandNode,
+  onSelectNode,
+  onCreateDocument,
+  onOpenDocument,
+  onAddRootNode,
+  onExportWeft,
+  onImportWeft,
+  onOpenLanSync,
+  sectionMenuActions,
+  studyMode,
+  facetsByNodeId,
+  localListenAddr,
+  mdnsEnabled,
+}: WorkspaceSidebarProps) {
+  const { openMenu, openOwner } = useContextMenu();
+  const [creatingDoc, setCreatingDoc] = useState(false);
+  const [newDocTitle, setNewDocTitle] = useState("");
+  const [docFormError, setDocFormError] = useState<string | null>(null);
+  const [submittingDoc, setSubmittingDoc] = useState(false);
+
+  const [addingRoot, setAddingRoot] = useState(false);
+  const [rootTitle, setRootTitle] = useState("");
+  const [rootError, setRootError] = useState<string | null>(null);
+  const [submittingRoot, setSubmittingRoot] = useState(false);
+  const newDocInputRef = useRef<HTMLInputElement>(null);
+  const rootInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setAddingRoot(false);
+    setRootTitle("");
+    setRootError(null);
+    setSubmittingRoot(false);
+  }, [activeDocId]);
+
+  function startCreatingDoc() {
+    setCreatingDoc(true);
+    setDocFormError(null);
+    // The form may already be open; move focus back to it either way.
+    window.setTimeout(() => newDocInputRef.current?.focus(), 0);
+  }
+
+  function startAddingRoot() {
+    if (!activeDocId) return;
+    setAddingRoot(true);
+    setRootError(null);
+    window.setTimeout(() => rootInputRef.current?.focus(), 0);
+  }
+
+  async function handleCreateDoc(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = newDocTitle.trim();
+    if (!trimmed) {
+      setDocFormError("Document title cannot be blank.");
+      return;
+    }
+    setSubmittingDoc(true);
+    setDocFormError(null);
+    try {
+      await onCreateDocument(trimmed);
+      setNewDocTitle("");
+      setCreatingDoc(false);
+    } catch (err) {
+      setDocFormError(getErrorMessage(err, "Could not create document."));
+    } finally {
+      setSubmittingDoc(false);
+    }
+  }
+
+  async function handleAddRoot(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = rootTitle.trim();
+    if (!trimmed) {
+      setRootError("Section title cannot be blank.");
+      return;
+    }
+    setSubmittingRoot(true);
+    setRootError(null);
+    try {
+      await onAddRootNode(trimmed);
+      setRootTitle("");
+      setAddingRoot(false);
+    } catch (err) {
+      setRootError(getErrorMessage(err, "Could not add root section."));
+    } finally {
+      setSubmittingRoot(false);
+    }
+  }
+
+  function documentMenu(doc: DocumentSummary): MenuEntry[] {
+    const isActive = doc.doc_id === activeDocId;
+    const entries: MenuEntry[] = [];
+    if (!isActive) {
+      entries.push({
+        id: "open",
+        label: "Open",
+        icon: PanelLeft,
+        onSelect: () => onOpenDocument(doc.doc_id),
+      });
+    }
+    entries.push(
+      {
+        id: "share",
+        label: "Share over LAN…",
+        icon: Network,
+        onSelect: onOpenLanSync,
+      },
+      { kind: "separator", id: "sep-export" },
+      {
+        id: "export",
+        label: "Export .weft…",
+        icon: FileOutput,
+        onSelect: () => onExportWeft(doc.doc_id, false),
+      },
+      {
+        id: "export-frontier",
+        label: "Export with my review frontier…",
+        icon: FileOutput,
+        onSelect: () => onExportWeft(doc.doc_id, true),
+      }
+    );
+    return entries;
+  }
+
+  const documentsMenu: MenuEntry[] = [
+    { id: "new", label: "New document", icon: FilePlus2, onSelect: startCreatingDoc },
+    { id: "import", label: "Import .weft…", icon: FileInput, onSelect: onImportWeft },
+  ];
+
+  const outlineMenu: MenuEntry[] = [
+    {
+      id: "add-root",
+      label: "Add top-level section",
+      icon: ListPlus,
+      disabled: !activeDocId,
+      onSelect: startAddingRoot,
+    },
+    { kind: "separator", id: "sep-expand" },
+    {
+      id: "expand-all",
+      label: "Expand all",
+      icon: ChevronsUpDown,
+      disabled: !projectedTree || projectedTree.roots.length === 0,
+      onSelect: () => sectionMenuActions.setBranchExpanded(null, true),
+    },
+    {
+      id: "collapse-all",
+      label: "Collapse all",
+      icon: ChevronsDownUp,
+      disabled: !projectedTree || expandedNodeIds.size === 0,
+      onSelect: () => sectionMenuActions.setBranchExpanded(null, false),
+    },
+  ];
+
+  function openDocumentMenu(
+    doc: DocumentSummary,
+    trigger: HTMLElement,
+    event?: ReactMouseEvent<HTMLElement>
+  ) {
+    const owner = `doc:${doc.doc_id}`;
+    const position = event
+      ? menuPositionFromEvent(event, trigger)
+      : { anchor: trigger };
+    openMenu({
+      label: `${doc.title} options`,
+      items: documentMenu(doc),
+      owner,
+      align: event ? "start" : "end",
+      returnFocus: trigger,
+      ...position,
+    });
+  }
+
+  return (
+    <aside className="workspace-sidebar" aria-label="Workspace">
+      <section className="sidebar-section" aria-label="Documents">
+        <div className="sidebar-header">
+          <h2 className="sidebar-heading">Documents</h2>
+          <div className="sidebar-header-actions">
+            <button
+              type="button"
+              className="icon-btn icon-btn--square"
+              aria-label="New document"
+              title="New document"
+              aria-expanded={creatingDoc}
+              onClick={() => {
+                if (creatingDoc) {
+                  setCreatingDoc(false);
+                } else {
+                  startCreatingDoc();
+                }
+              }}
+            >
+              <Plus size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="icon-btn icon-btn--square"
+              aria-label="Documents menu"
+              title="More"
+              aria-haspopup="menu"
+              aria-expanded={openOwner === "documents-menu"}
+              onClick={(event) =>
+                openMenu({
+                  label: "Documents",
+                  items: documentsMenu,
+                  anchor: event.currentTarget,
+                  align: "end",
+                  owner: "documents-menu",
+                  returnFocus: event.currentTarget,
+                })
+              }
+            >
+              <MoreHorizontal size={16} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        {creatingDoc && (
+          <form className="sidebar-inline-form" onSubmit={handleCreateDoc}>
+            <label htmlFor="new-doc-title-input" className="sr-only">
+              New document title
+            </label>
+            <input
+              ref={newDocInputRef}
+              id="new-doc-title-input"
+              type="text"
+              className="field-input field-input--compact"
+              placeholder="Document title"
+              value={newDocTitle}
+              onChange={(e) => {
+                setNewDocTitle(e.target.value);
+                if (docFormError) setDocFormError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.stopPropagation();
+                  setCreatingDoc(false);
+                  setNewDocTitle("");
+                  setDocFormError(null);
+                }
+              }}
+              autoFocus
+              disabled={submittingDoc}
+            />
+            {docFormError && (
+              <span className="inline-feedback-err" role="alert">
+                {docFormError}
+              </span>
+            )}
+            <div className="sidebar-inline-form-actions">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  setCreatingDoc(false);
+                  setNewDocTitle("");
+                  setDocFormError(null);
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary btn-sm"
+                disabled={submittingDoc}
+              >
+                Create
+              </button>
+            </div>
+          </form>
+        )}
+
+        {documents.length === 0 ? (
+          <div className="sidebar-empty">
+            <p>No documents yet</p>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onImportWeft}>
+              <FileInput size={14} aria-hidden="true" />
+              <span>Import .weft</span>
+            </button>
+          </div>
+        ) : (
+          <ul className="doc-list" aria-label="Document list">
+            {documents.map((doc) => {
+              const isActive = doc.doc_id === activeDocId;
+              const owner = `doc:${doc.doc_id}`;
+              const menuOpen = openOwner === owner;
+              const unreviewedCount =
+                typeof doc.review_state === "object" &&
+                "Unreviewed" in doc.review_state
+                  ? doc.review_state.Unreviewed.unreviewed_change_count
+                  : null;
+
+              return (
+                <li
+                  key={doc.doc_id}
+                  className="doc-row"
+                  data-active={isActive ? "true" : undefined}
+                  data-menu-open={menuOpen ? "true" : undefined}
+                >
+                  <button
+                    type="button"
+                    className="doc-list-item"
+                    aria-current={isActive ? "true" : undefined}
+                    title={doc.title}
+                    onClick={() => onOpenDocument(doc.doc_id)}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      openDocumentMenu(doc, event.currentTarget, event);
+                    }}
+                    onKeyDown={(event) => {
+                      if (isMenuKey(event)) {
+                        event.preventDefault();
+                        openDocumentMenu(doc, event.currentTarget);
+                      }
+                    }}
+                  >
+                    <FileText size={16} aria-hidden="true" className="doc-list-icon" />
+                    <span className="doc-list-title-text">{doc.title}</span>
+
+                    {studyMode === "Review" && unreviewedCount !== null && (
+                      <span
+                        className="doc-badge doc-badge--unreviewed"
+                        data-review-badge="unreviewed"
+                        title={`${unreviewedCount} unreviewed ${unreviewedCount === 1 ? "change" : "changes"}`}
+                      >
+                        <span className="sr-only">Unreviewed · </span>
+                        {unreviewedCount}
+                      </span>
+                    )}
+
+                    {studyMode === "Review" && doc.review_state === "Synced" && (
+                      <span className="doc-badge doc-badge--synced">Synced</span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="row-more"
+                    aria-label="Document options"
+                    title="More"
+                    aria-haspopup="menu"
+                    aria-expanded={menuOpen}
+                    onClick={(event) => openDocumentMenu(doc, event.currentTarget)}
+                  >
+                    <MoreHorizontal size={16} aria-hidden="true" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <section className="sidebar-section sidebar-section--tree" aria-label="Outline">
+        <div className="sidebar-header">
+          <h2 className="sidebar-heading">Outline</h2>
+          <div className="sidebar-header-actions">
+            <button
+              type="button"
+              className="icon-btn icon-btn--square"
+              aria-label="Add root"
+              title="Add top-level section"
+              aria-expanded={addingRoot}
+              disabled={!activeDocId}
+              onClick={() => {
+                if (addingRoot) {
+                  setAddingRoot(false);
+                } else {
+                  startAddingRoot();
+                }
+              }}
+            >
+              <Plus size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="icon-btn icon-btn--square"
+              aria-label="Outline menu"
+              title="More"
+              aria-haspopup="menu"
+              aria-expanded={openOwner === "outline-menu"}
+              disabled={!activeDocId}
+              onClick={(event) =>
+                openMenu({
+                  label: "Outline",
+                  items: outlineMenu,
+                  anchor: event.currentTarget,
+                  align: "end",
+                  owner: "outline-menu",
+                  returnFocus: event.currentTarget,
+                })
+              }
+            >
+              <MoreHorizontal size={16} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        {addingRoot && (
+          <form className="sidebar-inline-form" onSubmit={handleAddRoot}>
+            <label htmlFor="sidebar-new-root-title" className="sr-only">
+              Root section title
+            </label>
+            <input
+              ref={rootInputRef}
+              id="sidebar-new-root-title"
+              type="text"
+              className="field-input field-input--compact"
+              placeholder="Section title"
+              value={rootTitle}
+              onChange={(e) => {
+                setRootTitle(e.target.value);
+                if (rootError) setRootError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.stopPropagation();
+                  setAddingRoot(false);
+                  setRootTitle("");
+                  setRootError(null);
+                }
+              }}
+              autoFocus
+              disabled={submittingRoot}
+            />
+            {rootError && (
+              <span className="inline-feedback-err" role="alert">
+                {rootError}
+              </span>
+            )}
+            <div className="sidebar-inline-form-actions">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={submittingRoot}
+                onClick={() => {
+                  setAddingRoot(false);
+                  setRootTitle("");
+                  setRootError(null);
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary btn-sm"
+                disabled={submittingRoot}
+              >
+                Add
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="tree-scroll-container">
+          {!activeDocId || !projectedTree ? (
+            <div className="sidebar-empty">
+              <p>Open a document to see its outline</p>
+            </div>
+          ) : projectedTree.roots.length === 0 ? (
+            <div className="sidebar-empty">
+              <p>No sections yet</p>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={startAddingRoot}>
+                <Plus size={14} aria-hidden="true" />
+                <span>Add a section</span>
+              </button>
+            </div>
+          ) : (
+            <DocumentTree
+              tree={projectedTree}
+              selectedNodeId={selectedNodeId}
+              expandedIds={expandedNodeIds}
+              onToggleExpand={onToggleExpandNode}
+              onSetExpanded={onSetExpandNode}
+              onSelectNode={onSelectNode}
+              studyMode={studyMode}
+              facetsByNodeId={facetsByNodeId}
+              getNodeMenu={(nodeId) =>
+                buildSectionMenu(projectedTree, nodeId, sectionMenuActions, {
+                  includeOpen: nodeId !== selectedNodeId,
+                })
+              }
+            />
+          )}
+        </div>
+      </section>
+
+      <footer className="sidebar-footer">
+        <span className="sidebar-footer-endpoint" title="This device's LAN listen endpoint">
+          <span className="status-dot" aria-hidden="true" />
+          <code className="mono-tabular">{localListenAddr}</code>
+        </span>
+        <span className="sidebar-footer-mode">
+          <Radio size={14} aria-hidden="true" />
+          <span>{mdnsEnabled ? "mDNS on" : "Manual LAN"}</span>
+        </span>
+      </footer>
+    </aside>
+  );
+}
