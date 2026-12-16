@@ -36,44 +36,44 @@
 
 **Files:** this plan, `docs/02-requirements/*`, `docs/04-architecture/Architecture-Decisions/ADR-0009-Document-Lifecycle-Rename-and-Local-Delete.md`, `docs/04-architecture/Architecture-Overview.md`, `docs/03-planning/{Work-Breakdown-Structure,Milestones-and-Roadmap,Risk-Register}.md`, `docs/05-quality-and-evaluation/Test-Strategy.md`, `docs/00-project/{Documentation-Conventions,Change-Log}.md`, `docs/00-Home.md`, `docs/06-implementation/{Development-Log,Known-Limitations}.md`.
 
-- [ ] Add `FR-033` (rename) and `FR-034` (local delete), `UC-037`..`UC-039`, `AC-045`..`AC-047`, and update counts in [[Requirements-Overview]], [[Requirements-Traceability-Matrix]] and [[Use-Case-Diagram]].
-- [ ] Author [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]].
-- [ ] Add `WBS-5.6`, milestone `M7a.1`, `RISK-13`, and planned `TEST-049`..`TEST-053`.
-- [ ] Open the Stage 6d section in [[Development-Log]] and mark [[Known-Limitations]] §15 as in progress.
+- [x] Add `FR-033` (rename) and `FR-034` (local delete), `UC-037`..`UC-039`, `AC-045`..`AC-047`, and update counts in [[Requirements-Overview]], [[Requirements-Traceability-Matrix]] and [[Use-Case-Diagram]].
+- [x] Author [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]].
+- [x] Add `WBS-5.6`, milestone `M7a.1`, `RISK-13`, and planned `TEST-049`..`TEST-053`.
+- [x] Open the Stage 6d section in [[Development-Log]] and mark [[Known-Limitations]] §15 as in progress.
 
 ### Task 2: `weft-core` rename and local delete
 
 **Files:** `crates/weft-core/src/{document,service,traits,fs_store,memory_store}.rs`, `crates/weft-core/tests/{document_lifecycle_tests,service_and_sync_tests}.rs`, architecture notes ([[Data-Model]], [[Component-Design]], [[Persistence-and-Transport]], [[Synchronization-Design]]).
 
-- [ ] Failing tests first (`document_lifecycle_tests.rs`): rename attribution, blank title, no-op rename, concurrent rename convergence, list/summary after rename and delete, delete removes every file, deleting a shared document (inbound refused, outbound re-join), crash ordering (leftover `*.deleting.*` directory never listed and swept on restart; failed store delete keeps the document and its flushed edits).
-- [ ] `WeftDocument::set_title`; `WeftService::rename_document` (trim, reject blank, flush pending edits, attributed commit, atomic save).
-- [ ] `LocalStore::delete_document`; `FsLocalStore` renames `docs/<id>` to `docs/<id>.deleting.<pid>.<n>` (the commit point), then removes it; startup and `list_document_ids` sweep leftovers; `InMemoryStore` removes every map entry.
-- [ ] `WeftService::delete_document` (unshare, flush pending auto-commit, store delete, then drop in-memory state).
+- [x] Failing tests first (`document_lifecycle_tests.rs`): rename attribution, blank title, no-op rename, concurrent rename convergence, list/summary after rename and delete, delete removes every file, deleting a shared document (inbound refused, outbound re-join), crash ordering (leftover `*.deleting.*` directory never listed and swept on restart; failed store delete keeps the document and its flushed edits).
+- [x] `WeftDocument::set_title`; `WeftService::rename_document` (trim, reject blank, flush pending edits, attributed commit, atomic save).
+- [x] `LocalStore::delete_document`; `FsLocalStore` renames `docs/<id>` to `docs/<id>.deleting.<pid>.<n>` (the commit point), then removes it; startup and `list_document_ids` sweep leftovers; `InMemoryStore` removes every map entry.
+- [x] `WeftService::delete_document` (unshare, flush pending auto-commit, store delete, then drop in-memory state).
 
 ### Task 3: Document-level digest entry and corpus
 
 **Files:** `crates/weft-core/src/{types,diff,service}.rs`, `crates/weft-core/tests/semantic_diff_tests.rs`, `crates/weft-eval/src/diff_accuracy.rs`, `crates/weft-eval/tests/{diff_accuracy_eval,convergence_proptest}.rs`, [[Review-and-Semantic-Diff-Design]], [[Diff-Accuracy-Evaluation]], [[Correctness-Evaluation]].
 
-- [ ] `DocumentRenameEntry` and `DiffDigest::document_rename`; detection of `root.title` writes in the causal delta, LWW conflict flag, `FR-025` exclusion, rationale matching; `ReviewState::Unreviewed` counts it.
-- [ ] Corpus Category G (`SC-G01`..`SC-G04`) scored against a document target; proptest `RenameDocument` action.
+- [x] `DocumentRenameEntry` and `DiffDigest::document_rename`; detection of `root.title` writes in the causal delta, LWW conflict flag, `FR-025` exclusion, rationale matching; `ReviewState::Unreviewed` counts it.
+- [x] Corpus Category G (`SC-G01`..`SC-G04`) scored against a document target; proptest `RenameDocument` action.
 
 ### Task 4: Desktop IPC, client and preview mock
 
 **Files:** `apps/desktop/src-tauri/src/{commands,lib,state}.rs`, `apps/desktop/src-tauri/tests/ipc_smoke_tests.rs`, `apps/desktop/src/{api/weftClient.ts,api/previewMock.ts,types/ipc.ts}`, [[Component-Design]] §5.
 
-- [ ] `rename_document` and `delete_document` commands (cancel the debounce timer first; delete clears the active document), registered in `lib.rs`; `weftClient` wrappers; `previewMock` support including document-level digest entries.
+- [x] `rename_document` and `delete_document` commands (cancel the debounce timer first; delete clears the active document), registered in `lib.rs`; `weftClient` wrappers; `previewMock` support including document-level digest entries.
 
 ### Task 5: Sidebar menus, inline rename, delete dialog and review card
 
 **Files:** `apps/desktop/src/{App.tsx,components/WorkspaceSidebar.tsx,components/DeleteDocumentDialog.tsx,components/ReviewDigestPanel.tsx,styles/app.css}`, `apps/desktop/src/__tests__/{workspace,review_and_sync}.test.tsx`, `DESIGN.md`, `.impeccable/design.json`.
 
-- [ ] `Rename…` / `Delete…` in the row right-click and `⋯` menus; `F2` renames the focused row; `Delete` opens the confirmation.
-- [ ] Inline rename in the row (Enter saves, Escape cancels, blank refused with a message).
-- [ ] Confirmation dialog naming the document, stating local-only removal, peers keep copies, cannot be undone, with "Export .weft first…".
-- [ ] Deleting the open document opens the next one or the empty state; renamed titles update everywhere.
-- [ ] Document-level rename card in the Review panel.
+- [x] `Rename…` / `Delete…` in the row right-click and `⋯` menus; `F2` renames the focused row; `Delete` opens the confirmation.
+- [x] Inline rename in the row (Enter saves, Escape cancels, blank refused with a message).
+- [x] Confirmation dialog naming the document, stating local-only removal, peers keep copies, cannot be undone, with "Export .weft first…".
+- [x] Deleting the open document opens the next one or the empty state; renamed titles update everywhere.
+- [x] Document-level rename card in the Review panel.
 
 ### Task 6: Gates, browser verification and new baseline
 
-- [ ] All Rust, frontend, boundary, bench smoke, Impeccable and 21st `check` gates; browser preview verification with screenshots.
-- [ ] Record the final code commit as the new frozen Stage 6 code baseline in [[Development-Log]], [[00-Home]] and [[Change-Log]], replacing `af009ac`.
+- [x] All Rust, frontend, boundary, bench smoke, Impeccable and 21st `check` gates; browser preview verification with screenshots.
+- [x] Record the final code commit as the new frozen Stage 6 code baseline in [[Development-Log]], [[00-Home]] and [[Change-Log]], replacing `af009ac`.
