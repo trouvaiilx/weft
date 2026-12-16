@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { AlertCircle, X } from "lucide-react";
 import { isTauriRuntime, weftClient } from "./api/weftClient";
 import { ContextMenuProvider } from "./components/ContextMenu";
+import { DeleteDocumentDialog } from "./components/DeleteDocumentDialog";
 import { FirstRunProfileModal } from "./components/FirstRunProfileModal";
 import { LanSyncModal } from "./components/LanSyncModal";
 import { NodeEditor } from "./components/NodeEditor";
@@ -94,6 +95,10 @@ export function App() {
     entry: DiffEntry | null;
     tombstone: TombstoneRecord | null;
   } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    doc: DocumentSummary;
+    returnFocus: HTMLElement | null;
+  } | null>(null);
   const [drawerCollapsed, setDrawerCollapsed] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
   const [errorBanner, setErrorBanner] = useState<IpcError | null>(null);
@@ -110,6 +115,8 @@ export function App() {
   const previewModalAppliedRef = useRef(false);
   const previewExpandedDocsRef = useRef<Set<DocumentId>>(new Set());
   const modalReturnFocusRef = useRef<HTMLElement | null>(null);
+  /** Documents removed from this computer: late saves for them fail quietly. */
+  const deletedDocIdsRef = useRef<Set<DocumentId>>(new Set());
 
   const cancelReconcileTimer = useCallback(() => {
     reconcileEpochRef.current += 1;
@@ -366,7 +373,7 @@ export function App() {
 
   const firstRunModalOpen = Boolean(snapshot && snapshot.local_profile === null);
   const hasBlockingModal =
-    firstRunModalOpen || lanSyncOpen || tombstoneInspect !== null;
+    firstRunModalOpen || lanSyncOpen || tombstoneInspect !== null || deleteTarget !== null;
   const settingsDialogOpen = settingsOpen && !hasBlockingModal;
   const workspaceInert = hasBlockingModal || settingsDialogOpen;
 
@@ -521,6 +528,70 @@ export function App() {
     }
   }
 
+  /** Renames a document; the title bar, sidebar and LAN list follow from the refresh. */
+  async function handleRenameDocument(docId: DocumentId, title: string) {
+    await weftClient.renameDocument(docId, title);
+    await refreshWorkspace();
+  }
+
+  function handleRequestDeleteDocument(doc: DocumentSummary, returnFocus: HTMLElement | null) {
+    setDeleteTarget({ doc, returnFocus });
+  }
+
+  function focusDocumentRowSoon(docId: DocumentId | null) {
+    window.setTimeout(() => {
+      const row = docId
+        ? document.querySelector<HTMLElement>(`.doc-list-item[data-doc-id="${docId}"]`)
+        : null;
+      const target =
+        row ?? document.querySelector<HTMLElement>('[data-focus-anchor="new-document"]');
+      target?.focus({ preventScroll: true });
+    }, 0);
+  }
+
+  /**
+   * Removes a document from this computer only (`FR-034`). Deleting the open
+   * document lands on the next one below, else the one above, else the empty
+   * state; focus moves to that row (or to New document when none is left).
+   */
+  async function handleDeleteDocument(docId: DocumentId) {
+    const index = documents.findIndex((d) => d.doc_id === docId);
+    const neighbor =
+      index === -1 ? null : (documents[index + 1] ?? documents[index - 1] ?? null);
+    const wasActive = activeDocIdRef.current === docId;
+
+    deletedDocIdsRef.current.add(docId);
+    try {
+      await weftClient.deleteDocument(docId);
+    } catch (err) {
+      deletedDocIdsRef.current.delete(docId);
+      throw err;
+    }
+
+    for (const key of pendingEditsRef.current.keys()) {
+      if (key.startsWith(`${docId}:`) && !pendingEditsRef.current.get(key)?.inFlight) {
+        pendingEditsRef.current.delete(key);
+      }
+    }
+    setExpandedByDoc((prev) => {
+      if (!(docId in prev)) return prev;
+      const next = { ...prev };
+      delete next[docId];
+      return next;
+    });
+    setDeleteTarget(null);
+
+    try {
+      if (wasActive && neighbor) {
+        await weftClient.openDocument(neighbor.doc_id);
+      }
+      await refreshWorkspace();
+    } catch (err) {
+      reportError(err);
+    }
+    focusDocumentRowSoon(neighbor?.doc_id ?? null);
+  }
+
   async function handleAddNode(
     parentId: NodeId | null,
     title: string,
@@ -567,7 +638,7 @@ export function App() {
             continue;
           }
 
-          if (!unmountedRef.current) {
+          if (!unmountedRef.current && !deletedDocIdsRef.current.has(docId)) {
             reportError(err);
           }
           const failed = entry.waiters.splice(0, entry.waiters.length);
@@ -677,7 +748,9 @@ export function App() {
       }
       await refreshWorkspace();
     } catch (err) {
-      reportError(err);
+      if (!deletedDocIdsRef.current.has(targetDocId)) {
+        reportError(err);
+      }
       throw err;
     }
   }
@@ -854,16 +927,22 @@ export function App() {
     await refreshWorkspace();
   }
 
-  async function handleExportWeft(docId: DocumentId, includeLastSeen: boolean) {
+  /** Asks where to save and writes the archive; `false` when the picker is dismissed. */
+  async function exportDocument(docId: DocumentId, includeLastSeen: boolean): Promise<boolean> {
     const summary = documents.find((d) => d.doc_id === docId) ?? null;
+    const slug = (summary?.title ?? "weft-document")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    const path = await weftClient.pickExportPath(slug || "weft-document");
+    if (!path) return false;
+    await weftClient.exportWeftArchive(docId, path, includeLastSeen);
+    return true;
+  }
+
+  async function handleExportWeft(docId: DocumentId, includeLastSeen: boolean) {
     try {
-      const slug = (summary?.title ?? "weft-document")
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "");
-      const path = await weftClient.pickExportPath(slug || "weft-document");
-      if (!path) return;
-      await weftClient.exportWeftArchive(docId, path, includeLastSeen);
+      await exportDocument(docId, includeLastSeen);
     } catch (err) {
       reportError(err);
     }
@@ -988,6 +1067,8 @@ export function App() {
           onSelectNode={setSelectedNodeId}
           onCreateDocument={handleCreateDocument}
           onOpenDocument={handleOpenDocument}
+          onRenameDocument={handleRenameDocument}
+          onRequestDeleteDocument={handleRequestDeleteDocument}
           onAddRootNode={(title) => handleAddNode(null, title)}
           onExportWeft={handleExportWeft}
           onImportWeft={handleImportWeft}
@@ -1050,6 +1131,16 @@ export function App() {
           onWorkspaceChanged={refreshWorkspace}
           onOpenDocument={handleOpenDocument}
           returnFocusTo={modalReturnFocusRef.current}
+        />
+      )}
+
+      {deleteTarget && (
+        <DeleteDocumentDialog
+          document={deleteTarget.doc}
+          returnFocusTo={deleteTarget.returnFocus}
+          onCancel={() => setDeleteTarget(null)}
+          onExport={() => exportDocument(deleteTarget.doc.doc_id, false)}
+          onConfirm={() => handleDeleteDocument(deleteTarget.doc.doc_id)}
         />
       )}
 

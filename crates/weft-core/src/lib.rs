@@ -28,7 +28,7 @@ pub use traits::{
 };
 pub use types::{
     CheckpointId, CheckpointRecord, ContributorInfo, DiffDigest, DiffEntry, DocumentId,
-    DocumentSummary, LocalProfile, LocalUserId, NodeId, PeerAddress, ProjectedNode, ProjectedTree,
-    ProjectionAnomaly, RationaleStatus, ReviewState, SemanticFacet, SharedDocSummary,
-    SyncSessionOutcome, TombstoneRecord,
+    DocumentRenameEntry, DocumentSummary, LocalProfile, LocalUserId, NodeId, PeerAddress,
+    ProjectedNode, ProjectedTree, ProjectionAnomaly, RationaleStatus, ReviewState, SemanticFacet,
+    SharedDocSummary, SyncSessionOutcome, TombstoneRecord,
 };

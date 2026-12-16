@@ -134,12 +134,23 @@ export interface DiffEntry {
   rationales: RationaleStatus[];
 }
 
+/** Document title change awaiting review (Stage 6d, `FR-033`). */
+export interface DocumentRenameEntry {
+  old_title: string;
+  new_title: string;
+  contributors: ContributorInfo[];
+  is_conflict: boolean;
+  rationales: RationaleStatus[];
+}
+
 export interface DiffDigest {
   doc_id: DocumentId;
   from_heads: string[];
   target_heads: string[];
   solo_local_nodes_excluded: number;
   entries: DiffEntry[];
+  /** `null` (or absent in older fixtures) when the window holds no reviewable document rename. */
+  document_rename?: DocumentRenameEntry | null;
 }
 
 export interface SharedDocSummary {

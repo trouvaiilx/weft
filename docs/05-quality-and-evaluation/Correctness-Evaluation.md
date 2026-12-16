@@ -2,7 +2,7 @@
 title: Correctness Evaluation Protocol
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-17
 tags:
   - weft
   - stage-5
@@ -20,6 +20,7 @@ related:
   - "[[Review-and-Semantic-Diff-Design]]"
   - "[[Identity-and-Attribution]]"
   - "[[ADR-0002-Flat-Node-Map-and-Fractional-Indexing]]"
+  - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[ADR-0003-Move-Tree-Cycle-Resolution-and-Child-Rescue]]"
   - "[[ADR-0004-Rationale-Batch-Metadata-Schema]]"
   - "[[ADR-0006-Identity-Attribution-and-Automerge-Author]]"
@@ -40,7 +41,7 @@ This protocol satisfies `OBJ-3`, `OBJ-5`, `NFR-001`, `NFR-002`, and `NFR-011` (`
 
 ```mermaid
 flowchart TD
-  INIT["Initialize K Replicas (K in 2..=5) from Genesis Document and Seeded RNG"] --> STEP["Execute Next Generated Action (Add, Delete, Rename, Edit, Move, Reorder, Checkpoint, Sync, InterruptedSync)"]
+  INIT["Initialize K Replicas (K in 2..=5) from Genesis Document and Seeded RNG"] --> STEP["Execute Next Generated Action (Add, Delete, Rename, RenameDocument, Edit, Move, Reorder, Checkpoint, Sync, InterruptedSync)"]
   STEP --> INV["Assert 6 Structural Invariants on Active Replica ProjectedTree"]
   INV -->|"More Actions"| STEP
   INV -->|"Schedule Complete"| FULL["Execute Permuted Full-Mesh Pairwise Sync Rounds to Mutual Quiescence"]
@@ -55,13 +56,14 @@ flowchart TD
 
 ## 2. `proptest 1.12.0` Action Generators
 
-Unlike Stage 3c's 3-replica prototype (`spikes/move-tree-spike/tests/convergence_spike.rs`), production `crates/weft-eval` drives `WeftService` / `WeftDocument` across $K \in \{2, 3, 4, 5\}$ offline replicas using nine symbolic action generators:
+Unlike Stage 3c's 3-replica prototype (`spikes/move-tree-spike/tests/convergence_spike.rs`), production `crates/weft-eval` drives `WeftService` / `WeftDocument` across $K \in \{2, 3, 4, 5\}$ offline replicas using ten symbolic action generators (`RenameDocument` added in Stage 6d):
 
 | Generator Action | Symbolic Parameters & Strategy | Domain Behavior & Edge-Case Exercise | Target Reqs & ADRs |
 |---|---|---|---|
 | **`Add`** | `replica_idx`, `parent_slot: usize`, `after_sibling_slot: Option<usize>`, `title_seed`, `body_seed` | Selects a live node at `parent_slot % live.len()` (or root `None`) and invokes `add_node` using deterministic RNG-seeded base-62 jittered `order_key`. | `FR-005`, `ADR-0002` |
 | **`Delete`** | `replica_idx`, `target_slot: usize` | Selects a live node and calls `delete_node_subtree`, cascading `deleted = true` to currently live descendants while leaving unseen concurrent children on peer replicas live. | `FR-008`, `FR-023`, `ADR-0003` |
 | **`Rename`** | `replica_idx`, `target_slot: usize`, `new_title` | Updates `title` on a live node without altering `NodeId`, `body`, or subtree; occasionally collides titles across peers. | `FR-007`, `FR-021` |
+| **`RenameDocument`** (Stage 6d) | `replica_idx`, `title_seed`, `collide_pool: bool` | Calls `WeftDocument::set_title` with a padded unique title or a title from a small shared pool (so concurrent renames collide and some writes are no-ops); asserts the trimmed title is visible and that a write happened only when the title changed. After the final Forward/Mirror full-mesh sync, every replica must report the same document title. | `FR-033`, `FR-021`, `NFR-001` |
 | **`Edit`** | `replica_idx`, `target_slot: usize`, `splice_spec` | Applies overlapping character insertions, deletions, and `\n` multi-line edits to `NodeRecord.body` via Automerge `Text`. | `FR-006`, `FR-021` |
 | **`Move`** | `replica_idx`, `node_slot: usize`, `target_parent_slot: Option<usize>`, `after_slot: Option<usize>` | Reparents a live node to root or any non-descendant live node (triggering concurrent move cycles across partitioned replicas); separately samples invalid self/descendant targets expecting `InvalidMoveCycle`. | `FR-009`, `FR-022`, `ADR-0003` |
 | **`Reorder`** | `replica_idx`, `node_slot: usize`, `slot_position` | Calls `reorder_node` to shift a sibling before, between, or after existing siblings—including stress sequences that intentionally create equal-key tie scenarios to exercise `UC-009` `7a` recovery. | `FR-010`, `ADR-0002` |

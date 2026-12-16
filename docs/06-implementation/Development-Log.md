@@ -2,13 +2,14 @@
 title: Stage 6 Implementation Development Log
 status: Active
 created: 2026-12-10
-updated: 2026-12-16
+updated: 2026-12-17
 tags:
   - weft
   - stage-6
   - stage-6a
   - stage-6b
   - stage-6c
+  - stage-6d
   - implementation
   - development-log
 related:
@@ -19,6 +20,7 @@ related:
   - "[[2026-12-10-stage-6a-weft-core-and-eval]]"
   - "[[2026-12-10-stage-6b-weft-sync]]"
   - "[[2026-12-10-stage-6c-desktop-app]]"
+  - "[[2026-12-17-stage-6d-document-lifecycle]]"
   - "[[Component-Design]]"
   - "[[Data-Model]]"
   - "[[Synchronization-Design]]"
@@ -32,6 +34,7 @@ related:
   - "[[ADR-0006-Identity-Attribution-and-Automerge-Author]]"
   - "[[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]]"
   - "[[ADR-0008-LAN-Transport-and-Frontend-Stack]]"
+  - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[Test-Strategy]]"
   - "[[Correctness-Evaluation]]"
   - "[[Diff-Accuracy-Evaluation]]"
@@ -42,9 +45,9 @@ related:
 
 # Stage 6 Implementation Development Log
 
-> **Status:** `Active` (**Stage 6a `weft-core` / `weft-eval`, Stage 6b `weft-sync`, & Stage 6c `apps/desktop` Complete** on branches `stage-6a-weft-core-and-eval` [merged `d3fcd1f`], `stage-6b-weft-sync` [merged `a0d4086`], and `stage-6c-desktop-app`; the full `--release` Stage 7 empirical & ethics-gated usability evaluation campaign in [[Evaluation-Results]] remains `Pending Stage 7 Execution`.)
+> **Status:** `Active` (**Stage 6a `weft-core` / `weft-eval`, Stage 6b `weft-sync`, & Stage 6c `apps/desktop` Complete** on branches `stage-6a-weft-core-and-eval` [merged `d3fcd1f`], `stage-6b-weft-sync` [merged `a0d4086`], and `stage-6c-desktop-app` [merged `01abbb2`, PR #4]; **Stage 6d document rename & local delete complete** on `stage-6d-document-lifecycle` (not yet pushed; new frozen Stage 6 code baseline `234a35a`); the full `--release` Stage 7 empirical & ethics-gated usability evaluation campaign in [[Evaluation-Results]] remains `Pending Stage 7 Execution`.)
 
-This note records the concrete implementation deliverables, architectural alignments, and observed verification gate outputs for Stage 6a ([[2026-12-10-stage-6a-weft-core-and-eval]]), Stage 6b ([[2026-12-10-stage-6b-weft-sync]]), and Stage 6c ([[2026-12-10-stage-6c-desktop-app]]).
+This note records the concrete implementation deliverables, architectural alignments, and observed verification gate outputs for Stage 6a ([[2026-12-10-stage-6a-weft-core-and-eval]]), Stage 6b ([[2026-12-10-stage-6b-weft-sync]]), Stage 6c ([[2026-12-10-stage-6c-desktop-app]]), and Stage 6d ([[2026-12-17-stage-6d-document-lifecycle]]).
 
 ---
 
@@ -129,7 +132,9 @@ This note records the concrete implementation deliverables, architectural alignm
 | **Task 9** | `af009ac` | `DESIGN.md`, `.impeccable/{design,config}.json`, `apps/desktop/index.html`, `apps/desktop/public/fonts/**` (Inter, Literata, Atkinson Hyperlegible Next, OpenDyslexic Latin-subset WOFF2 + `OFL.txt`), `apps/desktop/src-tauri/capabilities/default.json` (`+core:webview:allow-set-webview-zoom`), `apps/desktop/src/{App.tsx,preferences.ts,themeTransition.ts}`, `apps/desktop/src/api/weftClient.ts`, `apps/desktop/src/components/{SettingsDialog,ContextMenu}.tsx` (`SettingsPopover.tsx` removed), `apps/desktop/src/styles/{tokens,app}.css`, `apps/desktop/src/__tests__/{workspace,review_and_sync}.test.tsx` (`+1` test -> `20` frontend tests) | Settings, reading and motion pass superseding the `bfa163d` freeze: centred Settings dialog with cross-section search (`Ctrl+,`; Appearance, Accessibility, Profile, Review, Local network, Keyboard shortcuts, About); separate interface font (`System`/Inter/Atkinson Hyperlegible Next/OpenDyslexic) and document font (`Match interface`/Literata/Monospace/Atkinson/OpenDyslexic) applied through `--font-sans` vs `--font-document`; document text size; zoom `67`–`200%` via native webview zoom with `Ctrl` + scroll, `Ctrl` `=`/`-`/`0` and a transient level indicator; Accessibility motion/contrast/relaxed spacing/dyslexia switch/always-visible row actions, all per-installation in `localStorage` and applied before first paint; theme change as a View Transition "water droplet" radial reveal from the click point (instant under reduced motion). Fonts self-hosted (no CDN, `NFR-003` intact). Document rename/delete deferred past Stage 7 ([[Known-Limitations]] §15). No Rust source, IPC/DTO or dependency changes |
 
 
-**Frozen Stage 6 code baseline (Stage 7 reproducibility):** `af009ac4cb709766f61de90d2ac5032738ce7ded` (`af009ac`) on `stage-6c-desktop-app`. It supersedes the `bfa163d` freeze (Task 8) and the earlier `b071129` freeze, both of which predate the Task 9 settings, fonts, zoom and accessibility work. This is the last commit that changes code, lockfiles, bundled assets or `DESIGN.md`; commits after it on the branch are documentation-only. Stage 7 builds, benchmarks, probes, and usability sessions must check out `af009ac` (`git checkout af009ac`) and install with the frozen lockfiles (`cargo build --locked`, `pnpm --dir apps/desktop install --frozen-lockfile`). Rust sources, `Cargo.lock` and `apps/desktop/pnpm-lock.yaml` are byte-identical across `b071129`, `bfa163d` and `af009ac`; the only `src-tauri` change since `bfa163d` is one capability permission (`core:webview:allow-set-webview-zoom`) in `capabilities/default.json`.
+**Superseded (`2026-12-17`):** the frozen baseline is now Stage 6d's `234a35a` (§7). The paragraph below records the Stage 6c freeze as it stood.
+
+**Stage 6c frozen code baseline (historical):** `af009ac4cb709766f61de90d2ac5032738ce7ded` (`af009ac`) on `stage-6c-desktop-app`. It supersedes the `bfa163d` freeze (Task 8) and the earlier `b071129` freeze, both of which predate the Task 9 settings, fonts, zoom and accessibility work. This is the last commit that changes code, lockfiles, bundled assets or `DESIGN.md`; commits after it on the branch are documentation-only. Stage 7 builds, benchmarks, probes, and usability sessions must check out `af009ac` (`git checkout af009ac`) and install with the frozen lockfiles (`cargo build --locked`, `pnpm --dir apps/desktop install --frozen-lockfile`). Rust sources, `Cargo.lock` and `apps/desktop/pnpm-lock.yaml` are byte-identical across `b071129`, `bfa163d` and `af009ac`; the only `src-tauri` change since `bfa163d` is one capability permission (`core:webview:allow-set-webview-zoom`) in `capabilities/default.json`.
 ---
 
 ## 6. Verified Stage 6c Gate Outputs (`2026-12-16`, re-run at frozen baseline `af009ac`)
@@ -162,11 +167,45 @@ This note records the concrete implementation deliverables, architectural alignm
 
 ---
 
-## 7. Pending Work Beyond Stage 6c (Stage 7)
+## 7. Stage 6d Deliverables Summary (`M7a.1`: Document Rename & Local Delete)
 
-- **Reproducibility anchor:** every Stage 7 artefact must record that it was produced from the frozen Stage 6 code baseline `af009ac` (§5); a code change after the freeze requires a new recorded baseline.
+Stage 6c was merged into `main` by the user on `2026-12-17` (PR #4, merge commit `01abbb2`). Stage 6d is built on `stage-6d-document-lifecycle`, cut from that merge, following [[2026-12-17-stage-6d-document-lifecycle]] and [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]].
 
-- **Document rename & delete (post-Stage 7 follow-up):** needs new `weft-core` APIs (`rename_document`, `delete_document`, `LocalStore` delete) and so stays out of the frozen baseline; scope and rationale in [[Known-Limitations]] §15.
+| Plan Task | Commit | Delivered Modules & Verification Focus | Key Contracts Implemented |
+|---|---|---|---|
+| **Task 1** | `22fc25b` | `docs/superpowers/plans/2026-12-17-stage-6d-document-lifecycle.md`, `docs/02-requirements/*`, `docs/03-planning/{Work-Breakdown-Structure,Milestones-and-Roadmap,Risk-Register}.md`, `docs/04-architecture/{Architecture-Overview.md,Architecture-Decisions/ADR-0009-Document-Lifecycle-Rename-and-Local-Delete.md}`, `docs/05-quality-and-evaluation/Test-Strategy.md`, vault indexes | `FR-033`, `FR-034`, `UC-037`..`UC-039`, `AC-045`..`AC-047`, `ADR-0009`, `WBS-5.6`, `M7a.1`, `RISK-13`, planned `TEST-049`..`TEST-053`; no code changes |
+| **Task 2** | `664ff66` | `crates/weft-core/src/{document,service,traits,fs_store,memory_store}.rs`, `tests/document_lifecycle_tests.rs` (`10` tests), `tests/service_and_sync_tests.rs` (test store forwards `delete_document`), `docs/04-architecture/{Data-Model,Component-Design,Persistence-and-Transport,Synchronization-Design}.md` | `WeftDocument::set_title`; `WeftService::rename_document` (trim, blank refused, pending edits flushed into their own change, attributed commit, atomic persist, same title commits nothing); `LocalStore::delete_document` (`FsLocalStore` directory rename to `<id>.deleting.<pid>.<counter>` as the commit point, best-effort removal, sweep in `new`/`list_document_ids`; `InMemoryStore` removes every entry); `WeftService::delete_document` (unshare, flush pending, store delete, drop in-memory state; share flag restored on failure); in-flight sessions write nothing after a delete; re-sync is a fresh join (`TEST-049`, `TEST-050`, `TEST-052`) |
+| **Task 3** | `27a551b` | `crates/weft-core/src/{types,diff,service,lib}.rs`, `tests/semantic_diff_tests.rs` (`+5` tests), `tests/document_lifecycle_tests.rs` (`+1` test), `tests/types_and_boundaries.rs`; `crates/weft-eval/src/diff_accuracy.rs` (Category G), `tests/diff_accuracy_eval.rs`, `tests/convergence_proptest.rs` (`RenameDocument` action, `multi_replica_10_action_convergence_and_continuous_invariants`); `docs/04-architecture/{Review-and-Semantic-Diff-Design,Component-Design}.md`, `docs/05-quality-and-evaluation/{Diff-Accuracy-Evaluation,Correctness-Evaluation}.md` | `DocumentRenameEntry` and `DiffDigest::document_rename` (`#[serde(default)]`), `review_item_count()`/`is_empty()`; `root.title` writes in Δ detected with old/new title, contributors, conflict flag (several authors, concurrent values, or a lost/reverted title), `FR-025` own-rename exclusion and rationale matching; `ReviewState::Unreviewed` counts it. Observed `diff_accuracy_eval` (`SC-A01..SC-G04`, `28` scenarios): `Micro-F1=1.0000 (TP=66, FP=0, FN=0)`; `Conflict-Flag F1=1.0000 (TP=16, FP=0, FN=0, TN=35)`; `88/88` auxiliary oracles; Category G scored exactly (`TEST-050`, `TEST-051`) |
+| **Task 4** | `a3a0732` | `apps/desktop/src-tauri/src/{commands,lib}.rs`, `tests/ipc_smoke_tests.rs` (`+1` test); `apps/desktop/src/types/ipc.ts`, `src/api/{weftClient,previewMock}.ts`; `docs/04-architecture/Component-Design.md` §5.2 | Two `#[tauri::command]`s (24 in total): `rename_document` commits pending debounced edits first and returns the stored title; `delete_document` cancels the debounce timer, deletes, and clears `active_doc_id` when the open document is removed. TypeScript `DocumentRenameEntry` and `DiffDigest.document_rename`; `weftClient.renameDocument`/`deleteDocument`; preview mock support (seeded document rename in the Architecture Specification digest). Loopback test: rename with a pending edit, redacted blank/unknown errors, peer catalog and peer copy carry the new title, peer rename reviewed as one item, delete of the open document with a pending edit leaves no files (also after the debounce window), the peer keeps its copy, and Sync re-downloads it as a fresh join (`TEST-052`) |
+| **Task 5** | `234a35a` | `apps/desktop/src/components/{WorkspaceSidebar,DeleteDocumentDialog,ReviewDigestPanel,ContextMenu}.tsx`, `src/App.tsx`, `src/styles/app.css`, `src/__tests__/workspace.test.tsx` (`+4` tests); `DESIGN.md`, `.impeccable/design.json`; `docs/04-architecture/Component-Design.md` §5.3 | Document row right-click and `⋯` menus gain `Rename…` (`F2`) and `Delete…` (`Delete`, `⌘⌫` on macOS), last and red; the same keys work on a focused row. Inline rename reuses the New document form in place of the row (`Enter` saves, `Escape` cancels and returns focus, blank refused with `Document title cannot be blank.`, unchanged title writes nothing). `DeleteDocumentDialog` (`alertdialog`, workspace inert, Cancel focused first) names the document, says it is removed from this computer only, peers keep copies, it can't be undone, and that a shared document is unshared first; `Export .weft first…` in a sunken panel. Deleting the open document lands on the next document below, else above, else the empty state, with focus on that row or `New document`; late saves for a deleted document fail quietly. The review digest shows a peer's document rename as its own first card (counted in the summary and the `Rename`/`Conflict` filters). `pnpm test` `24` passed; Impeccable detector `[]`; 21st `check` `0` findings; verified in the `weft-desktop-web` preview (`TEST-053`) |
+| **Task 6** | Doc sync | `docs/06-implementation/{Development-Log,Known-Limitations}.md`, `docs/00-project/Change-Log.md`, `docs/00-Home.md`, `docs/superpowers/plans/2026-12-17-stage-6d-document-lifecycle.md` | All gates re-run at `234a35a` (below); browser preview verified; new frozen Stage 6 code baseline recorded |
+
+**Frozen Stage 6 code baseline (Stage 7 reproducibility):** `234a35a482bf7122631a6e55342465956e054c3d` (`234a35a`) on `stage-6d-document-lifecycle`, Stage 6d's final code commit. It replaces the Stage 6c freeze `af009ac` (§5), which had neither document rename nor delete. Commits after it on the branch are documentation-only. Stage 7 builds, benchmarks, probes and usability sessions must check out `234a35a` and install with the frozen lockfiles (`cargo build --locked`, `pnpm --dir apps/desktop install --frozen-lockfile`). `Cargo.lock`, `apps/desktop/pnpm-lock.yaml`, every `Cargo.toml`, `apps/desktop/package.json`, `crates/weft-sync`, `spikes/` and [[Evaluation-Results]] are byte-identical between `01abbb2` and `234a35a` (no new dependencies). The branch is not pushed or merged yet.
+
+### 7.1 Verified Stage 6d Gate Outputs (`2026-12-17`, at `234a35a`)
+
+- **Toolchain (`Confirmed`):** `rustc 1.100.1 (20ddd0171 2026-11-25)` / `cargo 1.100.1 (3acc79c0c 2026-11-05)` on Windows (`x86_64-pc-windows-msvc`); `pnpm 12.11.2`; `node v24.21.0`.
+- **Rust formatting & lints (`Confirmed`):** `cargo fmt --all -- --check` exit `0`; `cargo clippy --workspace --all-targets --locked -- -D warnings` exit `0` (`0` warnings).
+- **Workspace test suite (`cargo test --workspace --locked`, `Confirmed`):** exit `0`.
+  - `weft-core`: `54` passed (`archive_and_fs_store_tests`: `4`, `attribution_tests`: `4`, `document_lifecycle_tests`: `11`, `document_projection_tests`: `10`, `order_key_tests`: `4`, `semantic_diff_tests`: `10`, `service_and_sync_tests`: `6`, `types_and_boundaries`: `5`).
+  - `weft-desktop`: `4` passed (`ipc_smoke_tests`, including `document_rename_and_local_delete_over_ipc_and_loopback_sync`).
+  - `weft-eval`: `15` passed (`lib` unit: `1`, `bin/probe` unit: `1`, `convergence_proptest`: `9` with the `RenameDocument` action, `diff_accuracy_eval`: `1`, `workload_and_probe_tests`: `3`).
+  - `weft-sync`: `30` passed (unchanged).
+  - **Workspace total:** `54 + 4 + 15 + 30 = 103` passed, `0` failed, `0` ignored.
+  - `diff_accuracy_eval` (`SC-A01..SC-G04`, `28` scenarios): `Micro-F1=1.0000 (TP=66, FP=0, FN=0)`; `Conflict-Flag F1=1.0000 (TP=16, FP=0, FN=0, TN=35)`; `88/88` auxiliary oracles; `1` solo-local node excluded (`0` leaked). *(Self-authored ground-truth corpus metric; see [[Known-Limitations]] §7.)*
+- **Benchmark smoke (`Confirmed`):** `cargo bench -p weft-eval --bench core_benchmarks -- --test` exit `0`, all `27` smoke cases `Success`.
+- **Dependency boundaries (`NFR-008`, `Confirmed`):** `cargo tree -p weft-core --locked` exit `0` with **zero** occurrences of `tauri`, `tokio`, `tungstenite`, `mdns`, `proptest` or `criterion`; `weft-eval` has no `tauri`/`wry`/`tao`/`webview`/`tokio`/`tungstenite`/`mdns`; `weft-sync` has no `tauri`/`wry`/`tao`/`webview`.
+- **Frontend (`Confirmed`):** `pnpm --dir apps/desktop typecheck` exit `0`; `pnpm --dir apps/desktop test` exit `0`, `3` files, `24` passed (`types.test.ts`: `3`, `review_and_sync.test.tsx`: `5`, `workspace.test.tsx`: `16`, including document menus, `F2`/`Delete`, inline rename, the delete confirmation, deleting the open document and the document-title digest card); `pnpm --dir apps/desktop build` exit `0` (`dist/index.html` `2.78 kB`, `index-D0uX7o2U.css` `60.05 kB`, `index-BRVKlDfF.js` `391.81 kB`).
+- **Design checks (`Confirmed`):** `.\.agent\skills\impeccable\scripts\impeccable.cmd detect --json apps/desktop/src` returned `[]`; 21st `check` on `DeleteDocumentDialog.tsx`, the sidebar rename form and the new CSS returned `0` errors, `0` warnings, `0` suggestions.
+- **Browser preview (`Confirmed`):** the `weft-desktop-web` launch config (`vite` dev, `previewMock`) was exercised in dark and light: the document row right-click and `⋯` menus (`Rename…` `F2`, `Delete…` `Delete`, red and last), `F2` inline rename (blank refused, `Enter` saves, title bar, row and breadcrumb update, focus back on the row), the `Delete` key confirmation (Cancel focused, `Escape` returns to the row, `Export .weft first…` → `Saved a .weft copy.`), deleting the open document (landed on the next document with focus on its row), deleting the last document (empty state, focus on `New document`), and the `Document title` digest card; no console errors. One layout fix came out of it: the three-button footer wrapped at `480px`, so `Export .weft first…` moved into a sunken inline panel. The preview server was stopped afterwards.
+
+---
+
+## 8. Pending Work Beyond Stage 6d (Stage 7)
+
+- **Reproducibility anchor:** every Stage 7 artefact must record that it was produced from the frozen Stage 6 code baseline `234a35a` (§7, Stage 6d; it replaced `af009ac`); a code change after the freeze requires a new recorded baseline.
+
+- **Document rename & delete:** moved ahead of Stage 7 by user decision (`2026-12-17`) and built as Stage 6d (§7), which re-recorded the frozen Stage 6 code baseline as `234a35a`. Stage 7 starts only after the user says everything is polished.
 
 - **Stage 7 Empirical & Usability Campaign (`WBS-6.1`–`WBS-6.5`, `WBS-7.1`–`WBS-7.2`, `M7b`–`M7c`):**
   - Full `--release` `criterion 0.8.2` sweeps (`50/500/2000` × `100/1000/10000`), full `--release` Track C `probe` matrix, and `--release` Track B `lan_probe` loopback + physical two-host LAN matrix (`NFR-009`).

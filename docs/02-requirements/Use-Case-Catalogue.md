@@ -2,7 +2,7 @@
 title: Use-Case Catalogue
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-17
 tags:
   - weft
   - stage-2
@@ -22,17 +22,18 @@ related:
   - "[[Acceptance-Criteria]]"
   - "[[Use-Case-Diagram]]"
   - "[[Requirements-Traceability-Matrix]]"
+  - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
 ---
 
 # Use-Case Catalogue
 
 > **Status:** `Proposed` (Five purely core authoring/CRDT-convergence use cases—`UC-004`..`UC-007` and `UC-021`—reflect `Approved` [[Project-Charter]] mandates and `[User decision]` rules with zero `Proposed` dependencies; all remaining use cases carry `Proposed` status because they rely on `Proposed` requirements, `Proposed` system actors `ACT-3`/`ACT-4`, or unresolved Stage 3–7 open questions `OQ-01`..`OQ-08` per [[Requirements-Overview]] §6.)
 
-This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-001`..`UC-036`)** aligned with [[Stakeholders-and-Actors]] (`ACT-1`..`ACT-5`), [[Functional-Requirements]] (`FR-001`..`FR-032`), [[Non-Functional-Requirements]] (`NFR-001`..`NFR-012`), and [[Acceptance-Criteria]] (`AC-001`..`AC-044`). Visual system-boundary grouping appears in [[Use-Case-Diagram]], and forward traceability is compiled in [[Requirements-Traceability-Matrix]].
+This catalogue defines **39 distinct, non-duplicative actor-goal use cases (`UC-001`..`UC-039`)** aligned with [[Stakeholders-and-Actors]] (`ACT-1`..`ACT-5`), [[Functional-Requirements]] (`FR-001`..`FR-034`), [[Non-Functional-Requirements]] (`NFR-001`..`NFR-012`), and [[Acceptance-Criteria]] (`AC-001`..`AC-047`). Domain 6 (`UC-037`..`UC-039`) was added in Stage 6d (`2026-12-17`). Visual system-boundary grouping appears in [[Use-Case-Diagram]], and forward traceability is compiled in [[Requirements-Traceability-Matrix]].
 
 ---
 
-## Use-Case Index (`UC-001`..`UC-036`)
+## Use-Case Index (`UC-001`..`UC-039`)
 
 | Domain | ID Range | Count | Focus & Primary Actors |
 |---|---|---|---|
@@ -41,6 +42,7 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
 | **3. Peer Sync & Structural Convergence** | `UC-016`..`UC-023` | 8 | Local identity, optional mDNS, manual `IP:port` connection, session catalog pull, on-demand sync, CRDT text/cycle/rescue convergence (`ACT-1`..`ACT-5`) |
 | **4. Review, `last-seen` & Attribution** | `UC-024`..`UC-032` | 9 | Optional rationale notes, unreviewed catch-up view, semantic diff, move paths, honest attribution, compound conflicts, navigation, snapshot-locked "Mark reviewed" (`ACT-1`..`ACT-4`) |
 | **5. Data Portability & Evaluation Support** | `UC-033`..`UC-036` | 4 | `.weft` local backup export/import, Silent-Merge Study Mode toggle, headless `weft-eval` verification suites (`ACT-1`, `ACT-3`, `ACT-5`) |
+| **6. Document Lifecycle Maintenance** | `UC-037`..`UC-039` | 3 | Attributed document rename, reviewing a peer's document rename, and local-only document delete (`ACT-1`..`ACT-4`) |
 
 ---
 
@@ -818,3 +820,73 @@ This catalogue defines **36 distinct, non-duplicative actor-goal use cases (`UC-
 - **10. Priority and Release:** `Must` (`Evaluation / Extended` for full `weft-eval` suite execution `FR-032`/`NFR-005`; continuously verifies `MVP` core invariants `NFR-001`, `NFR-002`, `NFR-006`, `NFR-008`, `NFR-011`) | Status: `Proposed` (`FR-032`, `NFR-005`, `NFR-006`, `NFR-011` depend on `OQ-06`, `OQ-08`)
 - **11. Acceptance Criteria:** `AC-032`, `AC-033`, `AC-034`, `AC-037`, `AC-038`, `AC-040`, `AC-043`
 - **12. Notes and Assumptions:** Directly enforces `OBJ-2` core/UI separation and `OBJ-5` empirical evaluation rigor without fabricating baseline targets ([[2026-12-09-weft-design]] §6).
+
+---
+
+## Domain 6: Document Lifecycle Maintenance (`UC-037`..`UC-039`)
+
+### UC-037: Rename a document
+
+- **1. ID and Name:** `UC-037` — Rename a document
+- **2. Goal and Description:** Allow `ACT-1` to change a document's shared title so every replica shows the new name after sync, with the change attributed to `ACT-1`.
+- **3. Primary and Supporting Actors:** Primary: `ACT-1` (Local Document User); Supporting: `ACT-3` (Local Persistence Subsystem)
+- **4. Trigger:** `ACT-1` chooses `Rename…` on a document row (right-click or `⋯` menu) or presses `F2` on a focused document row.
+- **5. Preconditions:** The document exists locally; a local profile (`display_name` + `ActorId`) is configured (`UC-016`).
+- **6. Main Success Flow:**
+  1. The row turns into an inline title field holding the current title, fully selected.
+  2. `ACT-1` types a new title and presses `Enter`.
+  3. `weft-core` trims the title, commits any pending debounced edits, writes `root.title` as a change by the local `ActorId`, and `ACT-3` persists `doc.automerge` atomically.
+  4. The document list, title bar and LAN Sync shared list show the new title; the next sync carries it to peers.
+- **7. Alternate and Exception Flows:**
+  - `7a.` *Blank title:* The field shows "Title can't be blank" and stays open; nothing is written.
+  - `7b.` *Unchanged title or `Escape`:* The field closes; nothing is written.
+  - `7c.` *Concurrent rename by a peer:* After sync both replicas converge to the same last-writer-wins title (`FR-021`); the other member sees the rename in review (`UC-038`).
+- **8. Postconditions:** The document's shared title is the new value on this replica and is attributed to `ACT-1`.
+- **9. Related FR and NFR:** `FR-033`; `NFR-001`, `NFR-007`, `NFR-010`
+- **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
+- **11. Acceptance Criteria:** `AC-045`
+- **12. Notes and Assumptions:** The rename is never a local-only label ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] §1).
+
+### UC-038: Review a peer's document rename
+
+- **1. ID and Name:** `UC-038` — Review a peer's document rename
+- **2. Goal and Description:** Allow `ACT-1` in `Review` mode to see that a collaborator renamed a document, who did it, and any rationale note, before marking it reviewed.
+- **3. Primary and Supporting Actors:** Primary: `ACT-1` (Local Document User); Supporting: `ACT-2` (Collaborating LAN Peer), `ACT-3` (Local Persistence Subsystem)
+- **4. Trigger:** After an on-demand sync (`UC-020`), `ACT-1` opens the review digest of a document whose title a peer changed.
+- **5. Preconditions:** `ACT-1` has a `last_seen_heads` frontier for the document from before the rename; `StudyMode` is `Review`.
+- **6. Main Success Flow:**
+  1. The document shows as `Unreviewed`, with the rename counted.
+  2. The review panel shows a document-level card: old title, new title, the renaming author, and the rationale note or `"No rationale note provided"`.
+  3. `ACT-1` chooses "Mark reviewed"; `last_seen_heads` advances to the digest snapshot (`UC-031`) and the card is gone from the next digest.
+- **7. Alternate and Exception Flows:**
+  - `7a.` *Concurrent renames:* The card lists every renaming author and is flagged as a conflict; the title shown is the converged winner.
+  - `7b.` *Only `ACT-1` renamed it:* No card appears (`FR-025`).
+  - `7c.` *`SilentMerge`:* The review panel and badges are hidden; the new title simply appears (`UC-035`).
+- **8. Postconditions:** The rename has been surfaced and acknowledged without fabricated authorship or intent.
+- **9. Related FR and NFR:** `FR-033`, `FR-025`, `FR-028`, `FR-030`; `NFR-006`, `NFR-007`
+- **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
+- **11. Acceptance Criteria:** `AC-046`
+- **12. Notes and Assumptions:** The entry is document-level and separate from section entries ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] §2).
+
+### UC-039: Delete a document from this computer
+
+- **1. ID and Name:** `UC-039` — Delete a document from this computer
+- **2. Goal and Description:** Allow `ACT-1` to remove a document from the local workspace without affecting collaborators' copies.
+- **3. Primary and Supporting Actors:** Primary: `ACT-1` (Local Document User); Supporting: `ACT-3` (Local Persistence Subsystem), `ACT-4` (LAN Sync Transport)
+- **4. Trigger:** `ACT-1` chooses `Delete…` on a document row (right-click or `⋯` menu) or presses `Delete` on a focused document row.
+- **5. Preconditions:** The document exists locally.
+- **6. Main Success Flow:**
+  1. A confirmation dialog names the document and states that it is removed from this computer only, peers keep their copies, and it can't be undone; it offers "Export .weft first…".
+  2. `ACT-1` confirms.
+  3. `weft-core` stops sharing the document in the LAN session (`ACT-4` refuses later inbound requests for it), commits any pending edits, and `ACT-3` removes `doc.automerge`, `last_seen.json` and every `sync_states/*.bin` through an atomic directory rename followed by removal.
+  4. The document leaves the list; if it was open, the next document in the list opens, or the empty state shows when none remain.
+- **7. Alternate and Exception Flows:**
+  - `7a.` *Export first:* `ACT-1` exports a `.weft` backup (`UC-033`), then confirms or cancels.
+  - `7b.` *Cancel or `Escape`:* Nothing changes; focus returns to the row.
+  - `7c.` *Storage error before the rename:* An error is shown and the document stays fully present.
+  - `7d.` *Later sync from a peer that still shares it:* Choosing Sync on it in the peer's catalog re-downloads it as a fresh join (`UC-019`).
+- **8. Postconditions:** No file of the document remains in the local workspace; collaborators are unaffected.
+- **9. Related FR and NFR:** `FR-034`; `NFR-004`, `NFR-010`
+- **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
+- **11. Acceptance Criteria:** `AC-047`
+- **12. Notes and Assumptions:** No deletion list is kept ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] §5).

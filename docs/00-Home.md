@@ -2,7 +2,7 @@
 title: Weft Vault Home
 status: Confirmed
 created: 2026-12-09
-updated: 2026-12-16
+updated: 2026-12-17
 tags:
   - weft
   - home
@@ -17,6 +17,7 @@ tags:
   - stage-6a
   - stage-6b
   - stage-6c
+  - stage-6d
 related:
   - "[[Project-Charter]]"
   - "[[Scope-and-Boundaries]]"
@@ -53,6 +54,7 @@ related:
   - "[[ADR-0006-Identity-Attribution-and-Automerge-Author]]"
   - "[[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]]"
   - "[[ADR-0008-LAN-Transport-and-Frontend-Stack]]"
+  - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[Work-Breakdown-Structure]]"
   - "[[Milestones-and-Roadmap]]"
   - "[[Risk-Register]]"
@@ -70,6 +72,7 @@ related:
   - "[[2026-12-10-stage-6a-weft-core-and-eval]]"
   - "[[2026-12-10-stage-6b-weft-sync]]"
   - "[[2026-12-10-stage-6c-desktop-app]]"
+  - "[[2026-12-17-stage-6d-document-lifecycle]]"
   - "[[Development-Log]]"
   - "[[Known-Limitations]]"
 ---
@@ -79,7 +82,7 @@ related:
 **Design and Evaluation of a Review-Oriented, Offline-First Synchronization Layer for Hierarchical Collaborative Documents Using Automerge in Rust**
 
 - **Course / Team:** BIT304 Final Year Project I — `E2400077`, `E2400067`, `E2400072` (`Confirmed`)
-- **Current Stage:** `Stages 0–6 Complete; Stage 7 Evaluation Next` (Completed Stages 0–5 specifications, ADRs, spike, planning, and evaluation protocols, Stage 6a `crates/weft-core` and `crates/weft-eval`, Stage 6b `crates/weft-sync`, and Stage 6c `apps/desktop` documented in [[Development-Log]] and [[Known-Limitations]], with the frozen Stage 6 code baseline at `af009ac`; Stage 7 empirical `--release` & ethics-gated usability evaluation remain next, with [[Evaluation-Results]] strictly `Pending Stage 7 Execution`.)
+- **Current Stage:** `Stage 6d Document Rename & Local Delete Complete (Not Yet Merged); Polish, Then Stage 7` (Completed Stages 0–5 specifications, ADRs, spike, planning, and evaluation protocols, Stage 6a `crates/weft-core` and `crates/weft-eval`, Stage 6b `crates/weft-sync`, and Stage 6c `apps/desktop` (merged to `main` via PR #4, `01abbb2`) documented in [[Development-Log]] and [[Known-Limitations]]; Stage 6d ([[2026-12-17-stage-6d-document-lifecycle]], `FR-033`, `FR-034`, [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]) is complete on `stage-6d-document-lifecycle` (not yet pushed or merged), and its final code commit `234a35a` is the new frozen Stage 6 code baseline, replacing `af009ac`; Stage 7 empirical `--release` & ethics-gated usability evaluation start only after the user says everything is polished, with [[Evaluation-Results]] strictly `Pending Stage 7 Execution`.)
 
 ---
 
@@ -114,12 +117,12 @@ related:
 | Note | Purpose | Status |
 |---|---|---|
 | [[Requirements-Overview]] | Taxonomy, MoSCoW rules, release tiers (`MVP` vs. `Evaluation / Extended`), epistemic governance, and `Out of scope` exclusions | `Proposed` |
-| [[Functional-Requirements]] | 32 atomic testable functional requirements (`FR-001`..`FR-032`; 10 `Approved`, 22 `Proposed`; 25 `Must`, 6 `Should`, 1 `Could`) | `Proposed` |
+| [[Functional-Requirements]] | 34 atomic testable functional requirements (`FR-001`..`FR-034`; 10 `Approved`, 24 `Proposed`; 25 `Must`, 8 `Should`, 1 `Could`; `FR-033`/`FR-034` added in Stage 6d) | `Proposed` |
 | [[Non-Functional-Requirements]] | 12 verifiable quality attributes (`NFR-001`..`NFR-012`; 4 `Approved`, 8 `Proposed`; 9 `Must`, 3 `Should`) | `Proposed` |
-| [[Acceptance-Criteria]] | 44 `Given / When / Then` observable pass/fail criteria (`AC-001`..`AC-044`) verifying `FR-001`..`FR-032` and `NFR-001`..`NFR-012` | `Proposed` |
-| [[Use-Case-Catalogue]] | 36 distinct actor-goal use cases (`UC-001`..`UC-036`; 5 `Approved`, 31 `Proposed`) across 5 domains with all 12 fields | `Proposed` |
-| [[Use-Case-Diagram]] | Obsidian Mermaid system-boundary diagram (`ACT-1`..`ACT-5`, `UC-001`..`UC-036`), `includes`/`extends` graph, and UML limitation note | `Proposed` |
-| [[Requirements-Traceability-Matrix]] | End-to-end `OBJ-1..7 -> ACT-1..5 -> UC-001..036 -> FR/NFR -> AC-001..044 -> ADR-0002..0008 -> TEST-001..048 -> Eval` matrix and Stage 0–5 audit | `Proposed` |
+| [[Acceptance-Criteria]] | 47 `Given / When / Then` observable pass/fail criteria (`AC-001`..`AC-047`) verifying `FR-001`..`FR-034` and `NFR-001`..`NFR-012` | `Proposed` |
+| [[Use-Case-Catalogue]] | 39 distinct actor-goal use cases (`UC-001`..`UC-039`; 5 `Approved`, 34 `Proposed`) across 6 domains with all 12 fields | `Proposed` |
+| [[Use-Case-Diagram]] | Obsidian Mermaid system-boundary diagram (`ACT-1`..`ACT-5`, `UC-001`..`UC-039`), `includes`/`extends` graph, and UML limitation note | `Proposed` |
+| [[Requirements-Traceability-Matrix]] | End-to-end `OBJ-1..7 -> ACT-1..5 -> UC-001..039 -> FR/NFR -> AC-001..047 -> ADR-0002..0009 -> TEST-001..053 -> Eval` matrix and Stage 0–5 audit (extended for Stage 6d) | `Proposed` |
 
 ---
 
@@ -143,6 +146,7 @@ related:
 | [[ADR-0006-Identity-Attribution-and-Automerge-Author]] | Resolves `OQ-07`: `LocalUserId` isolation, `actors` map, `automerge 0.12.0` `Author` interop, and unauthenticated LAN limits | `Proposed` |
 | [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]] | Resolves `OQ-08`: hybrid semantic diff facets, multi-peer DAG delta filtering, compound conflict flags, and multi-label micro-F1 oracle | `Proposed` |
 | [[ADR-0008-LAN-Transport-and-Frontend-Stack]] | Resolves baseline stack pins (`OQ-06` crates): `tokio-tungstenite 0.30.0`, optional `mdns-sd 0.22.1`, and `tauri 2.13.0` + React/TypeScript/Vite | `Proposed` |
+| [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] | Stage 6d: attributed, synced document rename with a document-level digest entry; local-only delete (unshare, flush, atomic directory rename then removal); re-sync after delete is a fresh join | `Proposed` |
 
 *(Empirical Stage 3c Throwaway Spike: `spikes/move-tree-spike/` — `cargo test` passed `5/5` including 256-case 3-replica `proptest`, with zero `clippy` warnings.)*
 
@@ -152,9 +156,9 @@ related:
 
 | Note | Purpose | Status |
 |---|---|---|
-| [[Work-Breakdown-Structure]] | Hierarchical `WBS-0`..`WBS-7` and vertical-slice decomposition (`WBS-5.0`..`WBS-5.5`, `WBS-6.1`..`WBS-6.5`, `WBS-7.1`..`WBS-7.2`) | `Proposed` |
-| [[Milestones-and-Roadmap]] | Dependency-gated provisional milestones `M0`..`M7c` (`zero fabricated deadlines`), 5-plan alignment, and `MVP` / `Evaluation / Extended` / `Excluded` tier matrix | `Proposed` |
-| [[Risk-Register]] | Prioritized register (`RISK-01`..`RISK-12`) with probability, impact, mitigation, contingency, owner role, and triggers | `Proposed` |
+| [[Work-Breakdown-Structure]] | Hierarchical `WBS-0`..`WBS-7` and vertical-slice decomposition (`WBS-5.0`..`WBS-5.6`, `WBS-6.1`..`WBS-6.5`, `WBS-7.1`..`WBS-7.2`) | `Proposed` |
+| [[Milestones-and-Roadmap]] | Dependency-gated provisional milestones `M0`..`M7c` plus Stage 6d `M7a.1` (`zero fabricated deadlines`), 5-plan alignment, and `MVP` / `Evaluation / Extended` / `Excluded` tier matrix | `Proposed` |
+| [[Risk-Register]] | Prioritized register (`RISK-01`..`RISK-13`) with probability, impact, mitigation, contingency, owner role, and triggers | `Proposed` |
 | [[Definition-of-Done]] | DoR and DoD checklists across vault docs, Rust crates (`cargo fmt`, `clippy -D warnings`, `cargo tree -p weft-core`), Tauri UI, and Stage 7 evaluation | `Proposed` |
 
 ---
@@ -163,8 +167,8 @@ related:
 
 | Note | Purpose | Status |
 |---|---|---|
-| [[Test-Strategy]] | Five-tier verification pyramid, workspace quality gates, and complete `TEST-001`..`TEST-048` matrix covering 100% of `FR-001`..`FR-032`, `NFR-001`..`NFR-012`, and `AC-001`..`AC-044` | `Proposed` |
-| [[Correctness-Evaluation]] | `proptest 1.12.0` 9-action state-machine generators (`Add`..`InterruptedSync`), symbolic shrinking, fixed-seed replay, 6 structural invariants, and diff/attribution oracles | `Proposed` |
+| [[Test-Strategy]] | Five-tier verification pyramid, workspace quality gates, and complete `TEST-001`..`TEST-053` matrix covering 100% of `FR-001`..`FR-034`, `NFR-001`..`NFR-012`, and `AC-001`..`AC-047` | `Proposed` |
+| [[Correctness-Evaluation]] | `proptest 1.12.0` 10-action state-machine generators (`Add`..`InterruptedSync`, `RenameDocument` added in Stage 6d), symbolic shrinking, fixed-seed replay, 6 structural invariants, and diff/attribution oracles | `Proposed` |
 | [[Performance-Evaluation]] | `criterion 0.8.2` 3x3 graduated benchmark matrix (`50 / 500 / 2,000` nodes × `100 / 1,000 / 10,000` changes), Track A CPU vs. Track B LAN transport separation, isolated RSS/disk probes, and zero fabricated cutoffs | `Proposed` |
 | [[Diff-Accuracy-Evaluation]] | Authored ground-truth corpus (`Categories A–F`), multi-label `(NodeId, FacetLabel)` precision/recall/F1 matching rules, and explicit ambiguity taxonomy | `Proposed` |
 | [[Usability-Study-Plan]] | Ethics-gated (`OQ-05`) within-subjects AB/BA counterbalanced design (`8–12` volunteers: `Review` vs. `SilentMerge`), `what`/`where`/`who`/`why` rubric, SUS, anonymization, and limitations | `Proposed` |
@@ -176,7 +180,7 @@ related:
 
 | Note | Purpose | Status |
 |---|---|---|
-| [[Development-Log]] | Stage 6a (`weft-core` & `weft-eval`), Stage 6b (`weft-sync`), and Stage 6c (`apps/desktop`) implementation history, commit mapping, and verified Rust/frontend/Impeccable gate outputs (`Cargo.lock` & `apps/desktop/pnpm-lock.yaml` pins) | `Active` |
+| [[Development-Log]] | Stage 6a (`weft-core` & `weft-eval`), Stage 6b (`weft-sync`), Stage 6c (`apps/desktop`), and Stage 6d (document rename & local delete) implementation history, commit mapping, and verified Rust/frontend/Impeccable gate outputs (`Cargo.lock` & `apps/desktop/pnpm-lock.yaml` pins) | `Active` |
 | [[Known-Limitations]] | Confirmed Stage 6a–6c implementation boundaries (`automerge 0.12.0` timestamps, `W_2000_*` snapshot lookup, `ASM-02` `ws://`, `ASM-05` mDNS fallback, `inbound:{ip}` keying, Windows-only desktop verification, and `window.__TAURI_INTERNALS__` preview fallback) and pending Stage 7 scope | `Active` |
 
 ---
@@ -190,6 +194,7 @@ related:
 - [[2026-12-10-stage-6a-weft-core-and-eval]] — Stage 6a implementation plan for the `weft-core` and `weft-eval` Cargo workspace (`Tasks 1–7`).
 - [[2026-12-10-stage-6b-weft-sync]] — Stage 6b implementation plan for the `crates/weft-sync` LAN WebSocket transport, redacted diagnostics, optional mDNS discovery, and Track B loopback `lan_probe` (`Tasks 1–5`).
 - [[2026-12-10-stage-6c-desktop-app]] — Stage 6c implementation plan for the `apps/desktop` Tauri v2 + React/TypeScript/Vite workspace shell, Impeccable visual audit & root `DESIGN.md` / `PRODUCT.md` / `.impeccable/design.json`, and vault sync (`Tasks 1–6`).
+- [[2026-12-17-stage-6d-document-lifecycle]] — Stage 6d implementation plan for document rename (synced, attributed, reviewed) and local-only delete (`Tasks 1–6`).
 
 ---
 
@@ -204,7 +209,8 @@ related:
 - **Stage 6a (Completed):** Headless `crates/weft-core` and `crates/weft-eval` workspace implemented and verified across all Stage 6a Rust gates (`fmt`, `clippy -D warnings`, `cargo test --workspace`, `core_benchmarks -- --test`, `probe`, and `cargo tree -p weft-core`) as recorded in [[Development-Log]], [[Known-Limitations]], and [[Open-Questions-and-Assumptions]] (`OQ-06` Rust `Cargo.lock` pins).
 - **Stage 6b (Completed):** Direct LAN transport `crates/weft-sync` implemented and verified across all Stage 6b Rust gates (`fmt`, `clippy -D warnings`, `cargo test --workspace` [`82` passed, `0` failed], Track B `lan_probe --nodes 50 --changes 100`, and `cargo tree --locked` boundary checks) as recorded in [[Development-Log]], [[Known-Limitations]], and [[Open-Questions-and-Assumptions]] (`OQ-06` Stage 6b `Cargo.lock` pins).
 - **Stage 6c (Completed):** Cross-platform Tauri v2 (`2.13.0`) + React/TypeScript/Vite desktop shell (`apps/desktop`) implemented and verified across all Rust (`86` workspace tests including `3` `ipc_smoke_tests`), frontend (`typecheck`, `20` Vitest tests, `vite build`), Impeccable (`detect` `[]`, 6 Playwright preview captures, root `PRODUCT.md`, `DESIGN.md`, `.impeccable/design.json`), and `cargo tree --locked` boundary gates as recorded in [[Development-Log]], [[Known-Limitations]], and [[Open-Questions-and-Assumptions]] (`OQ-06` resolved across `Cargo.lock` and `apps/desktop/pnpm-lock.yaml`); code frozen at `af009ac` for Stage 7 (superseding the `bfa163d` and `b071129` freezes after the graphite redesign, system theme default, in-app menus, and the Settings dialog with reading fonts, zoom and accessibility preferences).
-- **Next Up:** Stage 7 empirical `--release` benchmarks, `>= 1,000`-case `proptest` sweeps, cross-OS native desktop/LAN matrix (`TEST-041`), and ethics-gated (`OQ-05`) volunteer usability study (`WBS-6`–`WBS-7`, populating [[Evaluation-Results]]).
+- **Stage 6d (Completed, not yet merged):** Document rename and local-only delete (`FR-033`, `FR-034`, `WBS-5.6`, `M7a.1`) on `stage-6d-document-lifecycle`, per [[2026-12-17-stage-6d-document-lifecycle]] and [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]: `weft-core` rename/delete with crash-safe local removal, a document-level review digest entry, diff-accuracy Category G (`28` scenarios, micro-F1 `1.0000`) and a `RenameDocument` proptest action, two IPC commands, and sidebar menus, `F2`/`Delete`, inline rename, a delete confirmation and a review card. All gates pass at `234a35a` (`103` Rust tests, `24` Vitest tests, Impeccable `[]`, 21st `check` `0`), recorded in [[Development-Log]] §7.1; `234a35a` is the new frozen Stage 6 code baseline.
+- **Next Up:** The user reviews Stage 6d (push and PR only when they say so), then further polish as the user directs. Stage 7 (empirical `--release` benchmarks, `>= 1,000`-case `proptest` sweeps, cross-OS native desktop/LAN matrix `TEST-041`, and the ethics-gated `OQ-05` usability study, `WBS-6`–`WBS-7`, populating [[Evaluation-Results]]) comes last and starts only when the user says everything is polished.
 
 ### Stage 0 Exit-Criteria Checklist
 
@@ -266,4 +272,14 @@ related:
 - [x] All Stage 6c Rust (`cargo fmt`, `clippy -D warnings`, `cargo test --workspace` [`86` passed]), frontend (`pnpm typecheck`, `pnpm test` [`17` passed across `3` files], `pnpm build`), Impeccable (`detect` `[]`, 6 Playwright preview captures, `DESIGN.md`, `.impeccable/design.json`), and lockfile (`Cargo.lock` + `apps/desktop/pnpm-lock.yaml`, resolving `OQ-06`) gates passed and documented in [[Development-Log]], [[Known-Limitations]], [[Open-Questions-and-Assumptions]], and [[Change-Log]] while leaving [[Evaluation-Results]] strictly `Pending Stage 7 Execution`.
 - [x] Final UI pass committed and all gates re-run at `b071129`, recorded in [[Development-Log]] §5 as the frozen Stage 6 code baseline that Stage 7 must build from.
 - [x] Graphite redesign, system theme default, and in-app context/`⋯` menus committed at `bfa163d`.
-- [x] Centred Settings dialog, interface/document fonts (incl. OpenDyslexic), zoom (`Ctrl` + scroll), accessibility preferences and the droplet theme change committed at `af009ac`; all gates re-run and the frozen Stage 6 code baseline re-recorded as `af009ac` in [[Development-Log]] §5. Document rename/delete deferred past Stage 7 ([[Known-Limitations]] §15).
+- [x] Centred Settings dialog, interface/document fonts (incl. OpenDyslexic), zoom (`Ctrl` + scroll), accessibility preferences and the droplet theme change committed at `af009ac`; all gates re-run and the frozen Stage 6 code baseline re-recorded as `af009ac` in [[Development-Log]] §5. Document rename/delete was first deferred past Stage 7, then moved into Stage 6d on `2026-12-17` ([[Known-Limitations]] §15).
+
+### Stage 6d Exit-Criteria Checklist (`M7a.1`: document rename & local delete)
+
+- [x] Stage 6c merged into `main` by the user (PR #4, `01abbb2`); `stage-6d-document-lifecycle` cut from it.
+- [x] Requirements, use cases, acceptance criteria, `ADR-0009`, `WBS-5.6`, `M7a.1`, `RISK-13` and planned `TEST-049`..`TEST-053` recorded (Task 1).
+- [x] `weft-core` `rename_document`, `delete_document` and `LocalStore::delete_document` with tests (Task 2, `664ff66`).
+- [x] Document-level review digest entry and diff-accuracy corpus Category G (Task 3, `27a551b`).
+- [x] Desktop IPC commands, client and preview mock (Task 4, `a3a0732`).
+- [x] Sidebar `Rename…`/`Delete…`, `F2`/`Delete` keys, inline rename, confirmation dialog and review card (Task 5, `234a35a`).
+- [x] All gates re-run, browser preview verified, and `234a35a` recorded as the new frozen Stage 6 code baseline (Task 6).

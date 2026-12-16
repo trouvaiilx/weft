@@ -2,7 +2,7 @@
 title: Functional Requirements
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-17
 tags:
   - weft
   - stage-2
@@ -22,13 +22,14 @@ related:
   - "[[Non-Functional-Requirements]]"
   - "[[Acceptance-Criteria]]"
   - "[[Use-Case-Catalogue]]"
+  - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
 ---
 
 # Functional Requirements
 
 > **Status:** `Proposed` (Contains `Approved` requirements directly mandated by [[Project-Charter]] / [[Project-Outline-Reference]] and `[User decision]` rules in [[2026-12-09-weft-design]]—with zero `OQ-*`, `[Agent call]`, or `Proposed` dependencies—alongside `Proposed` requirements whose mechanisms or dependencies rely on `[Agent call]` choices, Stage 3 ADRs `OQ-01`..`OQ-08`, or `Proposed` upstream requirements.)
 
-This specification defines 32 atomic, testable functional requirements (`FR-001`..`FR-032`) organized across seven cohesive groups. Detailed actor-goal flows (`UC-001`..`UC-036`) reside in [[Use-Case-Catalogue]], and observable verification steps (`AC-001`..`AC-032`) reside in [[Acceptance-Criteria]]. Explicit scope exclusions are documented in [[Requirements-Overview]] and [[Scope-and-Boundaries]].
+This specification defines 34 atomic, testable functional requirements (`FR-001`..`FR-034`) organized across eight cohesive groups. Detailed actor-goal flows (`UC-001`..`UC-039`) reside in [[Use-Case-Catalogue]], and observable verification steps (`AC-001`..`AC-032`, `AC-045`..`AC-047`) reside in [[Acceptance-Criteria]]. Group 8 (`FR-033`, `FR-034`) was added in Stage 6d (`2026-12-17`) by user decision ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]). Explicit scope exclusions are documented in [[Requirements-Overview]] and [[Scope-and-Boundaries]].
 
 ---
 
@@ -344,4 +345,26 @@ This specification defines 32 atomic, testable functional requirements (`FR-001`
 - **MoSCoW Priority:** `Must` — Mandatory foundation for Stage 5–7 automated verification (`OBJ-5`) (Release Tier: `Evaluation / Extended`).
 - **Acceptance Criteria:** `AC-032`
 - **Dependencies & Related Use Cases:** Dependencies: `FR-021`..`FR-023`, `FR-027` | Related UCs: `UC-036`
+- **Status:** `Proposed`
+
+---
+
+## Group 8: Document Lifecycle Maintenance (`FR-033`..`FR-034`, Stage 6d)
+
+### FR-033: Rename a Document as an Attributed, Synced Title Edit
+
+- **Statement:** The system shall allow the local user (`ACT-1`) to rename an existing local document by writing a trimmed, non-blank title to the shared document title (`root.title`) as an attributed local Automerge change persisted atomically, so that the new title synchronizes to peers, concurrent renames converge deterministically by last-writer-wins, and peers reviewing in `Review` mode see the rename as a document-level digest entry attributed to its author, omitted for their own renames and cleared by "Mark reviewed".
+- **Rationale / Source:** User decision of `2026-12-17` ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]): one shared document name across replicas, reviewable like a section rename (`OBJ-3`, `OBJ-4`).
+- **MoSCoW Priority:** `Should` — Expected desktop affordance completing the document lifecycle; not part of the Stage 7 evaluation surface (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-045`, `AC-046`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-001`, `FR-011`, `FR-015`, `FR-021`, `FR-025`, `FR-027`, `FR-028`, `FR-030` | Related UCs: `UC-037`, `UC-038`
+- **Status:** `Proposed`
+
+### FR-034: Delete a Document from This Computer Only
+
+- **Statement:** The system shall allow the local user (`ACT-1`), after an explicit confirmation naming the document, to delete a document from the local workspace only: the system first stops sharing it in the current LAN session and resolves any pending auto-commit, then removes its Automerge bytes, private `last_seen_heads` and every per-peer `sync_state` so that an interruption at any point leaves the document either fully present or fully absent; peers keep their copies, no sync message is sent, and a later explicit sync from a peer that still shares the document re-downloads it as a fresh join.
+- **Rationale / Source:** User decision of `2026-12-17` ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]): local-first ownership of one's own workspace without affecting collaborators (`OBJ-3`, `OBJ-4`, [[ADR-0005-Local-Persistence-and-Crash-Recovery]]).
+- **MoSCoW Priority:** `Should` — Expected desktop affordance completing the document lifecycle; not part of the Stage 7 evaluation surface (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-047`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-004`, `FR-012`, `FR-014`, `FR-018`, `FR-019`, `FR-024`, `FR-031` | Related UCs: `UC-039`
 - **Status:** `Proposed`

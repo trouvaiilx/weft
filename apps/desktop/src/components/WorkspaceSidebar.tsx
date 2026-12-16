@@ -17,8 +17,10 @@ import {
   MoreHorizontal,
   Network,
   PanelLeft,
+  Pencil,
   Plus,
   Radio,
+  Trash2,
 } from "lucide-react";
 import { getErrorMessage } from "../api/weftClient";
 import type {
@@ -29,7 +31,12 @@ import type {
   SemanticFacet,
   StudyMode,
 } from "../types/ipc";
-import { menuPositionFromEvent, useContextMenu, type MenuEntry } from "./ContextMenu";
+import {
+  isMacPlatform,
+  menuPositionFromEvent,
+  useContextMenu,
+  type MenuEntry,
+} from "./ContextMenu";
 import { DocumentTree } from "./DocumentTree";
 import { buildSectionMenu, type SectionMenuActions } from "./sectionMenu";
 
@@ -44,6 +51,10 @@ interface WorkspaceSidebarProps {
   onSelectNode: (nodeId: NodeId) => void;
   onCreateDocument: (title: string) => Promise<void>;
   onOpenDocument: (docId: DocumentId) => Promise<void>;
+  /** Saves a new document title; rejects with an `IpcError` the inline form shows. */
+  onRenameDocument: (docId: DocumentId, title: string) => Promise<void>;
+  /** Opens the delete confirmation; focus returns to `returnFocus` if it is cancelled. */
+  onRequestDeleteDocument: (doc: DocumentSummary, returnFocus: HTMLElement | null) => void;
   onAddRootNode: (title: string) => Promise<void>;
   onExportWeft: (docId: DocumentId, includeLastSeen: boolean) => Promise<void>;
   onImportWeft: () => Promise<void>;
@@ -59,6 +70,28 @@ function isMenuKey(event: ReactKeyboardEvent): boolean {
   return event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey);
 }
 
+function hasModifier(event: ReactKeyboardEvent): boolean {
+  return event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
+}
+
+/** F2 renames the focused document, as in file managers. */
+function isRenameKey(event: ReactKeyboardEvent): boolean {
+  return event.key === "F2" && !hasModifier(event);
+}
+
+/** Delete (⌘⌫ on macOS, where the key labelled delete is Backspace) asks to delete it. */
+function isDeleteKey(event: ReactKeyboardEvent): boolean {
+  if (event.key === "Delete" && !hasModifier(event)) return true;
+  return (
+    isMacPlatform() &&
+    event.key === "Backspace" &&
+    event.metaKey &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.shiftKey
+  );
+}
+
 export function WorkspaceSidebar({
   documents,
   activeDocId,
@@ -70,6 +103,8 @@ export function WorkspaceSidebar({
   onSelectNode,
   onCreateDocument,
   onOpenDocument,
+  onRenameDocument,
+  onRequestDeleteDocument,
   onAddRootNode,
   onExportWeft,
   onImportWeft,
@@ -93,6 +128,23 @@ export function WorkspaceSidebar({
   const newDocInputRef = useRef<HTMLInputElement>(null);
   const rootInputRef = useRef<HTMLInputElement>(null);
 
+  const [renamingDocId, setRenamingDocId] = useState<DocumentId | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [submittingRename, setSubmittingRename] = useState(false);
+  const renameInputRef = useRef<HTMLInputElement>(null);
+  const docRowRefs = useRef<Map<DocumentId, HTMLButtonElement>>(new Map());
+
+  // A document removed while its title is being edited (deleted, or gone after
+  // a refresh) closes the field rather than renaming nothing.
+  useEffect(() => {
+    if (renamingDocId && !documents.some((d) => d.doc_id === renamingDocId)) {
+      setRenamingDocId(null);
+      setRenameError(null);
+      setSubmittingRename(false);
+    }
+  }, [documents, renamingDocId]);
+
   useEffect(() => {
     setAddingRoot(false);
     setRootTitle("");
@@ -105,6 +157,48 @@ export function WorkspaceSidebar({
     setDocFormError(null);
     // The form may already be open; move focus back to it either way.
     window.setTimeout(() => newDocInputRef.current?.focus(), 0);
+  }
+
+  function startRenamingDoc(doc: DocumentSummary) {
+    setRenamingDocId(doc.doc_id);
+    setRenameDraft(doc.title);
+    setRenameError(null);
+    window.setTimeout(() => {
+      renameInputRef.current?.focus();
+      renameInputRef.current?.select();
+    }, 0);
+  }
+
+  function finishRenamingDoc(docId: DocumentId) {
+    setRenamingDocId(null);
+    setRenameDraft("");
+    setRenameError(null);
+    window.setTimeout(() => docRowRefs.current.get(docId)?.focus(), 0);
+  }
+
+  async function handleRenameDoc(event: FormEvent<HTMLFormElement>, doc: DocumentSummary) {
+    event.preventDefault();
+    if (submittingRename) return;
+    const trimmed = renameDraft.trim();
+    if (!trimmed) {
+      setRenameError("Document title cannot be blank.");
+      return;
+    }
+    if (trimmed === doc.title) {
+      finishRenamingDoc(doc.doc_id);
+      return;
+    }
+    setSubmittingRename(true);
+    setRenameError(null);
+    try {
+      await onRenameDocument(doc.doc_id, trimmed);
+      finishRenamingDoc(doc.doc_id);
+    } catch (err) {
+      setRenameError(getErrorMessage(err, "Could not rename the document."));
+      window.setTimeout(() => renameInputRef.current?.focus(), 0);
+    } finally {
+      setSubmittingRename(false);
+    }
   }
 
   function startAddingRoot() {
@@ -154,7 +248,7 @@ export function WorkspaceSidebar({
     }
   }
 
-  function documentMenu(doc: DocumentSummary): MenuEntry[] {
+  function documentMenu(doc: DocumentSummary, trigger: HTMLElement): MenuEntry[] {
     const isActive = doc.doc_id === activeDocId;
     const entries: MenuEntry[] = [];
     if (!isActive) {
@@ -166,6 +260,13 @@ export function WorkspaceSidebar({
       });
     }
     entries.push(
+      {
+        id: "rename",
+        label: "Rename…",
+        icon: Pencil,
+        shortcut: "F2",
+        onSelect: () => startRenamingDoc(doc),
+      },
       {
         id: "share",
         label: "Share over LAN…",
@@ -184,6 +285,16 @@ export function WorkspaceSidebar({
         label: "Export with my review frontier…",
         icon: FileOutput,
         onSelect: () => onExportWeft(doc.doc_id, true),
+      },
+      { kind: "separator", id: "sep-delete" },
+      {
+        id: "delete",
+        label: "Delete…",
+        icon: Trash2,
+        danger: true,
+        shortcut: isMacPlatform() ? "mod+Backspace" : "Delete",
+        onSelect: () =>
+          onRequestDeleteDocument(doc, trigger.isConnected ? trigger : null),
       }
     );
     return entries;
@@ -230,7 +341,7 @@ export function WorkspaceSidebar({
       : { anchor: trigger };
     openMenu({
       label: `${doc.title} options`,
-      items: documentMenu(doc),
+      items: documentMenu(doc, trigger),
       owner,
       align: event ? "start" : "end",
       returnFocus: trigger,
@@ -249,6 +360,7 @@ export function WorkspaceSidebar({
               className="icon-btn icon-btn--square"
               aria-label="New document"
               title="New document"
+              data-focus-anchor="new-document"
               aria-expanded={creatingDoc}
               onClick={() => {
                 if (creatingDoc) {
@@ -358,6 +470,70 @@ export function WorkspaceSidebar({
                   ? doc.review_state.Unreviewed.unreviewed_change_count
                   : null;
 
+              if (renamingDocId === doc.doc_id) {
+                const inputId = `rename-doc-${doc.doc_id}`;
+                const errorId = `${inputId}-error`;
+                return (
+                  <li
+                    key={doc.doc_id}
+                    className="doc-row doc-row--renaming"
+                    data-active={isActive ? "true" : undefined}
+                  >
+                    <form
+                      className="sidebar-inline-form doc-rename-form"
+                      onSubmit={(event) => void handleRenameDoc(event, doc)}
+                    >
+                      <label htmlFor={inputId} className="sr-only">
+                        Rename document
+                      </label>
+                      <input
+                        ref={renameInputRef}
+                        id={inputId}
+                        type="text"
+                        className="field-input field-input--compact"
+                        value={renameDraft}
+                        aria-invalid={renameError ? "true" : undefined}
+                        aria-describedby={renameError ? errorId : undefined}
+                        onChange={(e) => {
+                          setRenameDraft(e.target.value);
+                          if (renameError) setRenameError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (!submittingRename) finishRenamingDoc(doc.doc_id);
+                          }
+                        }}
+                        disabled={submittingRename}
+                      />
+                      {renameError && (
+                        <span id={errorId} className="inline-feedback-err" role="alert">
+                          {renameError}
+                        </span>
+                      )}
+                      <div className="sidebar-inline-form-actions">
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          disabled={submittingRename}
+                          onClick={() => finishRenamingDoc(doc.doc_id)}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          className="btn btn-primary btn-sm"
+                          disabled={submittingRename}
+                        >
+                          {submittingRename ? "Saving…" : "Rename"}
+                        </button>
+                      </div>
+                    </form>
+                  </li>
+                );
+              }
+
               return (
                 <li
                   key={doc.doc_id}
@@ -366,9 +542,15 @@ export function WorkspaceSidebar({
                   data-menu-open={menuOpen ? "true" : undefined}
                 >
                   <button
+                    ref={(el) => {
+                      if (el) docRowRefs.current.set(doc.doc_id, el);
+                      else docRowRefs.current.delete(doc.doc_id);
+                    }}
                     type="button"
                     className="doc-list-item"
+                    data-doc-id={doc.doc_id}
                     aria-current={isActive ? "true" : undefined}
+                    aria-keyshortcuts={isMacPlatform() ? "F2 Meta+Backspace" : "F2 Delete"}
                     title={doc.title}
                     onClick={() => onOpenDocument(doc.doc_id)}
                     onContextMenu={(event) => {
@@ -379,6 +561,12 @@ export function WorkspaceSidebar({
                       if (isMenuKey(event)) {
                         event.preventDefault();
                         openDocumentMenu(doc, event.currentTarget);
+                      } else if (isRenameKey(event)) {
+                        event.preventDefault();
+                        startRenamingDoc(doc);
+                      } else if (isDeleteKey(event)) {
+                        event.preventDefault();
+                        onRequestDeleteDocument(doc, event.currentTarget);
                       }
                     }}
                   >

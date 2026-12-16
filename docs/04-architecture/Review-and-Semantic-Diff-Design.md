@@ -2,7 +2,7 @@
 title: Review and Semantic Diff Design
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-17
 tags:
   - weft
   - stage-3
@@ -18,6 +18,7 @@ related:
   - "[[ADR-0004-Rationale-Batch-Metadata-Schema]]"
   - "[[ADR-0006-Identity-Attribution-and-Automerge-Author]]"
   - "[[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]]"
+  - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[Functional-Requirements]]"
   - "[[Non-Functional-Requirements]]"
   - "[[Acceptance-Criteria]]"
@@ -205,6 +206,29 @@ Rationale attachment obeys three strict invariants from [[ADR-0004-Rationale-Bat
 1. **Pure Checkpoint Commits Excluded from Node Diff:** A commit that inserts only into root `checkpoints` leaves zero writes inside `nodes`; therefore checking `checkpoints` alone never generates a spurious `DiffEntry`.
 2. **Causal Span Intersection `(start_heads..end_heads] ∩ Δ`:** For each checkpoint `cp`, Weft computes the checkpoint's causal batch `(cp.start_heads..cp.end_heads]` via `changes_between(cp.start_heads, cp.end_heads)` and intersects those `ChangeHash`es with $\Delta(H_{\text{seen}}, H_{\text{target}})$.
 3. **Author + Node Touch Gate:** `RationaleStatus::Provided` attaches to `node_id` if and only if at least one `Change` $c \in (\text{cp.start\_heads}..\text{cp.end\_heads}] \cap \Delta$ has `c.actor_id() == cp.author_actor` AND modified `node_id` in `nodes`. If zero checkpoints qualify, `DiffEntry::rationales` contains `[RationaleStatus::NotProvided]`, rendered verbatim as `"No rationale note provided"` (`AC-028`, `AC-039`, `NFR-007`).
+
+### 2.4 Document-Level Rename Entry (`FR-033`, Stage 6d)
+
+A rename of the document itself is a write to `root.title`, not to a node, so it is reported beside the section entries as `DiffDigest::document_rename: Option<DocumentRenameEntry>` ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] §2). `DiffEntry` is unchanged and the field deserializes as `None` from digests that predate it.
+
+```rust
+pub struct DocumentRenameEntry {
+    pub old_title: String,            // root.title at last_seen_heads
+    pub new_title: String,            // root.title at target_heads, or the lost/intermediate title
+    pub contributors: Vec<ContributorInfo>,
+    pub is_conflict: bool,
+    pub rationales: Vec<RationaleStatus>,
+}
+```
+
+- **Detection:** while inspecting $\Delta$, every `ROOT` operation with key `title` and a string value is recorded with its change, author and timestamp. No writes in $\Delta$ means no entry. A document that had no title at `last_seen_heads` (created inside the window) produces no entry.
+- **Old/new title:** when the title at `last_seen_heads` differs from the title at `target_heads`, the entry shows that change. When they are equal but $\Delta$ wrote a different title, that write did not survive (renamed and reverted, or lost to last-writer-wins): the entry shows `old → that title`, mirroring the node rules for ambiguity categories 1 and 4.
+- **Conflict flag:** `is_conflict` is true when more than one author wrote the title in $\Delta$, when `root.title` holds concurrent values at `target_heads`, or when the shown title did not survive.
+- **Own renames (`FR-025`):** when every title write in $\Delta$ was made by a local actor, no entry is produced.
+- **Rationale:** checkpoint matching (§2.3) also records whether a checkpoint's span contains a title-writing change by the checkpoint's author; such checkpoints attach to the document entry, otherwise it carries `[RationaleStatus::NotProvided]`.
+- **Counting and review:** `DiffDigest::review_item_count()` is `entries.len()` plus one for a document rename, and `ReviewState::Unreviewed { unreviewed_change_count }` uses it. `mark_reviewed(target_heads)` advances `last_seen_heads` past the title writes, so the next digest no longer contains the entry. In `SilentMerge` the review panel is unmounted, so the entry is never shown.
+
+Verified by `crates/weft-core/tests/semantic_diff_tests.rs`, `document_lifecycle_tests.rs` and diff-accuracy corpus Category G (`SC-G01`..`SC-G04`, `TEST-051`).
 
 ---
 
