@@ -69,7 +69,7 @@ function createDefaultPreviewState(): PreviewState {
           title: "Architecture Specification",
           current_heads: ["d7b41c8a9f204e11"],
           last_seen_heads: ["9b120e44a81103c2"],
-          review_state: { Unreviewed: { unreviewed_change_count: 4 } },
+          review_state: { Unreviewed: { unreviewed_change_count: 5 } },
           shared_for_session: true,
         },
         {
@@ -205,6 +205,21 @@ function createDefaultPreviewState(): PreviewState {
           from_heads: ["9b120e44a81103c2"],
           target_heads: ["d7b41c8a9f204e11"],
           solo_local_nodes_excluded: 1,
+          document_rename: {
+            old_title: "Architecture Draft",
+            new_title: "Architecture Specification",
+            contributors: [
+              {
+                actor_id_hex: "b820c144e902",
+                short_id: "b820c1",
+                display_label: "Marcus Lin",
+                is_unknown_actor: false,
+                latest_timestamp_ms: 1733801700000,
+              },
+            ],
+            is_conflict: false,
+            rationales: ["NotProvided"],
+          },
           entries: [
             {
               node_id: nLan,
@@ -330,6 +345,7 @@ function createDefaultPreviewState(): PreviewState {
           target_heads: ["3f0189ac2e557701"],
           solo_local_nodes_excluded: 0,
           entries: [],
+          document_rename: null,
         },
       };
 
@@ -414,10 +430,41 @@ export const previewMock = {
       target_heads: [head],
       solo_local_nodes_excluded: 0,
       entries: [],
+      document_rename: null,
     };
     state.baselines[docId] = [head];
     state.activeDocId = docId;
     return docId;
+  },
+
+  async renameDocument(docId: DocumentId, title: string): Promise<string> {
+    const trimmed = title.trim();
+    if (!trimmed) {
+      throw {
+        code: "InvalidOperation",
+        message: "Document title cannot be blank.",
+        recoverable: true,
+      };
+    }
+    const doc = state.docs.find((d) => d.doc_id === docId);
+    if (!doc) {
+      throw { code: "DocumentNotFound", message: `Document ${docId} was not found.`, recoverable: true };
+    }
+    doc.title = trimmed;
+    return trimmed;
+  },
+
+  async deleteDocument(docId: DocumentId): Promise<void> {
+    if (!state.docs.some((d) => d.doc_id === docId)) {
+      throw { code: "DocumentNotFound", message: `Document ${docId} was not found.`, recoverable: true };
+    }
+    state.docs = state.docs.filter((d) => d.doc_id !== docId);
+    delete state.trees[docId];
+    delete state.digests[docId];
+    delete state.baselines[docId];
+    if (state.activeDocId === docId) {
+      state.activeDocId = null;
+    }
   },
 
   async openDocument(docId: DocumentId): Promise<ProjectedTree> {
@@ -591,6 +638,7 @@ export const previewMock = {
         target_heads: [],
         solo_local_nodes_excluded: 0,
         entries: [],
+        document_rename: null,
       }
     );
   },
@@ -606,6 +654,7 @@ export const previewMock = {
         ...state.digests[docId],
         from_heads: [...targetHeads],
         entries: [],
+        document_rename: null,
       };
     }
   },

@@ -96,6 +96,43 @@ pub fn create_document_impl(state: &AppState, title: String) -> Result<DocumentI
     Ok(doc_id)
 }
 
+/// Renames a document with an attributed, synced `root.title` write (`FR-033`, `ADR-0009`).
+/// Pending debounced edits are committed first; returns the stored (trimmed) title.
+pub fn rename_document_impl(
+    state: &AppState,
+    doc_id: DocumentId,
+    title: String,
+) -> Result<String, IpcError> {
+    state.flush_if_pending(doc_id)?;
+    let mut svc = state
+        .service
+        .lock()
+        .map_err(|_| IpcError::internal_lock("rename_document"))?;
+    Ok(svc.rename_document(doc_id, &title)?)
+}
+
+/// Removes a document from this computer only (`FR-034`, `ADR-0009`): cancels its debounce
+/// timer, unshares it, deletes every stored file, and clears `active_doc_id` if it was open.
+/// Peers keep their copies.
+pub fn delete_document_impl(state: &AppState, doc_id: DocumentId) -> Result<(), IpcError> {
+    state.cancel_debounce(doc_id);
+    {
+        let mut svc = state
+            .service
+            .lock()
+            .map_err(|_| IpcError::internal_lock("delete_document_service"))?;
+        svc.delete_document(doc_id)?;
+    }
+    let mut active = state
+        .active_doc_id
+        .lock()
+        .map_err(|_| IpcError::internal_lock("delete_document_active_doc"))?;
+    if *active == Some(doc_id) {
+        *active = None;
+    }
+    Ok(())
+}
+
 /// Loads persisted Automerge document, flushes any prior debounced doc, and sets `active_doc_id`.
 pub fn open_document_impl(state: &AppState, doc_id: DocumentId) -> Result<ProjectedTree, IpcError> {
     state.flush_all_pending();
@@ -528,6 +565,20 @@ pub fn list_documents(state: State<'_, AppState>) -> Result<Vec<DocumentSummary>
 #[tauri::command]
 pub fn create_document(title: String, state: State<'_, AppState>) -> Result<DocumentId, IpcError> {
     create_document_impl(&state, title)
+}
+
+#[tauri::command]
+pub fn rename_document(
+    doc_id: DocumentId,
+    title: String,
+    state: State<'_, AppState>,
+) -> Result<String, IpcError> {
+    rename_document_impl(&state, doc_id, title)
+}
+
+#[tauri::command]
+pub fn delete_document(doc_id: DocumentId, state: State<'_, AppState>) -> Result<(), IpcError> {
+    delete_document_impl(&state, doc_id)
 }
 
 #[tauri::command]

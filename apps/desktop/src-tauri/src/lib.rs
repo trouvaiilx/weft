@@ -8,7 +8,7 @@ pub use state::{AppState, StudyMode, WorkspaceSnapshot};
 use tauri::{Manager, RunEvent, WindowEvent};
 use weft_core::PeerAddress;
 
-/// Launches the Tauri v2 desktop application shell over `AppState` and the 22 typed IPC commands.
+/// Launches the Tauri v2 desktop application shell over `AppState` and the 24 typed IPC commands.
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -36,6 +36,8 @@ pub fn run() {
             commands::get_workspace_snapshot,
             commands::list_documents,
             commands::create_document,
+            commands::rename_document,
+            commands::delete_document,
             commands::open_document,
             commands::add_node,
             commands::edit_node_body,
