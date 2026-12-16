@@ -124,10 +124,13 @@ This note records the concrete implementation deliverables, architectural alignm
 | **Task 4** | `0eb8189` | `apps/desktop/src/components/{ReviewDigestPanel,TombstoneModal,LanSyncModal}.tsx`, `src/App.tsx`, `src/components/DocumentTree.tsx`, `src/styles/app.css`, `src/api/previewMock.ts`, `src/__tests__/review_and_sync.test.tsx` (`4` tests at Task 4; `5` total after Task 5) | Delivered `Review`-only `ReviewDigestPanel` (cleanly unmounted in `SilentMerge`, segmented Weft Provenance Thread rails, all 7 `SemanticFacet` badges, `Compound / Conflict` indicator, `Move` ancestor trails, `Edit` excerpts, `"Unknown actor (<short-id>)"` & `"No rationale note provided"` fallbacks, 7 facet filters, snapshot-locked `"Mark reviewed"`), `TombstoneModal` (`FR-029`), and `LanSyncModal` (`set_doc_shared`, manual IPv4/IPv6 `host:port`, mDNS toggle/picker, `fetch_peer_catalog`, non-blocking `PeerUnreachable`/`TransportInterrupted` alerts) |
 | **Task 5** | `a74cafb`, `b1cf6a2` | `DESIGN.md`, `.impeccable/design.json`, `.gitignore`, `apps/desktop/src/components/{DocumentTree,LanSyncModal,ReviewDigestPanel,TombstoneModal,WorkspaceSidebar,NodeEditor,SettingsPopover}.tsx`, `apps/desktop/src/App.tsx`, `apps/desktop/src/styles/app.css`, `apps/desktop/src/api/previewMock.ts`, `apps/desktop/src/__tests__/{workspace,review_and_sync}.test.tsx` | Fixed Impeccable audit findings (single-line document title ellipsis truncation, `1024x700` compact above-fold fit, aligned `32px`/`26px` input & button heights, collapsed-parent Weft Provenance Thread rollup in `Review`, stale-async guards in `ReviewDigestPanel` / `LanSyncModal`), inspected 6 Playwright preview captures in `.impeccable/review/` (gitignored), and authored `DESIGN.md` + `.impeccable/design.json` |
 | **Task 6** | Doc sync | `docs/06-implementation/{Development-Log,Known-Limitations}.md`, `docs/00-project/{Open-Questions-and-Assumptions,Change-Log}.md`, `docs/00-Home.md` | Recorded Stage 6c deliverables, verified full Rust/frontend/Impeccable gates, resolved `OQ-06` (`Cargo.lock` & `pnpm-lock.yaml`), and updated vault notes while preserving `spikes/move-tree-spike/` and [[Evaluation-Results]] untouched |
+| **Task 7** | `b071129` | `DESIGN.md`, `apps/desktop/src/styles/{tokens,app}.css`, `apps/desktop/src/App.tsx`, `apps/desktop/src/components/{TitleBar,SettingsPopover,FirstRunProfileModal,WorkspaceSidebar,DocumentTree,NodeEditor,ReviewDigestPanel,TombstoneModal,LanSyncModal}.tsx`, `apps/desktop/src/__tests__/{workspace,review_and_sync}.test.tsx` (copy-only assertion updates) | Final frontend UI pass before the Stage 6 freeze (`unslop` skill, 21st.dev Tree View and Diff Review references for structure only): 4px spacing grid, `4/6/8/12px` radii, single `ease-out` motion curve (`140/180/280` ms) with full `prefers-reduced-motion` opt-out, `36px` `TitleBar` with ghost `LAN Sync` trigger, `720px` centred editor column with borderless title/body, boxless `NodeEditor` toolbar and explicit save-state indicator, `DocumentTree` rotating caret + indent guides + typeahead, `ReviewDigestPanel` filter counts + rename/move trails + `Mark reviewed` scope note, tightened modal/popover copy; no new dependencies, no IPC/DTO or Rust changes, `Review`/`SilentMerge` parity preserved |
 
+
+**Frozen Stage 6 code baseline (Stage 7 reproducibility):** `b07112937f5b0955e9d6eea3d6ad96e822459555` (`b071129`) on `stage-6c-desktop-app`. This is the last commit that changes code, lockfiles, or `DESIGN.md`; commits after it on the branch are documentation-only. Stage 7 builds, benchmarks, probes, and usability sessions must check out `b071129` (`git checkout b071129`) and install with the frozen lockfiles (`cargo build --locked`, `pnpm --dir apps/desktop install --frozen-lockfile`).
 ---
 
-## 6. Verified Stage 6c Gate Outputs (`2026-12-16`)
+## 6. Verified Stage 6c Gate Outputs (`2026-12-16`, re-run at frozen baseline `b071129`)
 
 - **Toolchain (`Confirmed`):** `rustc 1.100.1 (20ddd0171 2026-11-25)` / `cargo 1.100.1 (3acc79c0c 2026-11-05)` on Windows (`x86_64-pc-windows-msvc`); `pnpm 12.11.2`; `node v24.21.0`.
 - **Rust Formatting & Lints (`Confirmed`):**
@@ -142,9 +145,10 @@ This note records the concrete implementation deliverables, architectural alignm
 - **Frontend Typecheck, Unit/Integration Suite & Production Build (`Confirmed`):**
   - `pnpm --dir apps/desktop typecheck` (`tsc --noEmit`): exit `0`.
   - `pnpm --dir apps/desktop test` (`vitest run`, `vitest v5.1.2`): exit `0` — `3` test files, `17` passed, `0` failed (`src/types/types.test.ts`: `3`, `src/__tests__/review_and_sync.test.tsx`: `5`, `src/__tests__/workspace.test.tsx`: `9`).
-  - `pnpm --dir apps/desktop build` (`tsc --noEmit && vite build`, `vite v6.4.6`): exit `0` (`dist/index.html` `0.39 kB`, `dist/assets/index-40Y6AKTr.css` `34.61 kB`, `dist/assets/index-BIU3VOqK.js` `329.29 kB`).
+  - `pnpm --dir apps/desktop build` (`tsc --noEmit && vite build`, `vite v6.4.6`): exit `0` (`dist/index.html` `0.39 kB`, `dist/assets/index-BYxWOl9W.css` `42.66 kB`, `dist/assets/index-K07Ayw1-.js` `332.32 kB` at `b071129`).
 - **Impeccable Audit & Visual Preview Verification (`Confirmed`):**
   - `.\.agent\skills\impeccable\scripts\impeccable.cmd detect --json apps/desktop/src`: `[]` (`0` findings, exit `0`).
+  - In Task 7 (`b071129`), the live app was exercised over `vite` dev in the browser-preview harness (`previewMock`) at `1440x900` and `1024x700`: Light/Dark, `SettingsPopover`, `LanSyncModal`, `TombstoneModal`, `FirstRunProfileModal`, empty workspace, add child/rename/delete-confirm flows, `Conflict` digest filter, collapsed drawer, `SilentMerge` (no drawer, pips, or badges), and `DocumentTree` keyboard focus/typeahead/`Enter` selection; no regressions found.
   - In Task 5 (`b1cf6a2`), 6 standalone Playwright preview screenshots (`desktop-review-light.png`, `desktop-review-dark.png`, `desktop-silent-merge.png`, `desktop-lan-sync.png`, `desktop-tombstone.png` at `1440x900` and `desktop-compact.png` at `1024x700`) were captured in gitignored `.impeccable/review/` over `vite preview` and visually inspected via `read_file`.
 - **Dependency Boundary Isolation (`NFR-008`, `Confirmed`):**
   - `cargo tree -p weft-core --locked`: exit `0`, **zero** occurrences of `tauri`, `tokio`, `tungstenite`, `mdns-sd`, `proptest`, or `criterion`.
@@ -155,6 +159,8 @@ This note records the concrete implementation deliverables, architectural alignm
 ---
 
 ## 7. Pending Work Beyond Stage 6c (Stage 7)
+
+- **Reproducibility anchor:** every Stage 7 artefact must record that it was produced from the frozen Stage 6 code baseline `b071129` (§5); a code change after the freeze requires a new recorded baseline.
 
 - **Stage 7 Empirical & Usability Campaign (`WBS-6.1`–`WBS-6.5`, `WBS-7.1`–`WBS-7.2`, `M7b`–`M7c`):**
   - Full `--release` `criterion 0.8.2` sweeps (`50/500/2000` × `100/1000/10000`), full `--release` Track C `probe` matrix, and `--release` Track B `lan_probe` loopback + physical two-host LAN matrix (`NFR-009`).
