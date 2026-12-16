@@ -108,6 +108,12 @@ enum SymbolicAction {
         title_seed: u8,
         collide_pool: bool,
     },
+    /// Stage 6d: rename the document itself (`root.title`, `FR-033`).
+    RenameDocument {
+        replica_slot: usize,
+        title_seed: u8,
+        collide_pool: bool,
+    },
     Edit {
         replica_slot: usize,
         target_slot: usize,
@@ -177,6 +183,12 @@ fn arb_symbolic_action() -> impl Strategy<Value = SymbolicAction> {
             .prop_map(|(replica_slot, target_slot, title_seed, collide_pool)| SymbolicAction::Rename {
                 replica_slot,
                 target_slot,
+                title_seed,
+                collide_pool,
+            }),
+        1 => (0usize..5, any::<u8>(), prop::bool::weighted(0.35))
+            .prop_map(|(replica_slot, title_seed, collide_pool)| SymbolicAction::RenameDocument {
+                replica_slot,
                 title_seed,
                 collide_pool,
             }),
@@ -415,6 +427,26 @@ fn execute_schedule(k: usize, actions: &[SymbolicAction], jitter_seed: u64, sync
                         .expect("rename_node must succeed");
                     assert_deterministic_projection(&replicas[r], None);
                 }
+            }
+            SymbolicAction::RenameDocument {
+                replica_slot,
+                title_seed,
+                collide_pool,
+            } => {
+                let r = replica_slot % k;
+                let new_title = if *collide_pool {
+                    const POOL: [&str; 3] = ["Shared Doc", "Plan", "Multi-Replica Eval"];
+                    POOL[(*title_seed as usize) % POOL.len()].to_string()
+                } else {
+                    format!("  Doc-{step_idx}-{title_seed} ")
+                };
+                let before = replicas[r].title().expect("title before");
+                let wrote = replicas[r]
+                    .set_title(&new_title)
+                    .expect("set_title must succeed");
+                assert_eq!(wrote, before != new_title.trim());
+                assert_eq!(replicas[r].title().expect("title after"), new_title.trim());
+                assert_deterministic_projection(&replicas[r], None);
             }
             SymbolicAction::Edit {
                 replica_slot,
@@ -706,6 +738,16 @@ fn execute_schedule(k: usize, actions: &[SymbolicAction], jitter_seed: u64, sync
     let converged_tree = assert_forward_mirror_converged(&mut forward, &mut mirror);
     assert_valid_projected_tree(&converged_tree);
 
+    // Concurrent document renames converge to one title on every replica (`FR-033`, `NFR-001`).
+    let converged_title = forward[0].title().expect("converged title");
+    for replica in forward.iter().chain(mirror.iter()) {
+        assert_eq!(
+            replica.title().expect("replica title"),
+            converged_title,
+            "document title must converge on Forward and Mirror replicas"
+        );
+    }
+
     // Verify causal DAG history and semantic diff also converge identically between Forward and Mirror.
     let final_heads = forward[0].heads();
     let forward_changes = forward[0]
@@ -737,7 +779,7 @@ proptest! {
     #![proptest_config(proptest_config())]
 
     #[test]
-    fn multi_replica_9_action_convergence_and_continuous_invariants(
+    fn multi_replica_10_action_convergence_and_continuous_invariants(
         k in 2usize..=5,
         actions in prop::collection::vec(arb_symbolic_action(), 1..40),
         jitter_seed in any::<u64>(),

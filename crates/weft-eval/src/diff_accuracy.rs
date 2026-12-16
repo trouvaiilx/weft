@@ -1,6 +1,8 @@
-//! Ground-truth semantic diff accuracy corpus (`Categories A–F`, `SC-A01..SC-F04`),
-//! multi-label `(NodeId, FacetLabel)` micro-F1 scoring, conflict-flag F1, ambiguity
-//! taxonomy (`1..=4`), and auxiliary payload oracles (`Diff-Accuracy-Evaluation.md`, `TEST-038`).
+//! Ground-truth semantic diff accuracy corpus (`Categories A–G`, `SC-A01..SC-G04`),
+//! multi-label `(target, FacetLabel)` micro-F1 scoring where the target is a section
+//! (`NodeId`) or, for Category G, the document itself (`DiffDigest::document_rename`),
+//! conflict-flag F1, ambiguity taxonomy (`1..=4`), and auxiliary payload oracles
+//! (`Diff-Accuracy-Evaluation.md`, `TEST-038`, `TEST-051`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -77,6 +79,8 @@ pub enum ScenarioCategory {
     D,
     E,
     F,
+    /// Stage 6d document-level renames (`FR-033`).
+    G,
 }
 
 /// Inherent semantic ambiguity category (`Diff-Accuracy-Evaluation.md` §4).
@@ -253,7 +257,7 @@ impl DiffAccuracyReport {
         let mut out = String::new();
         let _ = writeln!(
             out,
-            "=== Weft Diff Accuracy Corpus Report (SC-A01..SC-F04) ==="
+            "=== Weft Diff Accuracy Corpus Report (SC-A01..SC-G04) ==="
         );
         let _ = writeln!(
             out,
@@ -351,11 +355,11 @@ impl DiffAccuracyReport {
     }
 }
 
-/// Executes all 24 ground-truth scenarios (`SC-A01..SC-F04`) against `weft-core` and computes
-/// honest `(NodeId, FacetLabel)` precision, recall, F1, conflict-flag F1, ambiguity breakdown,
+/// Executes all 28 ground-truth scenarios (`SC-A01..SC-G04`) against `weft-core` and computes
+/// honest `(target, FacetLabel)` precision, recall, F1, conflict-flag F1, ambiguity breakdown,
 /// and auxiliary payload oracle results.
 pub fn run_diff_accuracy_corpus() -> DiffAccuracyReport {
-    let specs = vec![
+    let node_specs = vec![
         scenario_a01_isolated_add(),
         scenario_a02_delete_leaf_and_subtree(),
         scenario_a03_isolated_rename(),
@@ -381,8 +385,39 @@ pub fn run_diff_accuracy_corpus() -> DiffAccuracyReport {
         scenario_f03_unmapped_actor_with_opaque_author(),
         scenario_f04_duplicate_sam_disambiguation(),
     ];
+    let mut specs: Vec<CorpusSpec> = node_specs.into_iter().map(CorpusSpec::from).collect();
+    specs.extend([
+        scenario_g01_isolated_remote_document_rename(),
+        scenario_g02_concurrent_lww_overridden_document_rename(),
+        scenario_g03_document_rename_and_revert(),
+        scenario_g04_document_rename_with_rationale_and_section_edit(),
+    ]);
 
     evaluate_corpus(specs)
+}
+
+/// What a ground-truth or predicted label is about: the document itself (`FR-033`) or a section.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum ScoreTarget {
+    Document,
+    Node(NodeId),
+}
+
+/// A scenario plus its document-level expectations (empty for Categories A–F).
+struct CorpusSpec {
+    eval: ScenarioEvaluation,
+    doc_ground_truth: BTreeSet<FacetLabel>,
+    expected_doc_conflict: Option<bool>,
+}
+
+impl From<ScenarioEvaluation> for CorpusSpec {
+    fn from(eval: ScenarioEvaluation) -> Self {
+        Self {
+            eval,
+            doc_ground_truth: BTreeSet::new(),
+            expected_doc_conflict: None,
+        }
+    }
 }
 
 struct ScenarioEvaluation {
@@ -398,7 +433,7 @@ struct ScenarioEvaluation {
     aux_checks: Vec<AuxOracleCheck>,
 }
 
-fn evaluate_corpus(specs: Vec<ScenarioEvaluation>) -> DiffAccuracyReport {
+fn evaluate_corpus(specs: Vec<CorpusSpec>) -> DiffAccuracyReport {
     let mut scenarios = Vec::with_capacity(specs.len());
     let mut class_counts: BTreeMap<FacetLabel, (usize, usize, usize)> = FacetLabel::ALL
         .iter()
@@ -425,17 +460,30 @@ fn evaluate_corpus(specs: Vec<ScenarioEvaluation>) -> DiffAccuracyReport {
         .map(|&c| (c, AmbiguityAccum::default()))
         .collect();
 
-    for mut spec in specs {
+    for corpus_spec in specs {
+        let CorpusSpec {
+            eval: mut spec,
+            doc_ground_truth,
+            expected_doc_conflict,
+        } = corpus_spec;
         let predicted = extract_predicted_pairs(&spec.digest);
-
-        let tp_pairs: BTreeSet<(NodeId, FacetLabel)> = predicted
-            .intersection(&spec.ground_truth)
-            .copied()
+        let ground_truth: BTreeSet<(ScoreTarget, FacetLabel)> = spec
+            .ground_truth
+            .iter()
+            .map(|&(node_id, label)| (ScoreTarget::Node(node_id), label))
+            .chain(
+                doc_ground_truth
+                    .iter()
+                    .map(|&label| (ScoreTarget::Document, label)),
+            )
             .collect();
-        let fp_pairs: BTreeSet<(NodeId, FacetLabel)> =
-            predicted.difference(&spec.ground_truth).copied().collect();
-        let fn_pairs: BTreeSet<(NodeId, FacetLabel)> =
-            spec.ground_truth.difference(&predicted).copied().collect();
+
+        let tp_pairs: BTreeSet<(ScoreTarget, FacetLabel)> =
+            predicted.intersection(&ground_truth).copied().collect();
+        let fp_pairs: BTreeSet<(ScoreTarget, FacetLabel)> =
+            predicted.difference(&ground_truth).copied().collect();
+        let fn_pairs: BTreeSet<(ScoreTarget, FacetLabel)> =
+            ground_truth.difference(&predicted).copied().collect();
 
         let tp = tp_pairs.len();
         let fp = fp_pairs.len();
@@ -453,9 +501,13 @@ fn evaluate_corpus(specs: Vec<ScenarioEvaluation>) -> DiffAccuracyReport {
         }
 
         let scenario_move_vs_anomaly =
-            accumulate_node_confusions(&spec.ground_truth, &predicted, &mut confusion_counts);
+            accumulate_node_confusions(&ground_truth, &predicted, &mut confusion_counts);
 
-        let (c_tp, c_fp, c_fn, c_tn) = score_conflict_flags(&spec.digest, &spec.expected_conflicts);
+        let (c_tp, c_fp, c_fn, c_tn) = score_conflict_flags(
+            &spec.digest,
+            &spec.expected_conflicts,
+            expected_doc_conflict,
+        );
 
         let leaked = spec
             .solo_node_ids
@@ -533,7 +585,7 @@ fn evaluate_corpus(specs: Vec<ScenarioEvaluation>) -> DiffAccuracyReport {
             aux_oracles_passed,
             aux_oracles_total,
             move_vs_anomaly_confusions: scenario_move_vs_anomaly,
-            ground_truth_pairs: spec.ground_truth.len(),
+            ground_truth_pairs: ground_truth.len(),
             predicted_pairs: predicted.len(),
         });
     }
@@ -646,12 +698,18 @@ struct AmbiguityAccum {
     aux_total: usize,
 }
 
-fn extract_predicted_pairs(digest: &DiffDigest) -> BTreeSet<(NodeId, FacetLabel)> {
+fn extract_predicted_pairs(digest: &DiffDigest) -> BTreeSet<(ScoreTarget, FacetLabel)> {
     let mut predicted = BTreeSet::new();
     for entry in &digest.entries {
         for facet in &entry.facets {
-            predicted.insert((entry.node_id, FacetLabel::from_semantic_facet(facet)));
+            predicted.insert((
+                ScoreTarget::Node(entry.node_id),
+                FacetLabel::from_semantic_facet(facet),
+            ));
         }
+    }
+    if digest.document_rename.is_some() {
+        predicted.insert((ScoreTarget::Document, FacetLabel::Rename));
     }
     predicted
 }
@@ -681,10 +739,17 @@ fn compute_prf(tp: usize, fp: usize, fn_count: usize) -> (f64, f64, f64) {
 fn score_conflict_flags(
     digest: &DiffDigest,
     expected_conflicts: &BTreeMap<NodeId, bool>,
+    expected_doc_conflict: Option<bool>,
 ) -> (usize, usize, usize, usize) {
-    let mut candidates: BTreeSet<NodeId> = expected_conflicts.keys().copied().collect();
+    let mut candidates: BTreeSet<ScoreTarget> = expected_conflicts
+        .keys()
+        .map(|&id| ScoreTarget::Node(id))
+        .collect();
     for entry in &digest.entries {
-        candidates.insert(entry.node_id);
+        candidates.insert(ScoreTarget::Node(entry.node_id));
+    }
+    if expected_doc_conflict.is_some() || digest.document_rename.is_some() {
+        candidates.insert(ScoreTarget::Document);
     }
 
     let mut tp = 0usize;
@@ -692,13 +757,24 @@ fn score_conflict_flags(
     let mut fn_count = 0usize;
     let mut tn = 0usize;
 
-    for node_id in candidates {
-        let expected = expected_conflicts.get(&node_id).copied().unwrap_or(false);
-        let actual = digest
-            .entries
-            .iter()
-            .find(|e| e.node_id == node_id)
-            .is_some_and(|e| e.is_compound_or_conflict);
+    for target in candidates {
+        let (expected, actual) = match target {
+            ScoreTarget::Document => (
+                expected_doc_conflict.unwrap_or(false),
+                digest
+                    .document_rename
+                    .as_ref()
+                    .is_some_and(|d| d.is_conflict),
+            ),
+            ScoreTarget::Node(node_id) => (
+                expected_conflicts.get(&node_id).copied().unwrap_or(false),
+                digest
+                    .entries
+                    .iter()
+                    .find(|e| e.node_id == node_id)
+                    .is_some_and(|e| e.is_compound_or_conflict),
+            ),
+        };
         match (actual, expected) {
             (true, true) => tp += 1,
             (true, false) => fp += 1,
@@ -710,13 +786,13 @@ fn score_conflict_flags(
     (tp, fp, fn_count, tn)
 }
 
-fn accumulate_node_confusions(
-    ground_truth: &BTreeSet<(NodeId, FacetLabel)>,
-    predicted: &BTreeSet<(NodeId, FacetLabel)>,
+fn accumulate_node_confusions<T: Ord + Copy>(
+    ground_truth: &BTreeSet<(T, FacetLabel)>,
+    predicted: &BTreeSet<(T, FacetLabel)>,
     counts: &mut BTreeMap<(Option<FacetLabel>, Option<FacetLabel>), usize>,
 ) -> usize {
-    let mut gt_by_node: BTreeMap<NodeId, BTreeSet<FacetLabel>> = BTreeMap::new();
-    let mut pred_by_node: BTreeMap<NodeId, BTreeSet<FacetLabel>> = BTreeMap::new();
+    let mut gt_by_node: BTreeMap<T, BTreeSet<FacetLabel>> = BTreeMap::new();
+    let mut pred_by_node: BTreeMap<T, BTreeSet<FacetLabel>> = BTreeMap::new();
     let mut all_nodes = BTreeSet::new();
 
     for &(nid, lbl) in ground_truth {
@@ -3196,6 +3272,322 @@ fn scenario_f04_duplicate_sam_disambiguation() -> ScenarioEvaluation {
         expected_solo_excluded: 0,
         solo_node_ids: Vec::new(),
         aux_checks,
+    }
+}
+
+// ============================================================================
+// Category G: Document-Level Renames (SC-G01..SC-G04, Stage 6d, `FR-033`)
+// ============================================================================
+
+fn check_document_rename_payload(
+    digest: &DiffDigest,
+    expected_old: &str,
+    expected_new: &str,
+    label: &str,
+) -> AuxOracleCheck {
+    match &digest.document_rename {
+        Some(rename) => bool_check(
+            AuxOracleKind::RenameTitle,
+            format!("{label} document rename old/new title"),
+            rename.old_title == expected_old && rename.new_title == expected_new,
+            Some(format!(
+                "expected ({expected_old:?} -> {expected_new:?}), got ({:?} -> {:?})",
+                rename.old_title, rename.new_title
+            )),
+        ),
+        None => bool_check(
+            AuxOracleKind::RenameTitle,
+            format!("{label} document rename old/new title"),
+            false,
+            Some("missing document_rename".into()),
+        ),
+    }
+}
+
+fn check_document_contributors(
+    digest: &DiffDigest,
+    expected_labels: &[&str],
+    label: &str,
+) -> AuxOracleCheck {
+    let expected: BTreeSet<String> = expected_labels.iter().map(|s| (*s).to_string()).collect();
+    let actual: Option<BTreeSet<String>> = digest.document_rename.as_ref().map(|r| {
+        r.contributors
+            .iter()
+            .map(|c| c.display_label.clone())
+            .collect()
+    });
+    bool_check(
+        AuxOracleKind::ContributorLabels,
+        format!("{label} document rename contributor labels"),
+        actual.as_ref() == Some(&expected),
+        Some(format!("expected {expected:?}, got {actual:?}")),
+    )
+}
+
+fn check_document_rationale_not_provided(digest: &DiffDigest, label: &str) -> AuxOracleCheck {
+    let actual = digest
+        .document_rename
+        .as_ref()
+        .map(|r| r.rationales.clone());
+    bool_check(
+        AuxOracleKind::RationaleStatus,
+        format!("{label} document rename RationaleStatus::NotProvided"),
+        actual.as_deref() == Some(&[RationaleStatus::NotProvided][..]),
+        Some(format!("got {actual:?}")),
+    )
+}
+
+fn scenario_g01_isolated_remote_document_rename() -> CorpusSpec {
+    let (_doc_id, local_actor, _remote_actor, mut local_doc, mut remote_doc, mut jitter) =
+        init_two_peers("SC-G01 Plan", "Reviewer", "Alice");
+    let n1 = local_doc
+        .add_node_with_jitter(None, "Scope".into(), "v1".into(), None, &mut jitter)
+        .expect("n1");
+    local_doc.flush_commit().expect("flush");
+    sync_pair_fresh(&mut local_doc, &mut remote_doc).expect("sync");
+
+    // The reviewer's own rename is excluded from the reviewer's digest (`FR-025`).
+    let h_own_start = local_doc.heads();
+    local_doc
+        .set_title("SC-G01 Plan (reviewer)")
+        .expect("own rename");
+    let h_own_end = local_doc.flush_commit().expect("flush own");
+    let own_digest = local_doc
+        .compute_digest(&h_own_start, &h_own_end, std::slice::from_ref(&local_actor))
+        .expect("own digest");
+    sync_pair_fresh(&mut local_doc, &mut remote_doc).expect("sync own rename");
+
+    let h0 = local_doc.heads();
+    remote_doc
+        .set_title("SC-G01 Plan v2")
+        .expect("remote rename");
+    remote_doc.flush_commit().expect("flush remote");
+    sync_pair_fresh(&mut local_doc, &mut remote_doc).expect("sync back");
+    let target = local_doc.heads();
+    let digest = local_doc
+        .compute_digest(&h0, &target, &[local_actor])
+        .expect("digest");
+
+    let aux_checks = vec![
+        check_document_rename_payload(
+            &digest,
+            "SC-G01 Plan (reviewer)",
+            "SC-G01 Plan v2",
+            "SC-G01",
+        ),
+        check_document_contributors(&digest, &["Alice"], "SC-G01"),
+        check_document_rationale_not_provided(&digest, "SC-G01"),
+        bool_check(
+            AuxOracleKind::SoloLocalExclusion,
+            "SC-G01 reviewer's own document rename is not reported",
+            own_digest.document_rename.is_none() && own_digest.entries.is_empty(),
+            Some(format!("own digest: {:?}", own_digest.document_rename)),
+        ),
+        bool_check(
+            AuxOracleKind::DagBoundaryIsolation,
+            "SC-G01 title change adds no section entry",
+            digest.entries.is_empty() && entry_for(&digest, n1).is_none(),
+            Some(format!("entries={}", digest.entries.len())),
+        ),
+    ];
+
+    CorpusSpec {
+        eval: ScenarioEvaluation {
+            id: "SC-G01",
+            category: ScenarioCategory::G,
+            name: "Isolated Remote Document Rename",
+            ambiguity_categories: Vec::new(),
+            digest,
+            ground_truth: BTreeSet::new(),
+            expected_conflicts: BTreeMap::new(),
+            expected_solo_excluded: 0,
+            solo_node_ids: Vec::new(),
+            aux_checks,
+        },
+        doc_ground_truth: BTreeSet::from([FacetLabel::Rename]),
+        expected_doc_conflict: Some(false),
+    }
+}
+
+fn scenario_g02_concurrent_lww_overridden_document_rename() -> CorpusSpec {
+    let doc_id = DocumentId::new();
+    let actor_a = actor(0xFF);
+    let actor_b = actor(0x55);
+    let actor_c = actor(0x10);
+
+    let mut peer_a =
+        WeftDocument::create_document(doc_id, actor_a.clone(), "SC-G02 Spec").expect("create");
+    peer_a.upsert_actor("Peer A", 10).expect("up A");
+    peer_a
+        .add_node(None, "Init".into(), "body".into(), None)
+        .expect("add");
+    peer_a.flush_commit().expect("H0");
+
+    let mut peer_c = WeftDocument::empty_for_sync(doc_id, actor_c.clone());
+    sync_pair_fresh(&mut peer_a, &mut peer_c).expect("sync H0->C");
+    peer_c.upsert_actor("Peer C", 20).expect("up C");
+    peer_c.flush_commit().expect("flush C actor");
+    sync_pair_fresh(&mut peer_a, &mut peer_c).expect("sync C actor->A");
+
+    // Peer A bumps its op counter so its final "SC-G02 Spec" wins last-writer-wins.
+    for temp in ["Temp 1", "Temp 2", "Temp 3"] {
+        peer_a.set_title(temp).expect("temp rename");
+    }
+    peer_a.set_title("SC-G02 Spec").expect("back to Spec");
+    let h_a = peer_a.flush_commit().expect("H_A");
+
+    let mut peer_b = WeftDocument::empty_for_sync(doc_id, actor_b.clone());
+    sync_pair_fresh(&mut peer_a, &mut peer_b).expect("sync H_A->B");
+
+    peer_c.set_title("SC-G02 Alt").expect("C rename");
+    peer_c.flush_commit().expect("H_C");
+    sync_pair_fresh(&mut peer_b, &mut peer_c).expect("sync C->B");
+    let h_ac = peer_b.heads();
+
+    let title_after = peer_b.title().expect("title after");
+    let digest = peer_b
+        .compute_digest(&h_a, &h_ac, &[actor_b])
+        .expect("digest");
+
+    let aux_checks = vec![
+        bool_check(
+            AuxOracleKind::DagBoundaryIsolation,
+            "SC-G02 LWW keeps the visible title and excludes pre-join renames",
+            title_after == "SC-G02 Spec",
+            Some(format!("title after = {title_after:?}")),
+        ),
+        check_document_rename_payload(&digest, "SC-G02 Spec", "SC-G02 Alt", "SC-G02"),
+        check_document_contributors(&digest, &["Peer C"], "SC-G02"),
+    ];
+
+    CorpusSpec {
+        eval: ScenarioEvaluation {
+            id: "SC-G02",
+            category: ScenarioCategory::G,
+            name: "Concurrent LWW-Overridden Document Rename",
+            ambiguity_categories: vec![AmbiguityCategory::LwwOverriddenConcurrentWrite],
+            digest,
+            ground_truth: BTreeSet::new(),
+            expected_conflicts: BTreeMap::new(),
+            expected_solo_excluded: 0,
+            solo_node_ids: Vec::new(),
+            aux_checks,
+        },
+        doc_ground_truth: BTreeSet::from([FacetLabel::Rename]),
+        expected_doc_conflict: Some(true),
+    }
+}
+
+fn scenario_g03_document_rename_and_revert() -> CorpusSpec {
+    let (_doc_id, local_actor, _remote_actor, mut local_doc, mut remote_doc, _jitter) =
+        init_two_peers("SC-G03 Notes", "Reviewer", "Remote");
+    let h0 = local_doc.heads();
+
+    remote_doc.set_title("SC-G03 Draft").expect("rename");
+    remote_doc.flush_commit().expect("c1");
+    remote_doc.set_title("SC-G03 Notes").expect("revert");
+    remote_doc.flush_commit().expect("c2");
+    sync_pair_fresh(&mut local_doc, &mut remote_doc).expect("sync back");
+    let target = local_doc.heads();
+    let digest = local_doc
+        .compute_digest(&h0, &target, &[local_actor])
+        .expect("digest");
+
+    let aux_checks = vec![
+        check_document_rename_payload(&digest, "SC-G03 Notes", "SC-G03 Draft", "SC-G03"),
+        check_document_contributors(&digest, &["Remote"], "SC-G03"),
+    ];
+
+    CorpusSpec {
+        eval: ScenarioEvaluation {
+            id: "SC-G03",
+            category: ScenarioCategory::G,
+            name: "Document Rename-and-Revert Churn",
+            ambiguity_categories: vec![AmbiguityCategory::IntraWindowEditRevertCancellation],
+            digest,
+            ground_truth: BTreeSet::new(),
+            expected_conflicts: BTreeMap::new(),
+            expected_solo_excluded: 0,
+            solo_node_ids: Vec::new(),
+            aux_checks,
+        },
+        doc_ground_truth: BTreeSet::from([FacetLabel::Rename]),
+        expected_doc_conflict: Some(true),
+    }
+}
+
+fn scenario_g04_document_rename_with_rationale_and_section_edit() -> CorpusSpec {
+    let (_doc_id, local_actor, _remote_actor, mut local_doc, mut remote_doc, mut jitter) =
+        init_two_peers("SC-G04 Spec", "Reviewer", "Alice");
+    let n1 = local_doc
+        .add_node_with_jitter(None, "Scope".into(), "v1".into(), None, &mut jitter)
+        .expect("n1");
+    local_doc.flush_commit().expect("flush");
+    sync_pair_fresh(&mut local_doc, &mut remote_doc).expect("sync");
+    let h0 = remote_doc.heads();
+
+    remote_doc
+        .set_title("SC-G04 Spec (approved)")
+        .expect("rename");
+    remote_doc.edit_node_body(n1, "v2").expect("edit");
+    let h1 = remote_doc.flush_commit().expect("h1");
+    let cp_ts = 1_765_000_009_000_i64;
+    let cp_id = remote_doc
+        .add_rationale_checkpoint(&h0, &h1, "Scope approved by the group".into(), cp_ts)
+        .expect("checkpoint");
+    sync_pair_fresh(&mut local_doc, &mut remote_doc).expect("sync back");
+    let target = local_doc.heads();
+    let digest = local_doc
+        .compute_digest(&h0, &target, &[local_actor])
+        .expect("digest");
+
+    let doc_rationale_ok = digest.document_rename.as_ref().is_some_and(|r| {
+        matches!(
+            r.rationales.as_slice(),
+            [RationaleStatus::Provided { checkpoint_id, note, author, created_at_ms }]
+                if *checkpoint_id == cp_id
+                    && note == "Scope approved by the group"
+                    && author.display_label == "Alice"
+                    && *created_at_ms == cp_ts
+        )
+    });
+    let aux_checks = vec![
+        check_document_rename_payload(&digest, "SC-G04 Spec", "SC-G04 Spec (approved)", "SC-G04"),
+        bool_check(
+            AuxOracleKind::RationaleStatus,
+            "SC-G04 document rename RationaleStatus::Provided",
+            doc_rationale_ok,
+            Some(format!(
+                "got {:?}",
+                digest.document_rename.as_ref().map(|r| &r.rationales)
+            )),
+        ),
+        check_rationale_provided(
+            &digest,
+            n1,
+            cp_id,
+            "Scope approved by the group",
+            "Alice",
+            cp_ts,
+            "SC-G04 N1",
+        ),
+    ];
+
+    CorpusSpec {
+        eval: ScenarioEvaluation {
+            id: "SC-G04",
+            category: ScenarioCategory::G,
+            name: "Document Rename With Rationale + Section Edit",
+            ambiguity_categories: Vec::new(),
+            digest,
+            ground_truth: BTreeSet::from([(n1, FacetLabel::Edit)]),
+            expected_conflicts: BTreeMap::from([(n1, false)]),
+            expected_solo_excluded: 0,
+            solo_node_ids: Vec::new(),
+            aux_checks,
+        },
+        doc_ground_truth: BTreeSet::from([FacetLabel::Rename]),
+        expected_doc_conflict: Some(false),
     }
 }
 

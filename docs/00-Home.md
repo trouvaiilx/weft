@@ -168,7 +168,7 @@ related:
 | Note | Purpose | Status |
 |---|---|---|
 | [[Test-Strategy]] | Five-tier verification pyramid, workspace quality gates, and complete `TEST-001`..`TEST-053` matrix covering 100% of `FR-001`..`FR-034`, `NFR-001`..`NFR-012`, and `AC-001`..`AC-047` | `Proposed` |
-| [[Correctness-Evaluation]] | `proptest 1.12.0` 9-action state-machine generators (`Add`..`InterruptedSync`), symbolic shrinking, fixed-seed replay, 6 structural invariants, and diff/attribution oracles | `Proposed` |
+| [[Correctness-Evaluation]] | `proptest 1.12.0` 10-action state-machine generators (`Add`..`InterruptedSync`, `RenameDocument` added in Stage 6d), symbolic shrinking, fixed-seed replay, 6 structural invariants, and diff/attribution oracles | `Proposed` |
 | [[Performance-Evaluation]] | `criterion 0.8.2` 3x3 graduated benchmark matrix (`50 / 500 / 2,000` nodes × `100 / 1,000 / 10,000` changes), Track A CPU vs. Track B LAN transport separation, isolated RSS/disk probes, and zero fabricated cutoffs | `Proposed` |
 | [[Diff-Accuracy-Evaluation]] | Authored ground-truth corpus (`Categories A–F`), multi-label `(NodeId, FacetLabel)` precision/recall/F1 matching rules, and explicit ambiguity taxonomy | `Proposed` |
 | [[Usability-Study-Plan]] | Ethics-gated (`OQ-05`) within-subjects AB/BA counterbalanced design (`8–12` volunteers: `Review` vs. `SilentMerge`), `what`/`where`/`who`/`why` rubric, SUS, anonymization, and limitations | `Proposed` |
