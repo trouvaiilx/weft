@@ -747,7 +747,7 @@ export function App() {
       {errorBanner && (
         <div className="workspace-alert" role="alert" inert={hasBlockingModal}>
           <div className="workspace-alert-body">
-            <AlertCircle size={15} aria-hidden="true" />
+            <AlertCircle size={16} aria-hidden="true" />
             <span>{errorBanner.message}</span>
           </div>
           <button
