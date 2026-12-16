@@ -1,4 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/weft-core", "crates/weft-sync", "crates/weft-eval"]
+members = [
+    "crates/weft-core",
+    "crates/weft-sync",
+    "crates/weft-eval",
+    "apps/desktop/src-tauri",
+]
 exclude = ["spikes/move-tree-spike"]

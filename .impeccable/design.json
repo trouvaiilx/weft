@@ -1,0 +1,389 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-16T23:30:00Z",
+  "title": "Design System: Weft Desktop",
+  "seededFrom": {
+    "seed": "seed:21027340773bf123",
+    "direction": "Graphite on paper, colour only as thread (Stage 6c redesign; neutral ramp after the 21st.dev Graphite Mono Soft theme)",
+    "surface": "apps-desktop-src-app-tsx"
+  },
+  "extensions": {
+    "colorMeta": {
+      "chrome-graphite": {
+        "role": "neutral",
+        "displayName": "Chrome Graphite",
+        "canonical": "#f7f7f7",
+        "tonalRamp": [
+          "#141414",
+          "#1a1a1a",
+          "#363636",
+          "#5c5c5c",
+          "#a3a3a3",
+          "#d4d4d4",
+          "#e7e7e7",
+          "#f7f7f7"
+        ]
+      },
+      "editor-paper": {
+        "role": "neutral",
+        "displayName": "Editor Paper",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#1a1a1a",
+          "#202020",
+          "#525252",
+          "#6b6b6b",
+          "#a3a3a3",
+          "#e7e7e7",
+          "#f3f3f3",
+          "#ffffff"
+        ]
+      },
+      "ink-primary": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#171717",
+        "tonalRamp": [
+          "#0a0a0a",
+          "#171717",
+          "#333333",
+          "#525252",
+          "#6b6b6b",
+          "#8c8c8c",
+          "#a3a3a3",
+          "#ededed"
+        ]
+      },
+      "primary-ink-fill": {
+        "role": "primary",
+        "displayName": "Ink Primary Action",
+        "canonical": "#171717",
+        "tonalRamp": [
+          "#0a0a0a",
+          "#171717",
+          "#262626",
+          "#333333",
+          "#525252",
+          "#a3a3a3",
+          "#ededed",
+          "#ffffff"
+        ]
+      },
+      "accent-teal": {
+        "role": "accent",
+        "displayName": "Focus Teal",
+        "canonical": "#0f766e",
+        "tonalRamp": [
+          "#042f2e",
+          "#134e4a",
+          "#115e59",
+          "#0f766e",
+          "#0d9488",
+          "#2dd4bf",
+          "#5eead4",
+          "#ccfbf1"
+        ]
+      },
+      "danger-fill": {
+        "role": "status",
+        "displayName": "Danger",
+        "canonical": "#d92d20",
+        "tonalRamp": [
+          "#7a271a",
+          "#912018",
+          "#b42318",
+          "#d92d20",
+          "#f04438",
+          "#f97066",
+          "#fecdca",
+          "#fef3f2"
+        ]
+      },
+      "success-ink": {
+        "role": "status",
+        "displayName": "Success",
+        "canonical": "#15803d",
+        "tonalRamp": [
+          "#14532d",
+          "#166534",
+          "#15803d",
+          "#16a34a",
+          "#22a55b",
+          "#4cc38a",
+          "#bbf7d0",
+          "#f0fdf4"
+        ]
+      },
+      "warning-ink": {
+        "role": "status",
+        "displayName": "Warning",
+        "canonical": "#a15c07",
+        "tonalRamp": [
+          "#7a4505",
+          "#93370d",
+          "#a15c07",
+          "#d97706",
+          "#f5b44a",
+          "#fcd34d",
+          "#fde3a7",
+          "#fffaeb"
+        ]
+      },
+      "facet-add": {
+        "role": "facet",
+        "displayName": "Facet Add",
+        "canonical": "#16a34a",
+        "dark": "#4cc38a"
+      },
+      "facet-edit": {
+        "role": "facet",
+        "displayName": "Facet Edit",
+        "canonical": "#2563eb",
+        "dark": "#60a5fa"
+      },
+      "facet-rename": {
+        "role": "facet",
+        "displayName": "Facet Rename",
+        "canonical": "#7c3aed",
+        "dark": "#a78bfa"
+      },
+      "facet-move": {
+        "role": "facet",
+        "displayName": "Facet Move",
+        "canonical": "#d97706",
+        "dark": "#f5b44a"
+      },
+      "facet-delete": {
+        "role": "facet",
+        "displayName": "Facet Delete",
+        "canonical": "#dc2626",
+        "dark": "#f87171"
+      },
+      "facet-rescued": {
+        "role": "facet",
+        "displayName": "Facet Rescued",
+        "canonical": "#0891b2",
+        "dark": "#22d3ee"
+      },
+      "facet-cycle": {
+        "role": "facet",
+        "displayName": "Facet CycleResolved",
+        "canonical": "#db2777",
+        "dark": "#f472b6"
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Node Title",
+        "purpose": "Inline editable node title in NodeEditor (26px/600), set in the document font."
+      },
+      "title": {
+        "displayName": "Dialog Title",
+        "purpose": "Modal headers and empty-state headings."
+      },
+      "section-heading": {
+        "displayName": "Pane Heading",
+        "purpose": "Review digest, LAN sections and the rationale checkpoint."
+      },
+      "body": {
+        "displayName": "UI Body",
+        "purpose": "Shell, rows, menus and descriptions at 13px."
+      },
+      "editor-body": {
+        "displayName": "Editor Body",
+        "purpose": "Plain-text section body in the 720px column, set in the document font at the chosen size (15px/1.7 by default)."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Sidebar headings, filter, facet and contributor chips."
+      },
+      "mono": {
+        "displayName": "Mono Tabular",
+        "purpose": "Change hashes, counts, IP:port endpoints and short IDs only."
+      },
+      "interface-font": {
+        "displayName": "Interface Font",
+        "purpose": "--font-sans/--font-display: chrome, sidebar, menus, buttons, dialogs, review digest chrome. System (default), Inter, Atkinson Hyperlegible Next, OpenDyslexic."
+      },
+      "document-font": {
+        "displayName": "Document Font",
+        "purpose": "--font-document: section title and body, rationale note, Before/After excerpts, rationale quotes, deleted-section text. Match interface (default), Literata, Monospace, Atkinson Hyperlegible Next, OpenDyslexic. Bundled Latin subsets under SIL OFL 1.1."
+      }
+    },
+    "shadows": [
+      {
+        "name": "card",
+        "value": "0 1px 2px rgba(0, 0, 0, 0.04)",
+        "purpose": "Digest cards and inline forms in light mode; none in dark."
+      },
+      {
+        "name": "popover",
+        "value": "0 0 0 1px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.1), 0 2px 6px rgba(0, 0, 0, 0.05)",
+        "purpose": "App menus and the Settings dialog (light)."
+      },
+      {
+        "name": "modal",
+        "value": "0 0 0 1px rgba(0, 0, 0, 0.04), 0 24px 56px rgba(0, 0, 0, 0.16)",
+        "purpose": "Modal dialogs over the backdrop (light)."
+      },
+      {
+        "name": "dark-popover",
+        "value": "0 0 0 1px rgba(255, 255, 255, 0.06), 0 12px 32px rgba(0, 0, 0, 0.5)",
+        "purpose": "App menus and the Settings dialog (dark)."
+      },
+      {
+        "name": "dark-modal",
+        "value": "0 0 0 1px rgba(255, 255, 255, 0.06), 0 24px 64px rgba(0, 0, 0, 0.6)",
+        "purpose": "Modal dialogs (dark)."
+      }
+    ],
+    "motion": [
+      {
+        "name": "feedback",
+        "value": "140ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Hover, press, focus and toggle feedback."
+      },
+      {
+        "name": "menu",
+        "value": "160ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "App menus (fade from 0.97 scale), popovers, inline panels, tree groups."
+      },
+      {
+        "name": "entrance",
+        "value": "280ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Editor column, modals and digest cards (40ms stagger, max six)."
+      },
+      {
+        "name": "theme-droplet",
+        "value": "820ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Theme change: View Transition whose new snapshot is revealed by a radial mask growing from the click point, soft edge = outer 18% of the radius. Instant when motion is reduced or View Transitions are unavailable."
+      },
+      {
+        "name": "reduced",
+        "value": "1ms",
+        "purpose": "Settings → Accessibility → Motion: Reduced (or System with the OS reducing motion) makes every animation and transition instant via data-motion=\"reduce\"."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact-width",
+        "value": "max-width: 1120px",
+        "purpose": "Sidebar 240px, review drawer 304px, editor padding 20px 24px 32px."
+      },
+      {
+        "name": "compact-height",
+        "value": "max-height: 760px",
+        "purpose": "Tighter editor padding and a 32vh body minimum so the checkpoint stays above the fold at 1024x700."
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Ink-filled primary action: Mark reviewed, Add section, Create document, Fetch catalog.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M18 6 7 17l-5-5\"/><path d=\"m22 10-7.5 7.5L13 16\"/></svg><span>Mark reviewed</span></button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--primary-fill, #171717); background: var(--primary-fill, #171717); color: var(--primary-ink, #ffffff); font: 500 13px var(--font-sans, \"Segoe UI\", sans-serif); box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 1px 2px rgba(0,0,0,.05); cursor: pointer; transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), transform 140ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-btn-primary:hover { background: var(--primary-fill-hover, #333333); } .ds-btn-primary:active { transform: scale(0.98); } .ds-btn-primary:focus-visible { outline: 2px solid var(--focus-ring, #0f766e); outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Elevated neutral control for secondary actions.",
+      "html": "<button type=\"button\" class=\"ds-btn-secondary\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"/><path d=\"M12 5v14\"/></svg><span>Import .weft</span></button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--border-strong, #d4d4d4); background: var(--surface-elevated, #ffffff); color: var(--ink-primary, #171717); font: 500 13px var(--font-sans, \"Segoe UI\", sans-serif); box-shadow: 0 1px 2px rgba(0,0,0,.05); cursor: pointer; transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-btn-secondary:hover { background-image: linear-gradient(rgba(0,0,0,.045), rgba(0,0,0,.045)); } .ds-btn-secondary:focus-visible { outline: 2px solid var(--focus-ring, #0f766e); outline-offset: 2px; }"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Structure toolbar, header actions and cancels.",
+      "html": "<button type=\"button\" class=\"ds-btn-ghost\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"/><path d=\"M12 5v14\"/></svg><span>Add child</span></button>",
+      "css": ".ds-btn-ghost { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 6px; border: 0; background: transparent; color: var(--ink-secondary, #525252); font: 500 13px var(--font-sans, \"Segoe UI\", sans-serif); cursor: pointer; transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-btn-ghost:hover { background: rgba(0,0,0,.045); color: var(--ink-primary, #171717); } .ds-btn-ghost:focus-visible { outline: 2px solid var(--focus-ring, #0f766e); outline-offset: 2px; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "32px field with teal focus border and halo.",
+      "html": "<input class=\"ds-input\" type=\"text\" placeholder=\"Section title\" aria-label=\"Section title\" />",
+      "css": ".ds-input { height: 32px; width: 240px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--border-strong, #d4d4d4); background: var(--surface-elevated, #ffffff); color: var(--ink-primary, #171717); font: 400 13px var(--font-sans, \"Segoe UI\", sans-serif); caret-color: var(--accent, #0f766e); transition: border-color 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 140ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-input::placeholder { color: var(--ink-muted, #6b6b6b); } .ds-input:focus { outline: none; border-color: var(--accent, #0f766e); box-shadow: 0 0 0 3px rgba(15,118,110,.1); }"
+    },
+    {
+      "name": "App Menu",
+      "kind": "menu",
+      "refersTo": "app-menu",
+      "description": "The one right-click and ⋯ menu: icon column, label, right-aligned shortcut, destructive item last.",
+      "html": "<div class=\"ds-menu\" role=\"menu\" aria-label=\"Section options\"><button class=\"ds-menu-item\" role=\"menuitem\">Rename</button><button class=\"ds-menu-item\" role=\"menuitem\">Add section inside</button><div class=\"ds-menu-sep\" role=\"separator\"></div><button class=\"ds-menu-item\" role=\"menuitem\">Move up</button><button class=\"ds-menu-item\" role=\"menuitem\" aria-disabled=\"true\">Move down</button><div class=\"ds-menu-sep\" role=\"separator\"></div><button class=\"ds-menu-item ds-menu-item--danger\" role=\"menuitem\">Delete…</button></div>",
+      "css": ".ds-menu { display: flex; flex-direction: column; gap: 1px; width: 220px; padding: 4px; border-radius: 10px; background: var(--surface-popover, #ffffff); box-shadow: 0 0 0 1px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.1), 0 2px 6px rgba(0,0,0,.05); } .ds-menu-item { display: flex; align-items: center; height: 30px; padding: 0 8px 0 32px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-primary, #171717); font: 400 13px var(--font-sans, \"Segoe UI\", sans-serif); text-align: left; } .ds-menu-item:hover, .ds-menu-item:focus { outline: none; background: rgba(0,0,0,.045); } .ds-menu-item[aria-disabled=\"true\"] { color: var(--ink-faint, #a3a3a3); background: transparent; } .ds-menu-item--danger { color: var(--danger-ink, #b42318); } .ds-menu-item--danger:hover { background: var(--danger-bg, #fef3f2); } .ds-menu-sep { height: 1px; margin: 4px 0; background: var(--border-subtle, #e7e7e7); }"
+    },
+    {
+      "name": "Outline Row with Provenance Thread",
+      "kind": "nav",
+      "refersTo": "row-more-button",
+      "description": "Outline row: provenance pip, caret, title, and a ⋯ that appears on hover, focus or while its menu is open.",
+      "html": "<div class=\"ds-row\"><span class=\"ds-pip\"><i style=\"background:#2563eb\"></i><i style=\"background:#7c3aed\"></i></span><span class=\"ds-row-title\">1.2 Direct LAN WebSocket Sync</span><button class=\"ds-row-more\" aria-label=\"Section options\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"19\" cy=\"12\" r=\"1\"/><circle cx=\"5\" cy=\"12\" r=\"1\"/></svg></button></div>",
+      "css": ".ds-row { display: flex; align-items: center; gap: 6px; width: 260px; height: 28px; padding: 0 2px 0 4px; border-radius: 6px; background: rgba(0,0,0,.065); font: 500 13px var(--font-sans, \"Segoe UI\", sans-serif); color: var(--ink-primary, #171717); } .ds-pip { display: flex; flex-direction: column; gap: 2px; width: 4px; height: 16px; } .ds-pip i { flex: 1; border-radius: 2px; } .ds-row-title { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } .ds-row-more { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 0; border-radius: 4px; background: transparent; color: var(--ink-muted, #6b6b6b); opacity: 0; transition: opacity 140ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-row:hover .ds-row-more, .ds-row-more:focus-visible { opacity: 1; } .ds-row-more:hover { background: rgba(0,0,0,.07); color: var(--ink-primary, #171717); }"
+    },
+    {
+      "name": "Review Digest Card",
+      "kind": "card",
+      "refersTo": "digest-card",
+      "description": "Change card with the provenance rail, neutral facet chips with hue dots, and borderless before/after washes.",
+      "html": "<article class=\"ds-card\"><span class=\"ds-rail\"><i style=\"background:#2563eb\"></i><i style=\"background:#7c3aed\"></i></span><div class=\"ds-card-body\"><strong>1.2 Direct LAN WebSocket Sync</strong><div class=\"ds-chips\"><span class=\"ds-chip\"><b style=\"background:#2563eb\"></b>Edit</span><span class=\"ds-chip\"><b style=\"background:#7c3aed\"></b>Rename</span></div><p class=\"ds-ex ds-ex--after\">Peers exchange session-shared document catalogs.</p></div></article>",
+      "css": ".ds-card { display: flex; gap: 12px; width: 320px; padding: 12px; border-radius: 12px; border: 1px solid var(--border-subtle, #e7e7e7); background: var(--surface-elevated, #ffffff); box-shadow: 0 1px 2px rgba(0,0,0,.04); font: 400 12px var(--font-sans, \"Segoe UI\", sans-serif); color: var(--ink-primary, #171717); } .ds-rail { display: flex; flex-direction: column; gap: 2px; width: 4px; } .ds-rail i { flex: 1; border-radius: 2px; } .ds-card-body { display: flex; flex-direction: column; gap: 8px; } .ds-card-body strong { font-size: 13px; font-weight: 600; } .ds-chips { display: flex; gap: 4px; } .ds-chip { display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 6px; border-radius: 4px; background: var(--surface-sunken, #f3f3f3); box-shadow: inset 0 0 0 1px var(--border-subtle, #e7e7e7); color: var(--ink-secondary, #525252); font-size: 11px; font-weight: 500; } .ds-chip b { width: 6px; height: 6px; border-radius: 50%; } .ds-ex { margin: 0; padding: 6px 8px; border-radius: 6px; } .ds-ex--after { background: rgba(22,163,74,.07); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Graphite on paper, colour only as thread",
+    "overview": "Weft Desktop is an offline-first outline editor where a small LAN group catches up on who changed what, and why. Its character is calm, exact and accountable. The interface recedes into one neutral graphite ramp, the way established desktop productivity apps do, so the only colour on screen is information: the Weft Provenance Thread that ties a changed outline row to its card in the Review Digest.",
+    "keyCharacteristics": [
+      "A three-pane workbench (`WorkspaceSidebar`, `NodeEditor`, collapsible `ReviewDigestPanel`) under a `40px` title bar that sits on the same chrome surface as the sidebar and drawer, not a coloured band.",
+      "One neutral ramp in both themes: chrome a step off the page, the page white (light) or `#1a1a1a` (dark), floating layers lifted by shadow.",
+      "Primary actions are **ink**: near-black in light, off-white in dark. Teal is the single accent and is spent only on focus, caret, text selection and checked controls.",
+      "Seven facet hues follow the diff convention people already read (green added, blue edited, red deleted, then violet rename, amber move, cyan rescued, pink cycle-resolved). Each is always paired with a word.",
+      "The theme follows the operating system by default (`System`, `Light`, `Dark` in Settings) and is resolved before first paint so a dark desktop never flashes white. Changing it spreads the new theme from the click point like a drop landing on water.",
+      "Reading comfort is the user's: interface and document fonts are chosen separately (OpenDyslexic and Atkinson Hyperlegible included), with document text size, zoom (`Ctrl` + scroll), motion, contrast and reading spacing in a centred Settings dialog.",
+      "Every surface the user can right-click answers with Weft's own menu; the browser's Back/Reload/Print menu never appears.",
+      "`Review` and `SilentMerge` keep identical authoring and LAN-sync ergonomics; `SilentMerge` drops the drawer, counts and provenance pips."
+    ],
+    "rules": [
+      {
+        "name": "The Thread-Only Colour Rule",
+        "body": "Hue appears where it carries provenance or status. Resting surfaces, primary buttons, chrome and chips stay neutral.",
+        "section": "colors"
+      },
+      {
+        "name": "The Non-Colour Pairing Rule",
+        "body": "Every facet hue and status colour is paired with a text label (`Edit`, `Tombstoned`, `Unknown actor`, `Unreviewed · 4`) so colour-blind users and tests never depend on hue.",
+        "section": "colors"
+      },
+      {
+        "name": "The Fixed Scale Rule",
+        "body": "Product type uses fixed pixel sizes; nothing scales fluidly.",
+        "section": "typography"
+      },
+      {
+        "name": "The Monospace Scope Rule",
+        "body": "Monospace is for machine identifiers and counts only, never prose.",
+        "section": "typography"
+      }
+    ],
+    "dos": [
+      "**Do** keep resting surfaces neutral and let colour come only from the thread and status.",
+      "**Do** give every right-clickable or `⋯` target the same menu, reachable by mouse, `Shift+F10` and the Menu key.",
+      "**Do** keep inputs and standard buttons at `32px` side by side, and truncate labels on the inner text span.",
+      "**Do** omit the drawer, counts and pips entirely in `SilentMerge` while keeping editing and LAN sync identical.",
+      "**Do** keep text and badges at ≥ 4.5:1 in both themes and pair every hue with a word.",
+      "**Do** route new reading surfaces through `--font-document` and new chrome through `--font-sans`, so both font choices keep meaning what they say."
+    ],
+    "donts": [
+      "**Don't** tint chrome or surfaces with the accent, or fill primary buttons with colour.",
+      "**Don't** let the browser's own context menu appear in the app.",
+      "**Don't** add eyebrow labels, gradient text, decorative side stripes on cards, or monospace prose.",
+      "**Don't** show `Open document` after LAN sync unless `syncOutcome.new_heads.length > 0`, and never show `last_parent_id` alone in `TombstoneModal` when `entry.current_path` gives the full trail.",
+      "**Don't** perform CRDT operations, tree projection, ordering or diff computation in TypeScript; that truth lives in `weft-core` and `weft-sync`."
+    ]
+  }
+}

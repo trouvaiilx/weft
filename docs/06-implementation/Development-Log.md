@@ -2,12 +2,13 @@
 title: Stage 6 Implementation Development Log
 status: Active
 created: 2026-12-10
-updated: 2026-12-10
+updated: 2026-12-16
 tags:
   - weft
   - stage-6
   - stage-6a
   - stage-6b
+  - stage-6c
   - implementation
   - development-log
 related:
@@ -17,6 +18,7 @@ related:
   - "[[Known-Limitations]]"
   - "[[2026-12-10-stage-6a-weft-core-and-eval]]"
   - "[[2026-12-10-stage-6b-weft-sync]]"
+  - "[[2026-12-10-stage-6c-desktop-app]]"
   - "[[Component-Design]]"
   - "[[Data-Model]]"
   - "[[Synchronization-Design]]"
@@ -40,9 +42,9 @@ related:
 
 # Stage 6 Implementation Development Log
 
-> **Status:** `Active` (**Stage 6a `weft-core` / `weft-eval` & Stage 6b `weft-sync` Complete** on branches `stage-6a-weft-core-and-eval` [merged `d3fcd1f`] and `stage-6b-weft-sync`; Stage 6c `apps/desktop` and the full `--release` Stage 7 empirical evaluation campaign in [[Evaluation-Results]] remain `Pending Stage 7 Execution`.)
+> **Status:** `Active` (**Stage 6a `weft-core` / `weft-eval`, Stage 6b `weft-sync`, & Stage 6c `apps/desktop` Complete** on branches `stage-6a-weft-core-and-eval` [merged `d3fcd1f`], `stage-6b-weft-sync` [merged `a0d4086`], and `stage-6c-desktop-app`; the full `--release` Stage 7 empirical & ethics-gated usability evaluation campaign in [[Evaluation-Results]] remains `Pending Stage 7 Execution`.)
 
-This note records the concrete implementation deliverables, architectural alignments, and observed verification gate outputs for Stage 6a ([[2026-12-10-stage-6a-weft-core-and-eval]]) and Stage 6b ([[2026-12-10-stage-6b-weft-sync]]).
+This note records the concrete implementation deliverables, architectural alignments, and observed verification gate outputs for Stage 6a ([[2026-12-10-stage-6a-weft-core-and-eval]]), Stage 6b ([[2026-12-10-stage-6b-weft-sync]]), and Stage 6c ([[2026-12-10-stage-6c-desktop-app]]).
 
 ---
 
@@ -112,7 +114,63 @@ This note records the concrete implementation deliverables, architectural alignm
 
 ---
 
-## 5. Pending Work Beyond Stage 6b
+## 5. Stage 6c Deliverables Summary (`M7a`: `apps/desktop`)
 
-- **Stage 6c (`WBS-5.5`, Plan 5):** `apps/desktop` Tauri `2.13.0` + React/TypeScript/Vite frontend (`pnpm-lock.yaml` freeze for `OQ-06`) designed with `impeccable`.
-- **Stage 7 Empirical & Usability Campaign (`WBS-6.1`–`WBS-6.5`, `M7b`):** Full `--release` `criterion` sweeps (`50/500/2000` x `100/1000/10000`), full `probe --release` matrix, `--release` Track B `lan_probe` loopback + physical two-host LAN matrix (`NFR-009`), `PROPTEST_CASES >= 1000`, cross-OS verification, and `OQ-05`-gated volunteer study. [[Evaluation-Results]] explicitly stays `Pending Stage 7 Execution` until Stage 7 executes.
+| Plan Task | Commit | Delivered Modules & Verification Focus | Key Contracts Implemented |
+|---|---|---|---|
+| **Task 1** | `1faf7da` | `.gitignore`, `PRODUCT.md`, `.impeccable/surfaces/apps-desktop-src-app-tsx.md`, `docs/superpowers/plans/2026-12-10-stage-6c-desktop-app.md`, `crates/weft-core/src/service.rs`, `crates/weft-core/tests/service_and_sync_tests.rs` (`+1` test -> `38` `weft-core` tests), `apps/desktop/{package.json,pnpm-lock.yaml,pnpm-workspace.yaml,tsconfig.json,vite.config.ts,vitest.config.ts,index.html}`, `apps/desktop/src/{main.tsx,App.tsx,types/ipc.ts,types/types.test.ts}` (`3` tests) | Added read-only `WeftService::checkpoint_baseline_heads`, froze frontend dependencies in `apps/desktop/pnpm-lock.yaml`, recorded Impeccable surface brief (`seed:21027340773bf123`), and mirrored [[Component-Design]] §5 IPC DTOs in TypeScript |
+| **Task 2** | `1067cfc` | Workspace `Cargo.toml` / `Cargo.lock`, `apps/desktop/src-tauri/{Cargo.toml,build.rs,tauri.conf.json,capabilities/default.json,icons/*}`, `apps/desktop/src-tauri/src/{main,lib,error,state,commands}.rs`, `apps/desktop/src-tauri/tests/ipc_smoke_tests.rs` (`3` tests) | Implemented `weft-desktop`: `AppState` (`StudyMode::{Review, SilentMerge}`, `WorkspaceSnapshot`, `600` ms per-doc debounced flush coordinator `schedule_debounced_flush`, `WindowEvent::CloseRequested` & `RunEvent::Exit` shutdown hooks), frameless `decorations: false` window (`1280x820`, min `960x620`), `IpcError` redaction across all 17 `WeftError` variants + `parse_heads_hex` (`NFR-010`), atomic `.weft` export, and all 22 `#[tauri::command]` IPC handlers |
+| **Task 3** | `72b516a`, `087a7c5` | `apps/desktop/src/styles/{tokens.css,app.css}`, `src/api/{weftClient.ts,previewMock.ts}`, `src/components/{TitleBar,SettingsPopover,FirstRunProfileModal,WorkspaceSidebar,DocumentTree,NodeEditor}.tsx`, `src/App.tsx`, `src/main.tsx`, `src/__tests__/workspace.test.tsx` (`8` tests at Task 3 fix; `9` total after Task 5) | Delivered Slate-Teal Light-first + `[data-theme="dark"]` design tokens (zero external fonts, `NFR-003`), `34px` custom frameless `TitleBar`, `FirstRunProfileModal`, `SettingsPopover` (`StudyMode`, Light/Dark theme, `display_name`), WAI-ARIA `DocumentTree`, `NodeEditor` (`68ch` plain text + `"Checkpoint / Add rationale note"`), per-node serialized `edit_node_body` queue + `700` ms auto-commit reconciliation (`087a7c5`), and `window.__TAURI_INTERNALS__`-guarded `previewMock` |
+| **Task 4** | `0eb8189` | `apps/desktop/src/components/{ReviewDigestPanel,TombstoneModal,LanSyncModal}.tsx`, `src/App.tsx`, `src/components/DocumentTree.tsx`, `src/styles/app.css`, `src/api/previewMock.ts`, `src/__tests__/review_and_sync.test.tsx` (`4` tests at Task 4; `5` total after Task 5) | Delivered `Review`-only `ReviewDigestPanel` (cleanly unmounted in `SilentMerge`, segmented Weft Provenance Thread rails, all 7 `SemanticFacet` badges, `Compound / Conflict` indicator, `Move` ancestor trails, `Edit` excerpts, `"Unknown actor (<short-id>)"` & `"No rationale note provided"` fallbacks, 7 facet filters, snapshot-locked `"Mark reviewed"`), `TombstoneModal` (`FR-029`), and `LanSyncModal` (`set_doc_shared`, manual IPv4/IPv6 `host:port`, mDNS toggle/picker, `fetch_peer_catalog`, non-blocking `PeerUnreachable`/`TransportInterrupted` alerts) |
+| **Task 5** | `a74cafb`, `b1cf6a2` | `DESIGN.md`, `.impeccable/design.json`, `.gitignore`, `apps/desktop/src/components/{DocumentTree,LanSyncModal,ReviewDigestPanel,TombstoneModal,WorkspaceSidebar,NodeEditor,SettingsPopover}.tsx`, `apps/desktop/src/App.tsx`, `apps/desktop/src/styles/app.css`, `apps/desktop/src/api/previewMock.ts`, `apps/desktop/src/__tests__/{workspace,review_and_sync}.test.tsx` | Fixed Impeccable audit findings (single-line document title ellipsis truncation, `1024x700` compact above-fold fit, aligned `32px`/`26px` input & button heights, collapsed-parent Weft Provenance Thread rollup in `Review`, stale-async guards in `ReviewDigestPanel` / `LanSyncModal`), inspected 6 Playwright preview captures in `.impeccable/review/` (gitignored), and authored `DESIGN.md` + `.impeccable/design.json` |
+| **Task 6** | Doc sync | `docs/06-implementation/{Development-Log,Known-Limitations}.md`, `docs/00-project/{Open-Questions-and-Assumptions,Change-Log}.md`, `docs/00-Home.md` | Recorded Stage 6c deliverables, verified full Rust/frontend/Impeccable gates, resolved `OQ-06` (`Cargo.lock` & `pnpm-lock.yaml`), and updated vault notes while preserving `spikes/move-tree-spike/` and [[Evaluation-Results]] untouched |
+| **Task 7** | `b071129` | `DESIGN.md`, `apps/desktop/src/styles/{tokens,app}.css`, `apps/desktop/src/App.tsx`, `apps/desktop/src/components/{TitleBar,SettingsPopover,FirstRunProfileModal,WorkspaceSidebar,DocumentTree,NodeEditor,ReviewDigestPanel,TombstoneModal,LanSyncModal}.tsx`, `apps/desktop/src/__tests__/{workspace,review_and_sync}.test.tsx` (copy-only assertion updates) | Final frontend UI pass before the Stage 6 freeze (`unslop` skill, 21st.dev Tree View and Diff Review references for structure only): 4px spacing grid, `4/6/8/12px` radii, single `ease-out` motion curve (`140/180/280` ms) with full `prefers-reduced-motion` opt-out, `36px` `TitleBar` with ghost `LAN Sync` trigger, `720px` centred editor column with borderless title/body, boxless `NodeEditor` toolbar and explicit save-state indicator, `DocumentTree` rotating caret + indent guides + typeahead, `ReviewDigestPanel` filter counts + rename/move trails + `Mark reviewed` scope note, tightened modal/popover copy; no new dependencies, no IPC/DTO or Rust changes, `Review`/`SilentMerge` parity preserved |
+| **Task 8** | `bfa163d` | `DESIGN.md`, `.impeccable/design.json`, `apps/desktop/index.html`, `apps/desktop/src/styles/{tokens,app}.css`, `apps/desktop/src/{App.tsx,theme.ts,outline.ts}`, `apps/desktop/src/components/{ContextMenu.tsx,textEditMenu.ts,sectionMenu.ts,TitleBar,SettingsPopover,WorkspaceSidebar,DocumentTree,NodeEditor,ReviewDigestPanel}.tsx`, `apps/desktop/src/__tests__/workspace.test.tsx` (`+2` tests -> `19` frontend tests) | Second `unslop` pass superseding the `b071129` freeze (21st.dev Graphite Mono Soft theme for the neutral ramp; shadcn/cnippet context-menu and table-row-actions references for menu structure only; 21st `check` `0` findings): one neutral graphite ramp in both themes with ink-filled primary actions and teal reserved for focus/caret/selection, diff-convention facet hues on neutral dot chips; theme defaults to the OS (`System`/`Light`/`Dark`, resolved before first paint, legacy `weft.theme` key dropped); in-app menus replace the webview context menu on document rows, outline rows, the editor canvas, review cards, the title bar, text fields and selections (`Shift+F10`/Menu key, arrow keys, typeahead, focus return); row and header `⋯` menus in Documents and Outline (Export/Import moved there; add-below and branch expand/collapse added); no new dependencies, no IPC/DTO or Rust changes, `Review`/`SilentMerge` parity preserved |
+| **Task 9** | `af009ac` | `DESIGN.md`, `.impeccable/{design,config}.json`, `apps/desktop/index.html`, `apps/desktop/public/fonts/**` (Inter, Literata, Atkinson Hyperlegible Next, OpenDyslexic Latin-subset WOFF2 + `OFL.txt`), `apps/desktop/src-tauri/capabilities/default.json` (`+core:webview:allow-set-webview-zoom`), `apps/desktop/src/{App.tsx,preferences.ts,themeTransition.ts}`, `apps/desktop/src/api/weftClient.ts`, `apps/desktop/src/components/{SettingsDialog,ContextMenu}.tsx` (`SettingsPopover.tsx` removed), `apps/desktop/src/styles/{tokens,app}.css`, `apps/desktop/src/__tests__/{workspace,review_and_sync}.test.tsx` (`+1` test -> `20` frontend tests) | Settings, reading and motion pass superseding the `bfa163d` freeze: centred Settings dialog with cross-section search (`Ctrl+,`; Appearance, Accessibility, Profile, Review, Local network, Keyboard shortcuts, About); separate interface font (`System`/Inter/Atkinson Hyperlegible Next/OpenDyslexic) and document font (`Match interface`/Literata/Monospace/Atkinson/OpenDyslexic) applied through `--font-sans` vs `--font-document`; document text size; zoom `67`–`200%` via native webview zoom with `Ctrl` + scroll, `Ctrl` `=`/`-`/`0` and a transient level indicator; Accessibility motion/contrast/relaxed spacing/dyslexia switch/always-visible row actions, all per-installation in `localStorage` and applied before first paint; theme change as a View Transition "water droplet" radial reveal from the click point (instant under reduced motion). Fonts self-hosted (no CDN, `NFR-003` intact). Document rename/delete deferred past Stage 7 ([[Known-Limitations]] §15). No Rust source, IPC/DTO or dependency changes |
+
+
+**Frozen Stage 6 code baseline (Stage 7 reproducibility):** `af009ac4cb709766f61de90d2ac5032738ce7ded` (`af009ac`) on `stage-6c-desktop-app`. It supersedes the `bfa163d` freeze (Task 8) and the earlier `b071129` freeze, both of which predate the Task 9 settings, fonts, zoom and accessibility work. This is the last commit that changes code, lockfiles, bundled assets or `DESIGN.md`; commits after it on the branch are documentation-only. Stage 7 builds, benchmarks, probes, and usability sessions must check out `af009ac` (`git checkout af009ac`) and install with the frozen lockfiles (`cargo build --locked`, `pnpm --dir apps/desktop install --frozen-lockfile`). Rust sources, `Cargo.lock` and `apps/desktop/pnpm-lock.yaml` are byte-identical across `b071129`, `bfa163d` and `af009ac`; the only `src-tauri` change since `bfa163d` is one capability permission (`core:webview:allow-set-webview-zoom`) in `capabilities/default.json`.
+---
+
+## 6. Verified Stage 6c Gate Outputs (`2026-12-16`, re-run at frozen baseline `af009ac`)
+
+- **Toolchain (`Confirmed`):** `rustc 1.100.1 (20ddd0171 2026-11-25)` / `cargo 1.100.1 (3acc79c0c 2026-11-05)` on Windows (`x86_64-pc-windows-msvc`); `pnpm 12.11.2`; `node v24.21.0`.
+- **Rust Formatting & Lints (`Confirmed`):**
+  - `cargo fmt --all -- --check`: exit `0`.
+  - `cargo clippy --workspace --all-targets --locked -- -D warnings`: exit `0` (`0` warnings across all workspace crates including `weft-desktop`, rebuilt at `af009ac` to validate the added capability permission).
+- **Workspace Test Suite (`cargo test --workspace`, `dev` debug profile, `Confirmed`):**
+  - `weft-core`: `38` passed, `0` failed (`archive_and_fs_store_tests`: `4`, `attribution_tests`: `4`, `document_projection_tests`: `10`, `order_key_tests`: `4`, `semantic_diff_tests`: `5`, `service_and_sync_tests`: `6`, `types_and_boundaries`: `5`).
+  - `weft-desktop` (`apps/desktop/src-tauri`): `3` passed, `0` failed (`tests/ipc_smoke_tests.rs`).
+  - `weft-eval`: `15` passed, `0` failed (`lib` unit: `1`, `bin/probe` unit: `1`, `convergence_proptest`: `9`, `diff_accuracy_eval`: `1`, `workload_and_probe_tests`: `3`).
+  - `weft-sync`: `30` passed, `0` failed (`lib` unit (`mdns::tests`): `4`, `bin/lan_probe` unit: `2`, `fault_and_concurrency_tests`: `7`, `lan_sync_integration_tests`: `6`, `mdns_and_probe_tests`: `6`, `protocol_and_diagnostics_tests`: `5`).
+  - **Workspace Total:** `38 + 3 + 15 + 30 = 86` passed, `0` failed, `0` ignored.
+- **Frontend Typecheck, Unit/Integration Suite & Production Build (`Confirmed`):**
+  - `pnpm --dir apps/desktop typecheck` (`tsc --noEmit`): exit `0`.
+  - `pnpm --dir apps/desktop test` (`vitest run`, `vitest v5.1.2`): exit `0` — `3` test files, `20` passed, `0` failed (`src/types/types.test.ts`: `3`, `src/__tests__/review_and_sync.test.tsx`: `5`, `src/__tests__/workspace.test.tsx`: `12`, including app-menu routing, `Shift+F10` invocation, row `⋯` menus, the system-theme default, and the Settings dialog: search, interface/document fonts, accessibility preferences and persistence, `Ctrl+,`, focus return, `Ctrl` `=`/`-`/`0` and `Ctrl` + scroll zoom).
+  - `pnpm --dir apps/desktop build` (`tsc --noEmit && vite build`, `vite v6.4.6`): exit `0` (`dist/index.html` `2.72 kB` including the pre-paint theme and display-preference script, `dist/assets/index-dn4-L3pZ.css` `59.31 kB`, `dist/assets/index-CxIJOeAJ.js` `381.91 kB`, plus `dist/fonts/**` copied from `public/fonts` at `af009ac`).
+- **Impeccable Audit & Visual Preview Verification (`Confirmed`):**
+  - `.\.agent\skills\impeccable\scripts\impeccable.cmd detect --json apps/desktop/src`: `[]` (`0` findings, exit `0`), with one scoped, reasoned project ignore in `.impeccable/config.json` (`overused-font` = `inter` in `tokens.css` only: Inter is an opt-in interface font; the default stays the platform system font).
+  - In Task 9 (`af009ac`), the live app was exercised over `vite` dev in the browser-preview harness (`previewMock`) at `1440x900` in light and dark: Settings via the title bar and `Ctrl+,` (focus to search, `Esc` closes and returns focus to the trigger), search filtering, interface font OpenDyslexic with document font Literata (chrome vs title/body/excerpts/rationale verified; all five `@font-face` files load from `/fonts`), Accessibility with increased contrast and always-visible row actions, `Ctrl` + scroll zoom to `125%` with the level indicator, and the droplet theme change in Chromium (View Transition `ready`/`finished`, radial reveal from the click point captured mid-animation). The 21st.dev `check` tool reported `0` errors and `0` warnings on `themeTransition.ts` and the settings/zoom/droplet styles (two informational hard-coded-colour notes: the switch thumb, since moved to a `--switch-thumb` token, and the mask's alpha `#000`).
+  - In Task 8 (`bfa163d`), the live app was exercised over the running `tauri dev` Vite server in the browser-preview harness (`previewMock`) at `1440x900` with the OS colour scheme emulated as light and as dark: `System` theme resolution and live switching, `SettingsPopover` (`System`/`Light`/`Dark`), right-click menus on an outline row, a document row `⋯`, a review card, the title bar and the section body (Edit menu with a selection), empty workspace, `SilentMerge`, and `LanSyncModal`; no regressions found. The 21st.dev `check` tool reported `0` findings on `ContextMenu.tsx` and the menu/row styles.
+  - In Task 7 (`b071129`), the live app was exercised over `vite` dev in the browser-preview harness (`previewMock`) at `1440x900` and `1024x700`: Light/Dark, `SettingsPopover`, `LanSyncModal`, `TombstoneModal`, `FirstRunProfileModal`, empty workspace, add child/rename/delete-confirm flows, `Conflict` digest filter, collapsed drawer, `SilentMerge` (no drawer, pips, or badges), and `DocumentTree` keyboard focus/typeahead/`Enter` selection; no regressions found.
+  - In Task 5 (`b1cf6a2`), 6 standalone Playwright preview screenshots (`desktop-review-light.png`, `desktop-review-dark.png`, `desktop-silent-merge.png`, `desktop-lan-sync.png`, `desktop-tombstone.png` at `1440x900` and `desktop-compact.png` at `1024x700`) were captured in gitignored `.impeccable/review/` over `vite preview` and visually inspected via `read_file`.
+- **Dependency Boundary Isolation (`NFR-008`, `Confirmed`):**
+  - `cargo tree -p weft-core --locked`: exit `0`, **zero** occurrences of `tauri`, `tokio`, `tungstenite`, `mdns-sd`, `proptest`, or `criterion`.
+  - `cargo tree -p weft-eval --locked`: exit `0`, **zero** occurrences of `tokio`, `tokio-tungstenite`, `mdns-sd`, `tauri`, `wry`, `tao`, or `webview`.
+  - `cargo tree -p weft-sync --locked`: exit `0`, **zero** occurrences of `tauri`, `wry`, `tao`, or `webview`.
+  - Stage 6c `Cargo.lock` Tauri pins (`tauri 2.13.0`, `tauri-build 2.8.0`, `tauri-plugin-dialog 2.9.0`) and `apps/desktop/pnpm-lock.yaml` frontend pins are recorded in [[Open-Questions-and-Assumptions]] (`OQ-06`).
+
+---
+
+## 7. Pending Work Beyond Stage 6c (Stage 7)
+
+- **Reproducibility anchor:** every Stage 7 artefact must record that it was produced from the frozen Stage 6 code baseline `af009ac` (§5); a code change after the freeze requires a new recorded baseline.
+
+- **Document rename & delete (post-Stage 7 follow-up):** needs new `weft-core` APIs (`rename_document`, `delete_document`, `LocalStore` delete) and so stays out of the frozen baseline; scope and rationale in [[Known-Limitations]] §15.
+
+- **Stage 7 Empirical & Usability Campaign (`WBS-6.1`–`WBS-6.5`, `WBS-7.1`–`WBS-7.2`, `M7b`–`M7c`):**
+  - Full `--release` `criterion 0.8.2` sweeps (`50/500/2000` × `100/1000/10000`), full `--release` Track C `probe` matrix, and `--release` Track B `lan_probe` loopback + physical two-host LAN matrix (`NFR-009`).
+  - `PROPTEST_CASES >= 1000` frozen-baseline correctness run (`WBS-6.1`).
+  - Cross-OS native Tauri builds & heterogeneous LAN interoperability verification across Windows, macOS, and Linux (`TEST-041`, `NFR-009`).
+  - Ethics-gated (`OQ-05`) 8–12 volunteer within-subjects usability study (`Review` vs. `SilentMerge`, [[Usability-Study-Plan]]) and BIT304 final report synthesis.
+  - [[Evaluation-Results]] explicitly stays `Pending Stage 7 Execution` until Stage 7 runs.

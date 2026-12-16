@@ -1182,3 +1182,69 @@ fn empty_for_sync_zero_change_handshake_frame_does_not_persist_or_poison_workspa
     assert_eq!(synced_summary.title, "Remote Doc 1");
     assert_eq!(synced_summary.review_state, ReviewState::Synced);
 }
+
+#[test]
+fn checkpoint_baseline_heads_reflects_initial_and_checkpoint_frontiers() {
+    let raw_store = Arc::new(InMemoryStore::new());
+    let mut svc = WeftService::new(SharedInMemoryStore(Arc::clone(&raw_store))).expect("svc");
+    let profile = svc.set_local_profile("Alice".into()).expect("profile");
+
+    // Absent / unloaded document returns None.
+    assert_eq!(svc.checkpoint_baseline_heads(DocumentId::new()), None);
+
+    // Creation initializes checkpoint baseline to initial heads H0.
+    let doc_id = svc.create_document("Baseline Spec").expect("create");
+    let h0 = svc.project_tree(doc_id, None).expect("initial tree").heads;
+    assert_eq!(svc.checkpoint_baseline_heads(doc_id), Some(h0.clone()));
+
+    // Debounced edits and standalone flushes keep baseline at H0 until a checkpoint is recorded.
+    let n1 = svc
+        .add_node(doc_id, None, "Section 1".into(), "draft".into(), None)
+        .expect("add n1");
+    assert_eq!(svc.checkpoint_baseline_heads(doc_id), Some(h0.clone()));
+
+    svc.flush_document(doc_id).expect("flush");
+    let h_flushed = svc.project_tree(doc_id, None).expect("flushed tree").heads;
+    assert_ne!(h_flushed, h0);
+    assert_eq!(svc.checkpoint_baseline_heads(doc_id), Some(h0.clone()));
+
+    // Additional edit followed by rationale checkpoint advances baseline to the checkpoint's end_heads (flushed edit frontier).
+    svc.edit_node_body(doc_id, n1, "refined draft")
+        .expect("edit n1");
+    let cp_id = svc
+        .add_rationale_checkpoint(doc_id, None, None, "Baseline milestone".into())
+        .expect("checkpoint");
+    let h1 = svc.project_tree(doc_id, None).expect("tree after cp").heads;
+    assert_ne!(h1, h0);
+    assert_ne!(h1, h_flushed);
+
+    let archive = svc.export_weft(doc_id, false).expect("export");
+    let (peer_doc, _) =
+        WeftDocument::import_weft(&archive, automerge::ActorId::from([0x77; 16])).expect("import");
+    let cps = peer_doc.get_checkpoints(None).expect("get checkpoints");
+    assert_eq!(cps.len(), 1);
+    assert_eq!(cps[0].id, cp_id);
+    let cp_end_heads: Vec<String> = cps[0].end_heads.iter().map(ToString::to_string).collect();
+    assert_ne!(cp_end_heads, h0);
+    assert_ne!(cp_end_heads, h_flushed);
+    assert_ne!(cp_end_heads, h1);
+    assert_eq!(svc.checkpoint_baseline_heads(doc_id), Some(cp_end_heads));
+
+    // Fresh service over same store returns None until open_document populates baseline from committed heads H1.
+    let mut reopened_svc =
+        WeftService::new(SharedInMemoryStore(Arc::clone(&raw_store))).expect("reopened svc");
+    assert_eq!(reopened_svc.checkpoint_baseline_heads(doc_id), None);
+    reopened_svc.open_document(doc_id).expect("open document");
+    assert_eq!(
+        reopened_svc.checkpoint_baseline_heads(doc_id),
+        Some(h1.clone())
+    );
+
+    // Imported .weft document also initializes baseline to imported committed heads H1.
+    let mut import_svc = WeftService::new(InMemoryStore::new()).expect("import svc");
+    import_svc.set_local_profile("Bob".into()).expect("bob");
+    let imported_id = import_svc.import_weft(&archive).expect("import");
+    assert_eq!(imported_id, doc_id);
+    assert_eq!(import_svc.checkpoint_baseline_heads(imported_id), Some(h1));
+    let _ = profile;
+}
