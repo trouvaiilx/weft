@@ -171,6 +171,11 @@
   --tooltip-ink: #fafafa;
   --tooltip-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.16);
 
+  /* Find in document: amber, the one colour that means "found here", never thread or state. */
+  --find-hit: rgba(234, 179, 8, 0.24);
+  --find-current: rgba(234, 160, 8, 0.52);
+  --find-current-edge: #b45309;
+
   --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-md: 8px;
@@ -263,6 +268,9 @@
   --tooltip-bg: #2a2a2a;
   --tooltip-ink: #ededed;
   --tooltip-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 8px 24px rgba(0, 0, 0, 0.5);
+  --find-hit: rgba(245, 180, 74, 0.2);
+  --find-current: rgba(245, 180, 74, 0.46);
+  --find-current-edge: #f5b44a;
 }
 
 /* Font choices (Settings → Appearance). */

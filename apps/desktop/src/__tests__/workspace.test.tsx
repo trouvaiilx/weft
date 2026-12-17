@@ -742,8 +742,13 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       expect(screen.getByLabelText(/node title/i)).toHaveValue("System Overview");
     });
 
-    const parentSelect = screen.getByLabelText(/parent/i);
-    fireEvent.change(parentSelect, { target: { value: fixture.nodeRootB } });
+    const parentPicker = screen.getByRole("combobox", { name: /parent/i });
+    fireEvent.click(parentPicker);
+    fireEvent.click(
+      within(screen.getByRole("listbox", { name: /parent/i })).getByRole("option", {
+        name: "Transport Protocol",
+      })
+    );
     await waitFor(() => {
       expect(invokeMock).toHaveBeenCalledWith("move_node", {
         docId: fixture.doc1,
@@ -1437,6 +1442,138 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       "data-truncate-placement",
       "bottom"
     );
+  });
+
+  it("finds text in section titles and bodies with Ctrl+F, steps through matches, and hands focus back on Escape", async () => {
+    buildFixtureState();
+    render(<App />);
+    const tree = await screen.findByRole("tree", { name: /document outline/i });
+    const overview = within(tree).getByRole("treeitem", { name: "Overview" });
+    expect(overview).toHaveAttribute("aria-expanded", "false");
+    act(() => overview.focus());
+
+    fireEvent.keyDown(overview, { key: "f", ctrlKey: true });
+    const dialog = await screen.findByRole("dialog", { name: /find in document/i });
+    const input = within(dialog).getByRole("textbox", { name: /find in document/i });
+    expect(input).toHaveFocus();
+    expect(input).toHaveAttribute("aria-keyshortcuts", "Control+F");
+    // Non-modal: the outline and editor stay usable behind it.
+    expect(document.querySelector(".workspace-grid")).not.toHaveAttribute("inert");
+
+    // "ti": the Overview body, then the CRDT Semantics title and body, in outline order.
+    fireEvent.change(input, { target: { value: "TI" } });
+    const count = within(dialog).getByRole("status");
+    expect(count).toHaveTextContent("1 of 3");
+    expect(input).toHaveAccessibleDescription("1 of 3");
+    await waitFor(() => expect(screen.getByLabelText(/node title/i)).toHaveValue("Overview"));
+    const bodyMirror = document.querySelector(".find-mirror--body");
+    expect(bodyMirror?.querySelector("mark[data-current]")).toHaveTextContent("ti");
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(count).toHaveTextContent("2 of 3");
+    await waitFor(() =>
+      expect(screen.getByLabelText(/node title/i)).toHaveValue("CRDT Semantics")
+    );
+    // The outline opens down to the match.
+    expect(within(tree).getByRole("treeitem", { name: "Overview" })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    );
+    expect(
+      document.querySelector(".find-mirror--title mark[data-current]")
+    ).toHaveTextContent("ti");
+
+    fireEvent.keyDown(input, { key: "F3" });
+    expect(count).toHaveTextContent("3 of 3");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(count).toHaveTextContent("1 of 3");
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+    expect(count).toHaveTextContent("3 of 3");
+    fireEvent.click(within(dialog).getByRole("button", { name: /previous match/i }));
+    expect(count).toHaveTextContent("2 of 3");
+
+    fireEvent.change(input, { target: { value: "zzz" } });
+    expect(count).toHaveTextContent("No results");
+    expect(within(dialog).getByRole("button", { name: /next match/i })).toBeDisabled();
+    expect(document.querySelector("mark.find-hit")).toBeNull();
+
+    // Escape closes it and returns focus to the row it was opened from.
+    fireEvent.keyDown(input, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: /find in document/i })).not.toBeInTheDocument()
+    );
+    expect(within(tree).getByRole("treeitem", { name: "Overview" })).toHaveFocus();
+    expect(document.querySelector(".find-mirror")).toBeNull();
+
+    // A selected word in a field becomes the query.
+    const body = screen.getByLabelText(/node content/i) as HTMLTextAreaElement;
+    act(() => body.focus());
+    body.setSelectionRange(0, 6);
+    fireEvent.keyDown(body, { key: "F", ctrlKey: true });
+    const reopened = await screen.findByRole("textbox", { name: /find in document/i });
+    expect(reopened).toHaveValue(body.value.slice(0, 6));
+    expect(reopened).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: /close find/i }));
+    await waitFor(() => expect(body).toHaveFocus());
+  });
+
+  it("picks a section's parent from a listbox by keyboard, closing on Escape without moving it", async () => {
+    const fixture = buildFixtureState();
+    render(<App />);
+    const tree = await screen.findByRole("tree", { name: /document outline/i });
+    fireEvent.click(within(tree).getByRole("treeitem", { name: "Transport Protocol" }));
+    const picker = await screen.findByRole("combobox", { name: "Parent" });
+    expect(picker.tagName).toBe("BUTTON");
+    expect(picker).toHaveAttribute("aria-haspopup", "listbox");
+    expect(picker).toHaveAttribute("aria-expanded", "false");
+    expect(picker).toHaveTextContent("Top level");
+    act(() => picker.focus());
+
+    fireEvent.keyDown(picker, { key: "ArrowDown" });
+    const listbox = screen.getByRole("listbox", { name: "Parent" });
+    expect(picker).toHaveAttribute("aria-expanded", "true");
+    expect(picker).toHaveAttribute("aria-controls", listbox.id);
+    const options = within(listbox).getAllByRole("option");
+    // The section itself and its subtree are not offered; nesting is indented.
+    expect(options.map((option) => option.textContent)).toEqual([
+      "Top level",
+      "Overview",
+      "CRDT Semantics",
+    ]);
+    expect(options[2]).toHaveAccessibleName("Overview / CRDT Semantics");
+    expect(options[2].style.getPropertyValue("--depth")).toBe("1");
+    expect(options[0]).toHaveAttribute("aria-selected", "true");
+    expect(picker).toHaveAttribute("aria-activedescendant", options[0].id);
+    expect(picker).toHaveFocus();
+
+    fireEvent.keyDown(picker, { key: "End" });
+    expect(picker).toHaveAttribute("aria-activedescendant", options[2].id);
+    fireEvent.keyDown(picker, { key: "ArrowDown" });
+    expect(picker).toHaveAttribute("aria-activedescendant", options[2].id);
+    fireEvent.keyDown(picker, { key: "Home" });
+    expect(picker).toHaveAttribute("aria-activedescendant", options[0].id);
+
+    fireEvent.keyDown(picker, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument());
+    expect(picker).toHaveAttribute("aria-expanded", "false");
+    expect(picker).not.toHaveAttribute("aria-activedescendant");
+    expect(invokeMock).not.toHaveBeenCalledWith("move_node", expect.anything());
+
+    // Typing opens it on the first title with those letters.
+    fireEvent.keyDown(picker, { key: "c" });
+    const reopened = within(screen.getByRole("listbox", { name: "Parent" })).getAllByRole("option");
+    expect(picker).toHaveAttribute("aria-activedescendant", reopened[2].id);
+    fireEvent.keyDown(picker, { key: "ArrowUp" });
+    fireEvent.keyDown(picker, { key: "Enter" });
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith(
+        "move_node",
+        expect.objectContaining({ nodeId: fixture.nodeRootB, newParent: fixture.nodeRootA })
+      )
+    );
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(picker).toHaveFocus();
+    await waitFor(() => expect(picker).toHaveTextContent("Overview"));
   });
 
   it("defaults the theme to the system and follows it until a theme is picked", async () => {

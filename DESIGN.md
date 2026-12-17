@@ -46,6 +46,9 @@ colors:
   facet-delete-wash: "rgba(220, 38, 38, 0.06)"
   tooltip-bg: "#262626"
   tooltip-ink: "#fafafa"
+  find-hit: "rgba(234, 179, 8, 0.24)"
+  find-current: "rgba(234, 160, 8, 0.52)"
+  find-current-edge: "#b45309"
   dark-chrome-graphite: "#141414"
   dark-editor: "#1a1a1a"
   dark-surface-elevated: "#202020"
@@ -62,6 +65,9 @@ colors:
   dark-primary-ink-fill: "#ededed"
   dark-tooltip-bg: "#2a2a2a"
   dark-tooltip-ink: "#ededed"
+  dark-find-hit: "rgba(245, 180, 74, 0.2)"
+  dark-find-current: "rgba(245, 180, 74, 0.46)"
+  dark-find-current-edge: "#f5b44a"
   dark-primary-ink-text: "#141414"
   dark-accent-teal: "#2dd4bf"
   dark-danger-ink: "#f97066"
@@ -232,6 +238,18 @@ components:
     rounded: "14px"
     padding: "4px 12px"
     width: "max-content, up to 360px"
+  find-bar:
+    backgroundColor: "{colors.surface-popover}"
+    textColor: "{colors.ink-primary}"
+    rounded: "10px"
+    height: "40px"
+    width: "up to 380px"
+  parent-picker:
+    backgroundColor: "{colors.surface-elevated}"
+    textColor: "{colors.ink-secondary}"
+    rounded: "6px"
+    height: "28px"
+    width: "120-200px; list up to 360px"
 ---
 
 # Design System: Weft Desktop
@@ -379,6 +397,19 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
 - **When:** after `400ms` of hover or keyboard focus (`:focus-visible`), and only when the text is actually cut off (`scrollWidth > clientWidth`). While one is open, the next row's shows at once. Hovering the row's `⋯` keeps it; the pill itself can be hovered; `Esc` dismisses it until the pointer or focus moves on; scrolling, a press, a resize or leaving the window close it. It eases in over `140ms` from `4px` towards its row and out over `120ms`.
 - **Accessibility:** visual only (`aria-hidden`); the full title is already each row's accessible name, so screen readers hear nothing twice. Rows drop the native `title` attribute so no second tooltip appears.
 - **Markup:** `data-truncate` on the text that truncates (`data-truncate-text` when the visible text is not all of it), `data-truncate-anchor` on the row, `data-truncate-host` on what takes focus, `data-truncate-placement="bottom"` for inline text. One `TruncationTooltip` is mounted for the whole app.
+- Any key hides it (moving focus to the next row brings that row's pill back at once), and it never shows over a popup its own control has open (`aria-expanded="true"`), such as the Parent list.
+
+### Find in document
+- `Ctrl+F` (`⌘F` on macOS) opens Weft's own find bar in place of the webview's, which cannot see text inside the editor's fields. It is a non-modal `role="dialog"` on the menu surface (`40px` high, up to `380px` wide, `10px` radius) floating `12px` below the top of the editor column, `24px` from its right edge; it pops in from that corner like a menu (`160ms`) and shrinks back on close (`120ms`). The outline and editor stay usable behind it.
+- **Search:** plain text, ignoring case, over every section's title and text in outline order, starting from the selected section; a single-line selection in a field becomes the query. `Enter` or `F3` go to the next match, `Shift` with either to the previous, wrapping round; the arrow buttons do the same. Each match selects its section and opens the outline down to it.
+- **Matches:** amber tints painted in a layer behind the title and body (fields cannot hold markup): `--find-hit` for every match in the open section, `--find-current` with a `1px` `--find-current-edge` for the current one, scrolled into view. Amber means only "found here"; it is never thread or state.
+- **Count:** `n of m` in mono, or `No results` in warning ink, as a polite live region that also describes the field.
+- **Closing:** `Esc` or the close button returns focus where it was; if that is gone (the match was in another section), focus lands on the match, selected. Switching documents closes it; it does not open while a modal or Settings covers the workspace.
+
+### Parent picker
+- The structure toolbar's **Parent** field is a select-only combobox (WAI-ARIA APG) instead of a native `<select>`, so the list can show the outline's shape and match the app's menus. The trigger is a `28px` field-styled button (`120`–`200px`, truncating with the tooltip showing the full path) with a chevron that turns over while the list is open.
+- **List:** the app menu surface, `30px` options, `Top level` first, then every section outside this one's own subtree in outline order, indented `12px` a level; the current parent carries a teal check and medium weight. Nested options are named by their full path for assistive tech. It opens below the trigger, or above it when there is more room, up to `320px` tall, scrolling inside.
+- **Keyboard:** focus stays on the trigger and the active option is announced through `aria-activedescendant`. Closed: `↓` `↑` `Enter` `Space` open on the current parent; `Home` / `End` open on the first / last; typing opens on the first title with those letters. Open: `↑` `↓` `Home` `End` `PageUp` `PageDown` and type-ahead move; `Enter`, `Space`, `Alt+↑` or `Tab` choose; `Esc` closes without a change. A press outside, a scroll behind it, a resize or leaving the window closes it unchanged. Choosing the current parent writes nothing.
 
 ### Navigation
 - **Title bar (`40px`):** Weft mark (ink warp, teal weft), active document title in the drag region, ghost `LAN Sync` and `Settings`, `46px` Windows-style window controls with the red close hover.
