@@ -294,6 +294,7 @@ export function DocumentTree({
           aria-selected={isSelected}
           tabIndex={isTabbable ? 0 : -1}
           className="doc-tree-item"
+          data-truncate-host=""
           data-menu-open={openOwner === `node:${nodeId}` ? "true" : undefined}
           onKeyDown={(e) => handleKeyDown(e, nodeId)}
           onFocus={(e) => {
@@ -307,6 +308,7 @@ export function DocumentTree({
         >
           <div
             className="doc-tree-row"
+            data-truncate-anchor=""
             onContextMenu={(e) => {
               if (!getNodeMenu) return;
               e.preventDefault();
@@ -368,7 +370,9 @@ export function DocumentTree({
               <span className="tree-leaf-spacer" aria-hidden="true" />
             )}
 
-            <span className="tree-node-title">{node.title}</span>
+            <span className="tree-node-title" data-truncate="">
+              {node.title}
+            </span>
 
             {getNodeMenu && (
               <button

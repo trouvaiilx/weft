@@ -39,6 +39,7 @@ import { dropletOriginFromEvent, type DropletOrigin } from "../themeTransition";
 import type { ResolvedTheme, ThemePreference } from "../theme";
 import type { LocalProfile, StudyMode } from "../types/ipc";
 import { formatShortcut, isMacPlatform, useContextMenu } from "./ContextMenu";
+import { usePresence } from "./Presence";
 
 export type SettingsSectionId =
   | "appearance"
@@ -402,6 +403,7 @@ export function SettingsDialog({
   const menuOpenAtPointerDownRef = useRef(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const present = usePresence();
 
   const [nameDraft, setNameDraft] = useState(localProfile?.display_name ?? "");
   const [nameStatus, setNameStatus] = useState<string | null>(null);
@@ -415,6 +417,7 @@ export function SettingsDialog({
   }, [localProfile?.display_name]);
 
   useEffect(() => {
+    if (!present) return;
     const previousFocus =
       returnFocusTo ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     searchRef.current?.focus({ preventScroll: true });
@@ -435,7 +438,7 @@ export function SettingsDialog({
       window.removeEventListener("keydown", handleKeyDown);
       if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
     };
-  }, [returnFocusTo]);
+  }, [returnFocusTo, present]);
 
   useEffect(() => {
     contentRef.current?.scrollTo?.({ top: 0 });

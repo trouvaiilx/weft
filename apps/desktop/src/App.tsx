@@ -1,20 +1,32 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { flushSync } from "react-dom";
 import { AlertCircle, X } from "lucide-react";
 import { isTauriRuntime, weftClient } from "./api/weftClient";
 import { ContextMenuProvider } from "./components/ContextMenu";
 import { DeleteDocumentDialog } from "./components/DeleteDocumentDialog";
+import { FindBar, useDocumentFind } from "./components/FindBar";
 import { FirstRunProfileModal } from "./components/FirstRunProfileModal";
 import { LanSyncModal } from "./components/LanSyncModal";
 import { NodeEditor } from "./components/NodeEditor";
+import { Presence } from "./components/Presence";
 import { ReviewDigestPanel } from "./components/ReviewDigestPanel";
 import { SettingsDialog } from "./components/SettingsDialog";
+import { SidebarResizer, useSidebarWidth } from "./components/SidebarResizer";
 import { TitleBar } from "./components/TitleBar";
 import { TombstoneModal } from "./components/TombstoneModal";
+import { TruncationTooltip } from "./components/TruncationTooltip";
 import { WorkspaceSidebar } from "./components/WorkspaceSidebar";
+import { ZoomIndicator, usePageZoom } from "./components/ZoomIndicator";
 import type { EditorCommandKind, SectionMenuActions } from "./components/sectionMenu";
-import { collectBranchIds, collectSubtreeIds, reorderNeighbors } from "./outline";
-import { formatZoom, stepZoom, useDisplayPreferences } from "./preferences";
+import { ancestorsOf, collectBranchIds, collectSubtreeIds, reorderNeighbors } from "./outline";
+import { stepZoom, useDisplayPreferences } from "./preferences";
 import { runDropletTransition, type DropletOrigin } from "./themeTransition";
 import type {
   DiffEntry,
@@ -70,8 +82,8 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { preferences, updatePreferences, resolved: resolvedPreferences } =
     useDisplayPreferences();
-  const [zoomHud, setZoomHud] = useState<{ level: number; key: number } | null>(null);
-  const zoomHudTimerRef = useRef<number | null>(null);
+  const [zoomHudNonce, setZoomHudNonce] = useState(0);
+  const appliedZoom = usePageZoom(preferences.zoom);
   const zoomRef = useRef(preferences.zoom);
   zoomRef.current = preferences.zoom;
   const settingsReturnFocusRef = useRef<HTMLElement | null>(null);
@@ -100,6 +112,7 @@ export function App() {
     returnFocus: HTMLElement | null;
   } | null>(null);
   const [drawerCollapsed, setDrawerCollapsed] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useSidebarWidth();
   const [isMaximized, setIsMaximized] = useState(false);
   const [errorBanner, setErrorBanner] = useState<IpcError | null>(null);
   const [editorCommand, setEditorCommand] = useState<EditorCommand | null>(null);
@@ -171,26 +184,13 @@ export function App() {
   );
 
   // Page zoom is native (Tauri webview zoom), so layout and pointer
-  // coordinates scale together.
-  useEffect(() => {
-    void weftClient.setPageZoom(preferences.zoom).catch(() => {});
-  }, [preferences.zoom]);
-
+  // coordinates scale together; usePageZoom applies it and reports when it lands.
   const changeZoom = useCallback(
     (level: number) => {
       updatePreferences({ zoom: level });
-      setZoomHud((prev) => ({ level, key: (prev?.key ?? 0) + 1 }));
-      if (zoomHudTimerRef.current !== null) window.clearTimeout(zoomHudTimerRef.current);
-      zoomHudTimerRef.current = window.setTimeout(() => setZoomHud(null), 1600);
+      setZoomHudNonce((n) => n + 1);
     },
     [updatePreferences]
-  );
-
-  useEffect(
-    () => () => {
-      if (zoomHudTimerRef.current !== null) window.clearTimeout(zoomHudTimerRef.current);
-    },
-    []
   );
 
   // Ctrl/⌘ + = / - / 0 and Ctrl + scroll (also what touchpad pinch sends).
@@ -813,21 +813,14 @@ export function App() {
     await refreshWorkspace();
   }
 
-  const handleSelectNodeFromDigest = useCallback(
+  const handleRevealNode = useCallback(
     (nodeId: NodeId) => {
       setSelectedNodeId(nodeId);
       const docId = activeDocIdRef.current;
       const tree = snapshot?.projected_tree;
       if (!docId || !tree) return;
 
-      const ancestors: NodeId[] = [];
-      let cursor = tree.nodes[nodeId]?.parent_id ?? null;
-      const seen = new Set<NodeId>();
-      while (cursor && !seen.has(cursor)) {
-        seen.add(cursor);
-        ancestors.push(cursor);
-        cursor = tree.nodes[cursor]?.parent_id ?? null;
-      }
+      const ancestors = ancestorsOf(tree, nodeId);
       if (ancestors.length > 0) {
         setExpandedByDoc((prev) => {
           const next = new Set(prev[docId] ?? []);
@@ -840,6 +833,15 @@ export function App() {
     },
     [snapshot?.projected_tree]
   );
+
+  // Ctrl/⌘+F: find in the open document, in place of the webview's own find bar.
+  const documentFind = useDocumentFind({
+    docId: activeDocId,
+    tree: snapshot?.projected_tree ?? null,
+    selectedNodeId,
+    enabled: !workspaceInert && activeDocId !== null,
+    onReveal: handleRevealNode,
+  });
 
   const handleInspectTombstone = useCallback(
     (entry: DiffEntry, tombstone: TombstoneRecord | null) => {
@@ -904,7 +906,7 @@ export function App() {
   }, []);
 
   const sectionMenuActions: SectionMenuActions = {
-    openSection: (nodeId) => handleSelectNodeFromDigest(nodeId),
+    openSection: (nodeId) => handleRevealNode(nodeId),
     runEditorCommand,
     reorder: (nodeId, direction) => {
       const tree = snapshot?.projected_tree;
@@ -1008,35 +1010,35 @@ export function App() {
         inert={workspaceInert}
       />
 
-      {settingsDialogOpen && (
-        <SettingsDialog
-          onClose={() => setSettingsOpen(false)}
-          returnFocusTo={settingsReturnFocusRef.current}
-          themePreference={themePreference}
-          resolvedTheme={resolvedTheme}
-          onChangeTheme={handleChangeTheme}
-          preferences={preferences}
-          resolvedPreferences={resolvedPreferences}
-          onChangePreferences={updatePreferences}
-          studyMode={studyMode}
-          onChangeStudyMode={handleChangeStudyMode}
-          localProfile={snapshot?.local_profile ?? null}
-          onUpdateDisplayName={handleSaveProfile}
-          localListenAddr={snapshot?.local_listen_addr ?? "0.0.0.0:0"}
-          onOpenLanSync={handleOpenLanSyncFromSettings}
-        />
-      )}
+      <Presence value={settingsDialogOpen}>
+        {() => (
+          <SettingsDialog
+            onClose={() => setSettingsOpen(false)}
+            returnFocusTo={settingsReturnFocusRef.current}
+            themePreference={themePreference}
+            resolvedTheme={resolvedTheme}
+            onChangeTheme={handleChangeTheme}
+            preferences={preferences}
+            resolvedPreferences={resolvedPreferences}
+            onChangePreferences={updatePreferences}
+            studyMode={studyMode}
+            onChangeStudyMode={handleChangeStudyMode}
+            localProfile={snapshot?.local_profile ?? null}
+            onUpdateDisplayName={handleSaveProfile}
+            localListenAddr={snapshot?.local_listen_addr ?? "0.0.0.0:0"}
+            onOpenLanSync={handleOpenLanSyncFromSettings}
+          />
+        )}
+      </Presence>
 
-      {zoomHud && (
-        <div key={zoomHud.key} className="zoom-hud" role="status">
-          <span className="mono-tabular">{formatZoom(zoomHud.level)}</span>
-          {zoomHud.level !== 1 && (
-            <button type="button" className="zoom-hud-reset" onClick={() => changeZoom(1)}>
-              Reset
-            </button>
-          )}
-        </div>
-      )}
+      <ZoomIndicator
+        level={preferences.zoom}
+        appliedZoom={appliedZoom}
+        nonce={zoomHudNonce}
+        onReset={() => changeZoom(1)}
+      />
+
+      <TruncationTooltip />
 
       {errorBanner && (
         <div className="workspace-alert" role="alert" inert={workspaceInert}>
@@ -1055,7 +1057,15 @@ export function App() {
         </div>
       )}
 
-      <div className={gridClassName} inert={workspaceInert}>
+      <div
+        className={gridClassName}
+        inert={workspaceInert}
+        style={
+          sidebarWidth === null
+            ? undefined
+            : ({ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties)
+        }
+      >
         <WorkspaceSidebar
           documents={documents}
           activeDocId={activeDocId}
@@ -1080,6 +1090,12 @@ export function App() {
           mdnsEnabled={snapshot?.mdns_enabled ?? false}
         />
 
+        <SidebarResizer
+          width={sidebarWidth}
+          onChange={setSidebarWidth}
+          controls="workspace-sidebar"
+        />
+
         <NodeEditor
           key={activeDocId ?? "no-doc"}
           docId={activeDocId}
@@ -1101,7 +1117,12 @@ export function App() {
           onCreateDocument={handleCreateDocument}
           onImportWeft={handleImportWeft}
           hasDocuments={documents.length > 0}
+          find={documentFind.highlight}
         />
+
+        <Presence value={documentFind.open}>
+          {() => <FindBar {...documentFind.barProps} />}
+        </Presence>
 
         {showRightDrawer && (
           <ReviewDigestPanel
@@ -1110,7 +1131,7 @@ export function App() {
             tree={snapshot?.projected_tree ?? null}
             collapsed={drawerCollapsed}
             onToggleCollapsed={() => setDrawerCollapsed((prev) => !prev)}
-            onSelectNode={handleSelectNodeFromDigest}
+            onSelectNode={handleRevealNode}
             onInspectTombstone={handleInspectTombstone}
             onMarkReviewed={handleMarkReviewed}
             onRefreshDigest={handleRefreshDigest}
@@ -1118,41 +1139,47 @@ export function App() {
         )}
       </div>
 
-      {firstRunModalOpen && (
-        <FirstRunProfileModal onSaveProfile={handleSaveProfile} />
-      )}
+      <Presence value={firstRunModalOpen}>
+        {() => <FirstRunProfileModal onSaveProfile={handleSaveProfile} />}
+      </Presence>
 
-      {lanSyncOpen && (
-        <LanSyncModal
-          onClose={() => setLanSyncOpen(false)}
-          documents={documents}
-          localListenAddr={snapshot?.local_listen_addr ?? "0.0.0.0:0"}
-          mdnsEnabled={snapshot?.mdns_enabled ?? false}
-          onWorkspaceChanged={refreshWorkspace}
-          onOpenDocument={handleOpenDocument}
-          returnFocusTo={modalReturnFocusRef.current}
-        />
-      )}
+      <Presence value={lanSyncOpen}>
+        {() => (
+          <LanSyncModal
+            onClose={() => setLanSyncOpen(false)}
+            documents={documents}
+            localListenAddr={snapshot?.local_listen_addr ?? "0.0.0.0:0"}
+            mdnsEnabled={snapshot?.mdns_enabled ?? false}
+            onWorkspaceChanged={refreshWorkspace}
+            onOpenDocument={handleOpenDocument}
+            returnFocusTo={modalReturnFocusRef.current}
+          />
+        )}
+      </Presence>
 
-      {deleteTarget && (
-        <DeleteDocumentDialog
-          document={deleteTarget.doc}
-          returnFocusTo={deleteTarget.returnFocus}
-          onCancel={() => setDeleteTarget(null)}
-          onExport={() => exportDocument(deleteTarget.doc.doc_id, false)}
-          onConfirm={() => handleDeleteDocument(deleteTarget.doc.doc_id)}
-        />
-      )}
+      <Presence value={deleteTarget}>
+        {(target) => (
+          <DeleteDocumentDialog
+            document={target.doc}
+            returnFocusTo={target.returnFocus}
+            onCancel={() => setDeleteTarget(null)}
+            onExport={() => exportDocument(target.doc.doc_id, false)}
+            onConfirm={() => handleDeleteDocument(target.doc.doc_id)}
+          />
+        )}
+      </Presence>
 
-      {tombstoneInspect && (
-        <TombstoneModal
-          entry={tombstoneInspect.entry}
-          tombstone={tombstoneInspect.tombstone}
-          tree={snapshot?.projected_tree ?? null}
-          onClose={() => setTombstoneInspect(null)}
-          returnFocusTo={modalReturnFocusRef.current}
-        />
-      )}
+      <Presence value={tombstoneInspect}>
+        {(inspect) => (
+          <TombstoneModal
+            entry={inspect.entry}
+            tombstone={inspect.tombstone}
+            tree={snapshot?.projected_tree ?? null}
+            onClose={() => setTombstoneInspect(null)}
+            returnFocusTo={modalReturnFocusRef.current}
+          />
+        )}
+      </Presence>
     </div>
     </ContextMenuProvider>
   );

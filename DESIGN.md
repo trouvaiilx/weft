@@ -44,6 +44,11 @@ colors:
   facet-cycle: "#db2777"
   facet-add-wash: "rgba(22, 163, 74, 0.07)"
   facet-delete-wash: "rgba(220, 38, 38, 0.06)"
+  tooltip-bg: "#262626"
+  tooltip-ink: "#fafafa"
+  find-hit: "rgba(234, 179, 8, 0.24)"
+  find-current: "rgba(234, 160, 8, 0.52)"
+  find-current-edge: "#b45309"
   dark-chrome-graphite: "#141414"
   dark-editor: "#1a1a1a"
   dark-surface-elevated: "#202020"
@@ -58,6 +63,11 @@ colors:
   dark-hairline-subtle: "#282828"
   dark-hairline-strong: "#363636"
   dark-primary-ink-fill: "#ededed"
+  dark-tooltip-bg: "#2a2a2a"
+  dark-tooltip-ink: "#ededed"
+  dark-find-hit: "rgba(245, 180, 74, 0.2)"
+  dark-find-current: "rgba(245, 180, 74, 0.46)"
+  dark-find-current-edge: "#f5b44a"
   dark-primary-ink-text: "#141414"
   dark-accent-teal: "#2dd4bf"
   dark-danger-ink: "#f97066"
@@ -128,6 +138,7 @@ motion:
   feedback: "140ms"
   menu: "160ms"
   entrance: "280ms"
+  exit: "120ms"
   theme-droplet: "820ms cubic-bezier(0.16, 1, 0.3, 1)"
 components:
   button-primary:
@@ -218,6 +229,27 @@ components:
     textColor: "{colors.ink-primary}"
     height: "40px"
     padding: "0 0 0 16px"
+  sidebar-resizer:
+    backgroundColor: "{colors.hairline-selected}"
+    width: "8px hit strip, 2px line"
+  truncation-tooltip:
+    backgroundColor: "{colors.tooltip-bg}"
+    textColor: "{colors.tooltip-ink}"
+    rounded: "14px"
+    padding: "4px 12px"
+    width: "max-content, up to 360px"
+  find-bar:
+    backgroundColor: "{colors.surface-popover}"
+    textColor: "{colors.ink-primary}"
+    rounded: "10px"
+    height: "40px"
+    width: "up to 380px"
+  parent-picker:
+    backgroundColor: "{colors.surface-elevated}"
+    textColor: "{colors.ink-secondary}"
+    rounded: "6px"
+    height: "28px"
+    width: "120-200px; list up to 360px"
 ---
 
 # Design System: Weft Desktop
@@ -298,6 +330,7 @@ Two separate choices in Settings → Appearance, because operating the app and r
 - **Rows:** documents `32px`, outline `28px`, menu items `30px`; all spacing on the `4px` grid.
 - **Compact width (≤ `1120px`):** sidebar `240px`, drawer `304px`, editor padding `20px 24px 32px`.
 - **Compact height (≤ `760px`):** tighter editor padding and a `32vh` body minimum so the checkpoint stays above the fold at `1024×700`.
+- **Native window:** opens centred at `1440×900`, room for the sidebar, the full `720px` editor column and the review drawer side by side; on a smaller screen it shrinks to the work area (`preventOverflow`) rather than spilling past it, so the frameless title bar is always reachable. Minimum `960×620`, where the sidebar holds back to keep a `400px` editor and Settings still fits.
 
 ## Elevation & Depth
 
@@ -318,9 +351,10 @@ Resting panes are flat and separated by hairlines. Cards carry a one-pixel hairl
 
 ## Motion
 
-One curve, `cubic-bezier(0.22, 1, 0.36, 1)`. Feedback `140ms`; menus, popovers, inline panels and tree groups `160ms` (menus fade in from `0.97` scale at the pointer or anchor corner); entrances `280ms` fade-and-rise, digest cards staggered `40ms` for at most six. Presses scale to `0.98`. Only colour, opacity, transform and shadow animate.
+One curve, `cubic-bezier(0.22, 1, 0.36, 1)`. Feedback `140ms`; menus, popovers, inline panels and tree groups `160ms` (menus fade in from `0.97` scale at the pointer or anchor corner); entrances `280ms` fade-and-rise, digest cards staggered `40ms` for at most six; exits `120ms`, since leaving is quicker than arriving. Presses scale to `0.98`. Only colour, opacity, transform and shadow animate.
 
 - **Theme droplet:** a theme change is a View Transition. The new theme's snapshot is revealed through a radial mask centred on the click (the control's centre for keyboard use), `820ms` on `cubic-bezier(0.16, 1, 0.3, 1)`: a fast impact, then a long settle. The mask's soft edge is the outer `18%` of the radius, so it widens as it spreads, like a ripple. Where View Transitions are missing, or motion is reduced, the theme switches at once.
+- **Exits:** every menu, dialog and modal leaves the way it came, faster (`120ms`): menus shrink back towards the corner they opened from (`0.97`), dialogs drop `4px` to `0.98` and fade while the backdrop fades, and the review drawer slides `16px` right before its column narrows (it slides back in over `280ms` on expand, and the collapsed rail fades in). The closing surface is inert, and focus returns and the workspace frees the moment closing starts, so nothing waits on the animation; reopening mid-exit starts afresh. `Presence` keeps the surface mounted until its `*-out` keyframes end, with a `400ms` cap.
 - **Reduced motion:** Settings → Accessibility → Motion (`System`, `Reduced`, `Full`). Reduced, or `System` with the OS reducing motion, makes every transition instant.
 
 ## Components
@@ -342,7 +376,7 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
   - Review card → Go to section (or Inspect deleted section), Copy section path, Show only this card's change types, Show all changes.
   - Title bar → Minimize, Maximize/Restore, Close.
   - Text field → Undo, Redo, Cut, Copy, Paste, Select all, routed through the field's own editing commands so undo keeps working.
-  - Selected text → Copy. Anywhere else → nothing (the browser menu is suppressed; in `tauri dev`, `Shift`+right-click still reaches the inspector).
+  - Selected text → Copy. Anywhere else → nothing (the browser menu is suppressed; in a debug build from `cargo run -p weft-desktop`, `Shift`+right-click still reaches the inspector).
 - **Row `⋯` buttons:** `24px`, hidden until the row is hovered, focused or its menu is open; the row keeps a hairline outline while its menu is open. Section headers carry `+` and `⋯` (Documents: New document, Import .weft…; Outline: Add top-level section, Expand all, Collapse all).
 
 ### Chips
@@ -358,15 +392,36 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
 - **Document title card:** a peer's rename of the document is the first digest card: a static `Document title` heading with a file glyph (nothing to open), the `Rename` chip, old (struck) → new title, contributors and rationale. It counts in the summary and in the `Rename` (and, when flagged, `Conflict`) filters.
 - **LAN modal:** one scroll area divided by hairlines; share, peer and catalog rows in single bordered lists.
 
+### Truncation tooltip
+- A title cut off with an ellipsis shows in full in a dark pill: `--tooltip-bg` (`#262626` light, `#2a2a2a` dark) with `--tooltip-ink`, `14px` radius, `4px 12px` padding, `13px/20px` interface font, as wide as its text up to `360px`, then wrapping. It is the one dark surface in the light theme because it floats over everything for a moment and must read at a glance.
+- **Where:** document rows, outline rows, the title bar title, breadcrumb segments, digest card titles and paths, and LAN Sync share and catalog rows. Rows place the pill `8px` to their right, vertically centred, flipping left at the window edge; inline text (title bar, breadcrumb) places it `4px` below. It stays `8px` inside the window.
+- **When:** after `400ms` of hover or keyboard focus (`:focus-visible`), and only when the text is actually cut off (`scrollWidth > clientWidth`). While one is open, the next row's shows at once. Hovering the row's `⋯` keeps it; the pill itself can be hovered; `Esc` dismisses it until the pointer or focus moves on; scrolling, a press, a resize or leaving the window close it. It eases in over `140ms` from `4px` towards its row and out over `120ms`.
+- **Accessibility:** visual only (`aria-hidden`); the full title is already each row's accessible name, so screen readers hear nothing twice. Rows drop the native `title` attribute so no second tooltip appears.
+- **Markup:** `data-truncate` on the text that truncates (`data-truncate-text` when the visible text is not all of it), `data-truncate-anchor` on the row, `data-truncate-host` on what takes focus, `data-truncate-placement="bottom"` for inline text. One `TruncationTooltip` is mounted for the whole app.
+- Any key hides it (moving focus to the next row brings that row's pill back at once), and it never shows over a popup its own control has open (`aria-expanded="true"`), such as the Parent list.
+
+### Find in document
+- `Ctrl+F` (`⌘F` on macOS) opens Weft's own find bar in place of the webview's, which cannot see text inside the editor's fields. It is a non-modal `role="dialog"` on the menu surface (`40px` high, up to `380px` wide, `10px` radius) floating `12px` below the top of the editor column, `24px` from its right edge; it pops in from that corner like a menu (`160ms`) and shrinks back on close (`120ms`). The outline and editor stay usable behind it.
+- **Search:** plain text, ignoring case, over every section's title and text in outline order, starting from the selected section; a single-line selection in a field becomes the query. `Enter` or `F3` go to the next match, `Shift` with either to the previous, wrapping round; the arrow buttons do the same. Each match selects its section and opens the outline down to it.
+- **Matches:** amber tints painted in a layer behind the title and body (fields cannot hold markup): `--find-hit` for every match in the open section, `--find-current` with a `1px` `--find-current-edge` for the current one, scrolled into view. Amber means only "found here"; it is never thread or state.
+- **Count:** `n of m` in mono, or `No results` in warning ink, as a polite live region that also describes the field.
+- **Closing:** `Esc` or the close button returns focus where it was; if that is gone (the match was in another section), focus lands on the match, selected. Switching documents closes it; it does not open while a modal or Settings covers the workspace.
+
+### Parent picker
+- The structure toolbar's **Parent** field is a select-only combobox (WAI-ARIA APG) instead of a native `<select>`, so the list can show the outline's shape and match the app's menus. The trigger is a `28px` field-styled button (`120`–`200px`, truncating with the tooltip showing the full path) with a chevron that turns over while the list is open.
+- **List:** the app menu surface, `30px` options, `Top level` first, then every section outside this one's own subtree in outline order, indented `12px` a level; the current parent carries a teal check and medium weight. Nested options are named by their full path for assistive tech. It opens below the trigger, or above it when there is more room, up to `320px` tall, scrolling inside.
+- **Keyboard:** focus stays on the trigger and the active option is announced through `aria-activedescendant`. Closed: `↓` `↑` `Enter` `Space` open on the current parent; `Home` / `End` open on the first / last; typing opens on the first title with those letters. Open: `↑` `↓` `Home` `End` `PageUp` `PageDown` and type-ahead move; `Enter`, `Space`, `Alt+↑` or `Tab` choose; `Esc` closes without a change. A press outside, a scroll behind it, a resize or leaving the window closes it unchanged. Choosing the current parent writes nothing.
+
 ### Navigation
 - **Title bar (`40px`):** Weft mark (ink warp, teal weft), active document title in the drag region, ghost `LAN Sync` and `Settings`, `46px` Windows-style window controls with the red close hover.
 - **Sidebar:** sentence-case headings with `+`/`⋯`; documents show a file glyph and a mono unreviewed count; the outline has hairline indent guides, a rotating caret, surface-step selection, full arrow-key navigation and typeahead. Empty states offer the next action inline. The footer shows the live listen endpoint with a green dot (the signature detail) and the discovery mode.
+- **Sidebar width:** the sidebar's right edge is a window splitter (`role="separator"`, `aria-orientation="vertical"`, `aria-valuenow`/`min`/`max`, `Resize sidebar`). An `8px` hit strip centred on the hairline shows the `col-resize` cursor and, after `150ms` of hover, a `2px` neutral line (`--border-selected`; `--ink-muted` while dragging; the teal focus ring colour for keyboard focus). Drag it, or focus it and use `←`/`→` (`16px`; `Shift` `64px`), `Home`/`End`; double-click puts the default back (`264px`, `240px` in compact windows). The range is `200`–`480px`, kept in `localStorage` as `weft.sidebarWidth`. A narrow window holds the sidebar back so the editor keeps at least `400px`. While dragging, the whole window shows the resize cursor and nothing gets selected.
 - **Settings (`Ctrl+,` or the title bar):** a centred `880×640` dialog over a dimmed, inert workspace, modelled on desktop settings windows. Left column: a search box (filters every setting by name and keywords across sections; `Esc` clears it first) and sections in three groups: Appearance · Accessibility | Profile · Review · Local network | Keyboard shortcuts · About. Right column: sentence-case group headings and `56px` rows (label, muted one-line description, control on the right).
   - **Appearance:** Theme (icon segmented control: monitor, sun, moon; the hint names what `System` resolves to), Zoom, Interface font, Document font, Document text size, and a live preview card.
   - **Accessibility:** Dyslexia-friendly reading, Motion, Contrast (`Increased` darkens secondary text, borders and focus, keeping hues), Relaxed reading spacing, Always show row actions (keeps the `⋯` buttons visible).
   - Dropdowns are ghost buttons that open the app menu with `menuitemradio` options, each with a description line. Toggles are `36×20` switches (`role="switch"`), teal when on.
   - Preferences are per-installation (`localStorage`) and applied before first paint; they never touch documents.
-- **Zoom:** `Ctrl` + scroll (and touchpad pinch), `Ctrl` `=` / `-` / `0`, or the Settings select. Steps `67`–`200%`. A transient pill under the title bar shows the level with `Reset`.
+- **Zoom:** `Ctrl` + scroll (and touchpad pinch), `Ctrl` `=` / `-` / `0`, or the Settings select. Steps `67`–`200%`. A transient pill under the title bar shows the level with `Reset`. It stays mounted while zooming: it eases in on the first step (`160ms`), the number changes in place, and it eases out `1.6s` after the last step (`140ms`); hovering or focusing it holds it open. Page zoom scales the whole webview, so the pill counter-scales by the level actually applied and keeps one size at every zoom; its offset follows the title bar. The level sits in a fixed `4ch` mono slot and `Reset` dims at `100%` rather than disappearing, so the pill never changes width.
 
 ### Weft Provenance Thread
 Changed outline rows carry `4px` stacked facet pips in an `8px` slot; the matching digest card carries the same hues as a `4px` rail down its left edge. Compound or multi-author changes stack one bar per facet and add a `Compound / Conflict` chip. In `Review`, a collapsed parent rolls up its descendants' facets at half opacity; `SilentMerge` hides every pip.

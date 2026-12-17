@@ -13,6 +13,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Check, type LucideIcon } from "lucide-react";
+import { Presence } from "./Presence";
 import { buildSelectionCopyMenu, buildTextEditMenu, isTextEditable } from "./textEditMenu";
 
 export interface MenuItemEntry {
@@ -491,8 +492,12 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
   return (
     <ContextMenuContext.Provider value={api}>
       {children}
-      {menu &&
-        createPortal(<MenuSurface key={menu.seq} menu={menu} onClose={close} />, document.body)}
+      {createPortal(
+        <Presence value={menu}>
+          {(open) => <MenuSurface key={open.seq} menu={open} onClose={close} />}
+        </Presence>,
+        document.body
+      )}
     </ContextMenuContext.Provider>
   );
 }

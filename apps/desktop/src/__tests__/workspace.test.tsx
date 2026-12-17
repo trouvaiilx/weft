@@ -742,8 +742,13 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       expect(screen.getByLabelText(/node title/i)).toHaveValue("System Overview");
     });
 
-    const parentSelect = screen.getByLabelText(/parent/i);
-    fireEvent.change(parentSelect, { target: { value: fixture.nodeRootB } });
+    const parentPicker = screen.getByRole("combobox", { name: /parent/i });
+    fireEvent.click(parentPicker);
+    fireEvent.click(
+      within(screen.getByRole("listbox", { name: /parent/i })).getByRole("option", {
+        name: "Transport Protocol",
+      })
+    );
     await waitFor(() => {
       expect(invokeMock).toHaveBeenCalledWith("move_node", {
         docId: fixture.doc1,
@@ -1179,7 +1184,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(1));
     fireEvent.wheel(window, { deltaY: 100, ctrlKey: true });
     await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(0.9));
-    fireEvent.click(screen.getByRole("button", { name: /^reset$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^reset zoom$/i }));
     await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(1));
     expect(JSON.parse(localStorage.getItem("weft.displayPreferences") ?? "{}").zoom).toBe(1);
 
@@ -1192,6 +1197,383 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     fireEvent.click(within(reopened).getByRole("button", { name: /open lan sync/i }));
     expect(await screen.findByRole("dialog", { name: /lan sync/i })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: /settings/i })).not.toBeInTheDocument();
+  });
+
+  it("keeps one zoom indicator through a run of steps and counter-scales it once the webview zoom lands", async () => {
+    buildFixtureState({ studyMode: "Review" });
+    const { container } = render(<App />);
+    await screen.findByRole("banner");
+    await waitFor(() => expect(setZoomMock).toHaveBeenCalledWith(1));
+    const layer = container.querySelector<HTMLElement>(".zoom-hud-layer");
+    const pill = container.querySelector<HTMLElement>(".zoom-hud");
+    if (!layer || !pill) throw new Error("zoom indicator missing");
+    expect(layer).toHaveAttribute("data-state", "closed");
+    expect(pill).toHaveAttribute("inert");
+
+    fireEvent.keyDown(window, { key: "=", ctrlKey: true });
+    await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(1.1));
+    expect(layer).toHaveAttribute("data-state", "open");
+    expect(pill).not.toHaveAttribute("inert");
+    expect(screen.getByText("Zoom 110%")).toHaveAttribute("role", "status");
+
+    // The webview reports its new zoom with a resize; only then does the pill
+    // counter-scale, so it never shows at the wrong size for a frame.
+    expect(Number(pill.style.zoom)).toBeCloseTo(1);
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(Number(pill.style.zoom)).toBeCloseTo(1 / 1.1);
+    expect(layer.style.getPropertyValue("--zoom-applied")).toBe("1.1");
+
+    // The next step updates the same element in place: no remount, no re-pop.
+    fireEvent.keyDown(window, { key: "=", ctrlKey: true });
+    await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(1.25));
+    expect(container.querySelector(".zoom-hud")).toBe(pill);
+    expect(pill).toHaveTextContent("125%");
+
+    // At 100% Reset stays in place, dimmed, so the pill keeps its width.
+    fireEvent.keyDown(window, { key: "0", ctrlKey: true });
+    await waitFor(() => expect(setZoomMock).toHaveBeenLastCalledWith(1));
+    expect(within(pill).getByRole("button", { name: /reset zoom/i })).toBeDisabled();
+
+    // It eases out once zooming stops.
+    await waitFor(() => expect(layer).toHaveAttribute("data-state", "closed"), {
+      timeout: 2500,
+    });
+    expect(pill).toHaveAttribute("inert");
+  });
+
+  it("plays exit animations for dialogs, menus and the review drawer, handing focus back as closing starts", async () => {
+    // jsdom runs no animations: a closing surface reports one exit animation
+    // that the test ends, so the in-between state can be checked.
+    let finishExit: () => void = () => {};
+    const finishedExit = () =>
+      new Promise<void>((resolve) => {
+        finishExit = resolve;
+      });
+    let exitPromise = finishedExit();
+    type Animated = Element & { getAnimations?: Element["getAnimations"] };
+    (Element.prototype as Animated).getAnimations = function (this: Element) {
+      return this.matches('[data-presence="closing"], [data-closing="true"]')
+        ? ([{ animationName: "weft-modal-out", finished: exitPromise }] as unknown as Animation[])
+        : [];
+    };
+    const endExit = async () => {
+      await act(async () => {
+        finishExit();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      exitPromise = finishedExit();
+    };
+
+    try {
+      buildFixtureState({ studyMode: "Review" });
+      const { container } = render(<App />);
+      const titlebar = await screen.findByRole("banner");
+      const grid = container.querySelector(".workspace-grid");
+
+      // Settings: Escape gives focus back and frees the workspace at once,
+      // while the dialog fades out over it.
+      const trigger = within(titlebar).getByRole("button", { name: /settings/i });
+      trigger.focus();
+      fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+      const dialog = await screen.findByRole("dialog", { name: /settings/i });
+      expect(dialog.closest(".presence")).toHaveAttribute("data-presence", "open");
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(dialog).toBeInTheDocument();
+      expect(dialog.closest(".presence")).toHaveAttribute("data-presence", "closing");
+      expect(dialog.closest(".presence")).toHaveAttribute("inert");
+      expect(trigger).toHaveFocus();
+      expect(grid).not.toHaveAttribute("inert");
+      await endExit();
+      expect(screen.queryByRole("dialog", { name: /settings/i })).toBeNull();
+
+      // App menus shrink away; focus returns to the row that opened them.
+      const sidebar = screen.getByRole("complementary", { name: /workspace/i });
+      const archButton = within(sidebar).getByRole("button", { name: /architecture spec/i });
+      archButton.focus();
+      fireEvent.keyDown(archButton, { key: "F10", shiftKey: true });
+      const menu = await screen.findByRole("menu");
+      fireEvent.keyDown(menu, { key: "Escape" });
+      expect(menu).toBeInTheDocument();
+      expect(menu.closest(".presence")).toHaveAttribute("data-presence", "closing");
+      expect(archButton).toHaveFocus();
+      await endExit();
+      expect(screen.queryByRole("menu")).toBeNull();
+
+      // The review drawer slides out before its column narrows; focus moves to
+      // Expand, and back to Collapse when it opens again.
+      const collapse = screen.getByRole("button", { name: /collapse review digest/i });
+      fireEvent.click(collapse);
+      const drawer = collapse.closest("aside");
+      expect(drawer).toHaveAttribute("data-closing", "true");
+      expect(screen.queryByRole("button", { name: /expand review digest/i })).toBeNull();
+      await endExit();
+      const expand = screen.getByRole("button", { name: /expand review digest/i });
+      expect(expand).toHaveFocus();
+      expect(grid).toHaveClass("workspace-grid--drawer-collapsed");
+      fireEvent.click(expand);
+      expect(screen.getByRole("button", { name: /collapse review digest/i })).toHaveFocus();
+      expect(grid).toHaveClass("workspace-grid--with-drawer");
+    } finally {
+      Reflect.deleteProperty(Element.prototype, "getAnimations");
+    }
+  });
+
+  it("resizes the left sidebar by drag or keyboard, keeps the width, and resets on double-click", async () => {
+    buildFixtureState({ studyMode: "Review" });
+    localStorage.setItem("weft.sidebarWidth", "320");
+    const first = render(<App />);
+    const handle = await screen.findByRole("separator", { name: /resize sidebar/i });
+    const grid = first.container.querySelector<HTMLElement>(".workspace-grid");
+    if (!grid) throw new Error("workspace grid missing");
+    expect(handle).toHaveAttribute("aria-orientation", "vertical");
+    expect(handle).toHaveAttribute("aria-controls", "workspace-sidebar");
+    expect(document.getElementById("workspace-sidebar")).toHaveAttribute("aria-label", "Workspace");
+    expect(handle).toHaveAttribute("aria-valuemin", "200");
+    expect(handle).toHaveAttribute("aria-valuemax", "480");
+    expect(handle).toHaveAttribute("aria-valuenow", "320");
+    expect(handle).toHaveAttribute("tabindex", "0");
+    expect(grid.style.getPropertyValue("--sidebar-width")).toBe("320px");
+
+    // Keyboard: 16px steps, 64px with Shift, Home and End for the bounds.
+    fireEvent.keyDown(handle, { key: "ArrowRight" });
+    expect(handle).toHaveAttribute("aria-valuenow", "336");
+    fireEvent.keyDown(handle, { key: "ArrowLeft", shiftKey: true });
+    expect(handle).toHaveAttribute("aria-valuenow", "272");
+    fireEvent.keyDown(handle, { key: "End" });
+    expect(handle).toHaveAttribute("aria-valuenow", "480");
+    fireEvent.keyDown(handle, { key: "ArrowRight" });
+    expect(handle).toHaveAttribute("aria-valuenow", "480");
+    fireEvent.keyDown(handle, { key: "Home" });
+    expect(handle).toHaveAttribute("aria-valuenow", "200");
+    expect(grid.style.getPropertyValue("--sidebar-width")).toBe("200px");
+    expect(localStorage.getItem("weft.sidebarWidth")).toBe("200");
+
+    // Drag: the grid follows the pointer at once; the width is kept on release.
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 200 });
+    expect(document.documentElement).toHaveAttribute("data-sidebar-resizing");
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 300 });
+    expect(grid.style.getPropertyValue("--sidebar-width")).toBe("300px");
+    expect(localStorage.getItem("weft.sidebarWidth")).toBe("200");
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 900 });
+    expect(grid.style.getPropertyValue("--sidebar-width")).toBe("480px");
+    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 900 });
+    expect(document.documentElement).not.toHaveAttribute("data-sidebar-resizing");
+    expect(handle).toHaveAttribute("aria-valuenow", "480");
+    expect(localStorage.getItem("weft.sidebarWidth")).toBe("480");
+
+    // A press that doesn't move leaves the width alone.
+    fireEvent.pointerDown(handle, { pointerId: 2, button: 0, clientX: 480 });
+    fireEvent.pointerUp(handle, { pointerId: 2, clientX: 480 });
+    expect(grid.style.getPropertyValue("--sidebar-width")).toBe("480px");
+
+    // The width is kept for the next launch.
+    first.unmount();
+    const second = render(<App />);
+    const again = await screen.findByRole("separator", { name: /resize sidebar/i });
+    expect(again).toHaveAttribute("aria-valuenow", "480");
+
+    // Double-click puts the layout's default back and forgets the stored width.
+    fireEvent.doubleClick(again);
+    expect(localStorage.getItem("weft.sidebarWidth")).toBeNull();
+    expect(again).toHaveAttribute("aria-valuenow", "264");
+    expect(
+      second.container.querySelector<HTMLElement>(".workspace-grid")?.style.getPropertyValue("--sidebar-width")
+    ).toBe("");
+
+    // A stored value outside the range is clamped; one that isn't a number is ignored.
+    second.unmount();
+    localStorage.setItem("weft.sidebarWidth", "9999");
+    const third = render(<App />);
+    expect(await screen.findByRole("separator", { name: /resize sidebar/i })).toHaveAttribute(
+      "aria-valuenow",
+      "480"
+    );
+    third.unmount();
+    localStorage.setItem("weft.sidebarWidth", "wide");
+    render(<App />);
+    expect(await screen.findByRole("separator", { name: /resize sidebar/i })).toHaveAttribute(
+      "aria-valuenow",
+      "264"
+    );
+  });
+
+  it("shows a cut-off document or section title in a pill beside its row instead of a native tooltip", async () => {
+    buildFixtureState({ studyMode: "Review" });
+    render(<App />);
+
+    const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
+    const archButton = await within(sidebar).findByRole("button", { name: /architecture spec/i });
+    expect(archButton).not.toHaveAttribute("title");
+    const tip = document.querySelector<HTMLElement>(".truncation-tooltip");
+    if (!tip) throw new Error("tooltip missing");
+    expect(tip).toHaveAttribute("aria-hidden", "true");
+
+    const stubTruncated = (el: HTMLElement) => {
+      Object.defineProperty(el, "clientWidth", { configurable: true, get: () => 120 });
+      Object.defineProperty(el, "scrollWidth", { configurable: true, get: () => 240 });
+    };
+
+    // A document row: the pill carries the whole title.
+    const docTitle = archButton.querySelector<HTMLElement>("[data-truncate]");
+    if (!docTitle) throw new Error("document title is not marked for truncation");
+    expect(archButton.closest("li")).toHaveAttribute("data-truncate-anchor");
+    stubTruncated(docTitle);
+    fireEvent.pointerOver(docTitle);
+    await waitFor(() => expect(tip).toHaveAttribute("data-state", "open"));
+    expect(tip).toHaveTextContent("Architecture Spec");
+
+    // An outline row, reached by keyboard focus on its tree item.
+    fireEvent.pointerDown(window);
+    await waitFor(() => expect(tip).toHaveAttribute("data-state", "closed"));
+    const tree = within(sidebar).getByRole("tree", { name: /document outline/i });
+    const transport = within(tree).getByRole("treeitem", { name: /transport protocol/i });
+    const nodeTitle = transport.querySelector<HTMLElement>("[data-truncate]");
+    if (!nodeTitle) throw new Error("section title is not marked for truncation");
+    stubTruncated(nodeTitle);
+    act(() => transport.focus());
+    await waitFor(() => expect(tip).toHaveTextContent("Transport Protocol"));
+    expect(tip).toHaveAttribute("data-state", "open");
+
+    // Inline titles (title bar, breadcrumb) open below the text.
+    const banner = screen.getByRole("banner");
+    expect(banner.querySelector(".titlebar-doc-title")).toHaveAttribute(
+      "data-truncate-placement",
+      "bottom"
+    );
+  });
+
+  it("finds text in section titles and bodies with Ctrl+F, steps through matches, and hands focus back on Escape", async () => {
+    buildFixtureState();
+    render(<App />);
+    const tree = await screen.findByRole("tree", { name: /document outline/i });
+    const overview = within(tree).getByRole("treeitem", { name: "Overview" });
+    expect(overview).toHaveAttribute("aria-expanded", "false");
+    act(() => overview.focus());
+
+    fireEvent.keyDown(overview, { key: "f", ctrlKey: true });
+    const dialog = await screen.findByRole("dialog", { name: /find in document/i });
+    const input = within(dialog).getByRole("textbox", { name: /find in document/i });
+    expect(input).toHaveFocus();
+    expect(input).toHaveAttribute("aria-keyshortcuts", "Control+F");
+    // Non-modal: the outline and editor stay usable behind it.
+    expect(document.querySelector(".workspace-grid")).not.toHaveAttribute("inert");
+
+    // "ti": the Overview body, then the CRDT Semantics title and body, in outline order.
+    fireEvent.change(input, { target: { value: "TI" } });
+    const count = within(dialog).getByRole("status");
+    expect(count).toHaveTextContent("1 of 3");
+    expect(input).toHaveAccessibleDescription("1 of 3");
+    await waitFor(() => expect(screen.getByLabelText(/node title/i)).toHaveValue("Overview"));
+    const bodyMirror = document.querySelector(".find-mirror--body");
+    expect(bodyMirror?.querySelector("mark[data-current]")).toHaveTextContent("ti");
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(count).toHaveTextContent("2 of 3");
+    await waitFor(() =>
+      expect(screen.getByLabelText(/node title/i)).toHaveValue("CRDT Semantics")
+    );
+    // The outline opens down to the match.
+    expect(within(tree).getByRole("treeitem", { name: "Overview" })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    );
+    expect(
+      document.querySelector(".find-mirror--title mark[data-current]")
+    ).toHaveTextContent("ti");
+
+    fireEvent.keyDown(input, { key: "F3" });
+    expect(count).toHaveTextContent("3 of 3");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(count).toHaveTextContent("1 of 3");
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+    expect(count).toHaveTextContent("3 of 3");
+    fireEvent.click(within(dialog).getByRole("button", { name: /previous match/i }));
+    expect(count).toHaveTextContent("2 of 3");
+
+    fireEvent.change(input, { target: { value: "zzz" } });
+    expect(count).toHaveTextContent("No results");
+    expect(within(dialog).getByRole("button", { name: /next match/i })).toBeDisabled();
+    expect(document.querySelector("mark.find-hit")).toBeNull();
+
+    // Escape closes it and returns focus to the row it was opened from.
+    fireEvent.keyDown(input, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: /find in document/i })).not.toBeInTheDocument()
+    );
+    expect(within(tree).getByRole("treeitem", { name: "Overview" })).toHaveFocus();
+    expect(document.querySelector(".find-mirror")).toBeNull();
+
+    // A selected word in a field becomes the query.
+    const body = screen.getByLabelText(/node content/i) as HTMLTextAreaElement;
+    act(() => body.focus());
+    body.setSelectionRange(0, 6);
+    fireEvent.keyDown(body, { key: "F", ctrlKey: true });
+    const reopened = await screen.findByRole("textbox", { name: /find in document/i });
+    expect(reopened).toHaveValue(body.value.slice(0, 6));
+    expect(reopened).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: /close find/i }));
+    await waitFor(() => expect(body).toHaveFocus());
+  });
+
+  it("picks a section's parent from a listbox by keyboard, closing on Escape without moving it", async () => {
+    const fixture = buildFixtureState();
+    render(<App />);
+    const tree = await screen.findByRole("tree", { name: /document outline/i });
+    fireEvent.click(within(tree).getByRole("treeitem", { name: "Transport Protocol" }));
+    const picker = await screen.findByRole("combobox", { name: "Parent" });
+    expect(picker.tagName).toBe("BUTTON");
+    expect(picker).toHaveAttribute("aria-haspopup", "listbox");
+    expect(picker).toHaveAttribute("aria-expanded", "false");
+    expect(picker).toHaveTextContent("Top level");
+    act(() => picker.focus());
+
+    fireEvent.keyDown(picker, { key: "ArrowDown" });
+    const listbox = screen.getByRole("listbox", { name: "Parent" });
+    expect(picker).toHaveAttribute("aria-expanded", "true");
+    expect(picker).toHaveAttribute("aria-controls", listbox.id);
+    const options = within(listbox).getAllByRole("option");
+    // The section itself and its subtree are not offered; nesting is indented.
+    expect(options.map((option) => option.textContent)).toEqual([
+      "Top level",
+      "Overview",
+      "CRDT Semantics",
+    ]);
+    expect(options[2]).toHaveAccessibleName("Overview / CRDT Semantics");
+    expect(options[2].style.getPropertyValue("--depth")).toBe("1");
+    expect(options[0]).toHaveAttribute("aria-selected", "true");
+    expect(picker).toHaveAttribute("aria-activedescendant", options[0].id);
+    expect(picker).toHaveFocus();
+
+    fireEvent.keyDown(picker, { key: "End" });
+    expect(picker).toHaveAttribute("aria-activedescendant", options[2].id);
+    fireEvent.keyDown(picker, { key: "ArrowDown" });
+    expect(picker).toHaveAttribute("aria-activedescendant", options[2].id);
+    fireEvent.keyDown(picker, { key: "Home" });
+    expect(picker).toHaveAttribute("aria-activedescendant", options[0].id);
+
+    fireEvent.keyDown(picker, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument());
+    expect(picker).toHaveAttribute("aria-expanded", "false");
+    expect(picker).not.toHaveAttribute("aria-activedescendant");
+    expect(invokeMock).not.toHaveBeenCalledWith("move_node", expect.anything());
+
+    // Typing opens it on the first title with those letters.
+    fireEvent.keyDown(picker, { key: "c" });
+    const reopened = within(screen.getByRole("listbox", { name: "Parent" })).getAllByRole("option");
+    expect(picker).toHaveAttribute("aria-activedescendant", reopened[2].id);
+    fireEvent.keyDown(picker, { key: "ArrowUp" });
+    fireEvent.keyDown(picker, { key: "Enter" });
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith(
+        "move_node",
+        expect.objectContaining({ nodeId: fixture.nodeRootB, newParent: fixture.nodeRootA })
+      )
+    );
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(picker).toHaveFocus();
+    await waitFor(() => expect(picker).toHaveTextContent("Overview"));
   });
 
   it("defaults the theme to the system and follows it until a theme is picked", async () => {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, FileOutput, Trash2 } from "lucide-react";
 import { getErrorMessage } from "../api/weftClient";
 import type { DocumentSummary } from "../types/ipc";
+import { usePresence } from "./Presence";
 
 interface DeleteDocumentDialogProps {
   document: DocumentSummary;
@@ -35,8 +36,10 @@ export function DeleteDocumentDialog({
   const [exported, setExported] = useState(false);
   const [error, setError] = useState<string | null>(null);
   deletingRef.current = busy === "delete";
+  const present = usePresence();
 
   useEffect(() => {
+    if (!present) return;
     previousFocusRef.current =
       returnFocusTo ??
       (window.document.activeElement instanceof HTMLElement
@@ -59,7 +62,7 @@ export function DeleteDocumentDialog({
       }
       previousFocusRef.current = null;
     };
-  }, [returnFocusTo]);
+  }, [returnFocusTo, present]);
 
   async function handleExport() {
     if (busy) return;

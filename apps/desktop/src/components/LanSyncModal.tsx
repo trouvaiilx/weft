@@ -21,6 +21,7 @@ import type {
   SharedDocSummary,
   SyncSessionOutcome,
 } from "../types/ipc";
+import { usePresence } from "./Presence";
 
 interface LanSyncModalProps {
   onClose: () => void;
@@ -149,6 +150,7 @@ export function LanSyncModal({
   const mountedRef = useRef(true);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const present = usePresence();
 
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [sharingDocId, setSharingDocId] = useState<DocumentId | null>(null);
@@ -190,6 +192,7 @@ export function LanSyncModal({
   }, [mdnsEnabled]);
 
   useEffect(() => {
+    if (!present) return;
     mountedRef.current = true;
     const fallbackTarget =
       document.activeElement instanceof HTMLElement
@@ -214,7 +217,7 @@ export function LanSyncModal({
       }
       previousFocusRef.current = null;
     };
-  }, [returnFocusTo]);
+  }, [returnFocusTo, present]);
 
   const loadDiscoveredPeers = useCallback(async () => {
     if (!mdnsActiveRef.current) {
@@ -550,17 +553,20 @@ export function LanSyncModal({
               <ul className="lan-share-list" aria-label="Local documents sharing">
                 {documents.map((doc) => (
                   <li key={doc.doc_id}>
-                    <label className="lan-share-row">
+                    <label className="lan-share-row" data-truncate-anchor="">
                       <span className="lan-share-check-label">
                         <input
                           type="checkbox"
+                          data-truncate-host=""
                           checked={doc.shared_for_session}
                           disabled={sharingDocId === doc.doc_id}
                           onChange={(e) =>
                             void handleToggleShare(doc.doc_id, e.target.checked)
                           }
                         />
-                        <span className="lan-share-doc-title">{doc.title}</span>
+                        <span className="lan-share-doc-title" data-truncate="">
+                          {doc.title}
+                        </span>
                       </span>
                       <span
                         className={`lan-share-state${doc.shared_for_session ? " lan-share-state--on" : ""}`}
@@ -701,9 +707,13 @@ export function LanSyncModal({
                 ) : (
                   <ul className="lan-catalog-list">
                     {catalog.map((remoteDoc) => (
-                      <li key={remoteDoc.doc_id} className="lan-catalog-item">
+                      <li
+                        key={remoteDoc.doc_id}
+                        className="lan-catalog-item"
+                        data-truncate-anchor=""
+                      >
                         <div className="lan-catalog-doc-info">
-                          <span className="lan-catalog-doc-title">
+                          <span className="lan-catalog-doc-title" data-truncate="">
                             {remoteDoc.title}
                           </span>
                           <span className="lan-catalog-doc-meta mono-tabular">
@@ -715,6 +725,7 @@ export function LanSyncModal({
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
+                          data-truncate-host=""
                           aria-label={`Sync ${remoteDoc.title}`}
                           disabled={syncingDocId === remoteDoc.doc_id}
                           onClick={() => void handleSyncDoc(remoteDoc.doc_id)}
