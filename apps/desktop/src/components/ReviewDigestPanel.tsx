@@ -787,6 +787,7 @@ export function ReviewDigestPanel({
                           <button
                             type="button"
                             className="digest-node-trigger"
+                            data-truncate-host=""
                             onClick={() => {
                               if (isTombstoned) {
                                 onInspectTombstone(entry, tombstone);
@@ -796,7 +797,7 @@ export function ReviewDigestPanel({
                             }}
                           >
                             {isTombstoned && <Trash2 size={14} aria-hidden="true" />}
-                            <span className="digest-node-title">
+                            <span className="digest-node-title" data-truncate="">
                               {entry.display_title}
                             </span>
                             {isTombstoned && (
@@ -806,7 +807,7 @@ export function ReviewDigestPanel({
                             )}
                           </button>
 
-                          <div className="digest-node-path">
+                          <div className="digest-node-path" data-truncate="">
                             {entry.current_path.length > 0
                               ? entry.current_path.join(" / ")
                               : "Root"}

@@ -166,16 +166,23 @@
   --scrollbar-thumb: rgba(0, 0, 0, 0.16);
   --scrollbar-thumb-hover: rgba(0, 0, 0, 0.3);
 
+  /* Truncation tooltip: a dark pill in both themes, a step above the page. */
+  --tooltip-bg: #262626;
+  --tooltip-ink: #fafafa;
+  --tooltip-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.16);
+
   --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
 
-  /* One easing curve, three durations (feedback, menus, entrances). */
+  /* One easing curve, four durations (feedback, menus, entrances, exits). */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-fast: 140ms;
   --dur-menu: 160ms;
   --dur-enter: 280ms;
+  /* Leaving is quicker than arriving, so a closed surface never lingers. */
+  --dur-exit: 120ms;
   --transition-fast: var(--dur-fast) var(--ease-out);
 }
 
@@ -252,6 +259,10 @@
   --highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --scrollbar-thumb: rgba(255, 255, 255, 0.16);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.3);
+
+  --tooltip-bg: #2a2a2a;
+  --tooltip-ink: #ededed;
+  --tooltip-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 8px 24px rgba(0, 0, 0, 0.5);
 }
 
 /* Font choices (Settings → Appearance). */

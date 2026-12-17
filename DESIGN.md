@@ -44,6 +44,8 @@ colors:
   facet-cycle: "#db2777"
   facet-add-wash: "rgba(22, 163, 74, 0.07)"
   facet-delete-wash: "rgba(220, 38, 38, 0.06)"
+  tooltip-bg: "#262626"
+  tooltip-ink: "#fafafa"
   dark-chrome-graphite: "#141414"
   dark-editor: "#1a1a1a"
   dark-surface-elevated: "#202020"
@@ -58,6 +60,8 @@ colors:
   dark-hairline-subtle: "#282828"
   dark-hairline-strong: "#363636"
   dark-primary-ink-fill: "#ededed"
+  dark-tooltip-bg: "#2a2a2a"
+  dark-tooltip-ink: "#ededed"
   dark-primary-ink-text: "#141414"
   dark-accent-teal: "#2dd4bf"
   dark-danger-ink: "#f97066"
@@ -128,6 +132,7 @@ motion:
   feedback: "140ms"
   menu: "160ms"
   entrance: "280ms"
+  exit: "120ms"
   theme-droplet: "820ms cubic-bezier(0.16, 1, 0.3, 1)"
 components:
   button-primary:
@@ -218,6 +223,12 @@ components:
     textColor: "{colors.ink-primary}"
     height: "40px"
     padding: "0 0 0 16px"
+  truncation-tooltip:
+    backgroundColor: "{colors.tooltip-bg}"
+    textColor: "{colors.tooltip-ink}"
+    rounded: "14px"
+    padding: "4px 12px"
+    width: "max-content, up to 360px"
 ---
 
 # Design System: Weft Desktop
@@ -318,7 +329,7 @@ Resting panes are flat and separated by hairlines. Cards carry a one-pixel hairl
 
 ## Motion
 
-One curve, `cubic-bezier(0.22, 1, 0.36, 1)`. Feedback `140ms`; menus, popovers, inline panels and tree groups `160ms` (menus fade in from `0.97` scale at the pointer or anchor corner); entrances `280ms` fade-and-rise, digest cards staggered `40ms` for at most six. Presses scale to `0.98`. Only colour, opacity, transform and shadow animate.
+One curve, `cubic-bezier(0.22, 1, 0.36, 1)`. Feedback `140ms`; menus, popovers, inline panels and tree groups `160ms` (menus fade in from `0.97` scale at the pointer or anchor corner); entrances `280ms` fade-and-rise, digest cards staggered `40ms` for at most six; exits `120ms`, since leaving is quicker than arriving. Presses scale to `0.98`. Only colour, opacity, transform and shadow animate.
 
 - **Theme droplet:** a theme change is a View Transition. The new theme's snapshot is revealed through a radial mask centred on the click (the control's centre for keyboard use), `820ms` on `cubic-bezier(0.16, 1, 0.3, 1)`: a fast impact, then a long settle. The mask's soft edge is the outer `18%` of the radius, so it widens as it spreads, like a ripple. Where View Transitions are missing, or motion is reduced, the theme switches at once.
 - **Reduced motion:** Settings → Accessibility → Motion (`System`, `Reduced`, `Full`). Reduced, or `System` with the OS reducing motion, makes every transition instant.
@@ -357,6 +368,13 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
 - **Delete document confirmation:** a `480px` `alertdialog` over the dimmed, inert workspace. The title names the document (`Delete “…” from this computer?`); the text says it is removed from this computer only, that peers keep their copies, that it can't be undone, and (when shared) that Weft stops sharing it first. `Export .weft first…` sits in a sunken inline panel above the footer and confirms `Saved a .weft copy.`; the footer is `Cancel` (initial focus) and a solid red `Delete from this computer`. Deleting the open document lands on the next document below, else above, else the empty state, with focus on that row (or `New document`).
 - **Document title card:** a peer's rename of the document is the first digest card: a static `Document title` heading with a file glyph (nothing to open), the `Rename` chip, old (struck) → new title, contributors and rationale. It counts in the summary and in the `Rename` (and, when flagged, `Conflict`) filters.
 - **LAN modal:** one scroll area divided by hairlines; share, peer and catalog rows in single bordered lists.
+
+### Truncation tooltip
+- A title cut off with an ellipsis shows in full in a dark pill: `--tooltip-bg` (`#262626` light, `#2a2a2a` dark) with `--tooltip-ink`, `14px` radius, `4px 12px` padding, `13px/20px` interface font, as wide as its text up to `360px`, then wrapping. It is the one dark surface in the light theme because it floats over everything for a moment and must read at a glance.
+- **Where:** document rows, outline rows, the title bar title, breadcrumb segments, digest card titles and paths, and LAN Sync share and catalog rows. Rows place the pill `8px` to their right, vertically centred, flipping left at the window edge; inline text (title bar, breadcrumb) places it `4px` below. It stays `8px` inside the window.
+- **When:** after `400ms` of hover or keyboard focus (`:focus-visible`), and only when the text is actually cut off (`scrollWidth > clientWidth`). While one is open, the next row's shows at once. Hovering the row's `⋯` keeps it; the pill itself can be hovered; `Esc` dismisses it until the pointer or focus moves on; scrolling, a press, a resize or leaving the window close it. It eases in over `140ms` from `4px` towards its row and out over `120ms`.
+- **Accessibility:** visual only (`aria-hidden`); the full title is already each row's accessible name, so screen readers hear nothing twice. Rows drop the native `title` attribute so no second tooltip appears.
+- **Markup:** `data-truncate` on the text that truncates (`data-truncate-text` when the visible text is not all of it), `data-truncate-anchor` on the row, `data-truncate-host` on what takes focus, `data-truncate-placement="bottom"` for inline text. One `TruncationTooltip` is mounted for the whole app.
 
 ### Navigation
 - **Title bar (`40px`):** Weft mark (ink warp, teal weft), active document title in the drag region, ghost `LAN Sync` and `Settings`, `46px` Windows-style window controls with the red close hover.

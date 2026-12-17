@@ -1238,6 +1238,51 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     expect(pill).toHaveAttribute("inert");
   });
 
+  it("shows a cut-off document or section title in a pill beside its row instead of a native tooltip", async () => {
+    buildFixtureState({ studyMode: "Review" });
+    render(<App />);
+
+    const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
+    const archButton = await within(sidebar).findByRole("button", { name: /architecture spec/i });
+    expect(archButton).not.toHaveAttribute("title");
+    const tip = document.querySelector<HTMLElement>(".truncation-tooltip");
+    if (!tip) throw new Error("tooltip missing");
+    expect(tip).toHaveAttribute("aria-hidden", "true");
+
+    const stubTruncated = (el: HTMLElement) => {
+      Object.defineProperty(el, "clientWidth", { configurable: true, get: () => 120 });
+      Object.defineProperty(el, "scrollWidth", { configurable: true, get: () => 240 });
+    };
+
+    // A document row: the pill carries the whole title.
+    const docTitle = archButton.querySelector<HTMLElement>("[data-truncate]");
+    if (!docTitle) throw new Error("document title is not marked for truncation");
+    expect(archButton.closest("li")).toHaveAttribute("data-truncate-anchor");
+    stubTruncated(docTitle);
+    fireEvent.pointerOver(docTitle);
+    await waitFor(() => expect(tip).toHaveAttribute("data-state", "open"));
+    expect(tip).toHaveTextContent("Architecture Spec");
+
+    // An outline row, reached by keyboard focus on its tree item.
+    fireEvent.pointerDown(window);
+    await waitFor(() => expect(tip).toHaveAttribute("data-state", "closed"));
+    const tree = within(sidebar).getByRole("tree", { name: /document outline/i });
+    const transport = within(tree).getByRole("treeitem", { name: /transport protocol/i });
+    const nodeTitle = transport.querySelector<HTMLElement>("[data-truncate]");
+    if (!nodeTitle) throw new Error("section title is not marked for truncation");
+    stubTruncated(nodeTitle);
+    act(() => transport.focus());
+    await waitFor(() => expect(tip).toHaveTextContent("Transport Protocol"));
+    expect(tip).toHaveAttribute("data-state", "open");
+
+    // Inline titles (title bar, breadcrumb) open below the text.
+    const banner = screen.getByRole("banner");
+    expect(banner.querySelector(".titlebar-doc-title")).toHaveAttribute(
+      "data-truncate-placement",
+      "bottom"
+    );
+  });
+
   it("defaults the theme to the system and follows it until a theme is picked", async () => {
     const listeners = new Set<(event: MediaQueryListEvent) => void>();
     let systemDark = true;
