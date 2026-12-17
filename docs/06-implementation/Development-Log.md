@@ -45,7 +45,7 @@ related:
 
 # Stage 6 Implementation Development Log
 
-> **Status:** `Active` (**Stage 6a `weft-core` / `weft-eval`, Stage 6b `weft-sync`, & Stage 6c `apps/desktop` Complete** on branches `stage-6a-weft-core-and-eval` [merged `d3fcd1f`], `stage-6b-weft-sync` [merged `a0d4086`], and `stage-6c-desktop-app` [merged `d37079c`, PR #4]; **Stage 6d document rename & local delete complete** (merged into `main` as `38b371a`, PR #5); **UX polish before Stage 7 complete** on `ux-polish` (not yet pushed; new frozen Stage 6 code baseline `dc63a67`, §8); the full `--release` Stage 7 empirical & ethics-gated usability evaluation campaign in [[Evaluation-Results]] remains `Pending Stage 7 Execution`.)
+> **Status:** `Active` (**Stage 6a `weft-core` / `weft-eval`, Stage 6b `weft-sync`, & Stage 6c `apps/desktop` Complete** on branches `stage-6a-weft-core-and-eval` [merged `d3fcd1f`], `stage-6b-weft-sync` [merged `a0d4086`], and `stage-6c-desktop-app` [merged `d37079c`, PR #4]; **Stage 6d document rename & local delete complete** (merged into `main` as `38b371a`, PR #5); **UX polish before Stage 7 complete** (merged into `main` as `44e72f3`, PR #6, §8), then **truncation tooltip fixes** on `fix/truncation-tooltip` (new frozen Stage 6 code baseline `e5eb6a0`, §8.3); the full `--release` Stage 7 empirical & ethics-gated usability evaluation campaign in [[Evaluation-Results]] remains `Pending Stage 7 Execution`.)
 
 This note records the concrete implementation deliverables, architectural alignments, and observed verification gate outputs for Stage 6a ([[2026-12-10-stage-6a-weft-core-and-eval]]), Stage 6b ([[2026-12-10-stage-6b-weft-sync]]), Stage 6c ([[2026-12-10-stage-6c-desktop-app]]), and Stage 6d ([[2026-12-17-stage-6d-document-lifecycle]]).
 
@@ -232,17 +232,31 @@ Stage 6d was merged into `main` by the user on `2026-12-17` (PR #5, merge commit
 
 ### 8.2 Frozen Stage 6 Code Baseline
 
+**Superseded (`2026-12-17`):** the frozen baseline is now `e5eb6a0` (§8.3). The paragraph below records the polish freeze as it stood.
+
 **Frozen Stage 6 code baseline (Stage 7 reproducibility):** `dc63a6714b3c10855c274452eb30c27b92e19660` (`dc63a67`) on `ux-polish`, the polish pass's final code commit. It replaces the Stage 6d freeze `86b547b` (§7). Commits after it on the branch are documentation-only. Stage 7 builds, benchmarks, probes and usability sessions must check out `dc63a67` and install with the frozen lockfiles (`cargo build --locked`, `pnpm --dir apps/desktop install --frozen-lockfile`). `Cargo.lock`, `apps/desktop/pnpm-lock.yaml`, every `Cargo.toml`, `apps/desktop/package.json`, `crates/`, `spikes/` and [[Evaluation-Results]] are byte-identical between `86b547b` and `dc63a67`; under `apps/desktop/src-tauri` only `tauri.conf.json` changed. The branch is not pushed or merged yet.
+
+### 8.3 Truncation Tooltip Fixes (`fix/truncation-tooltip`, after PR #6)
+
+`ux-polish` was merged into `main` by the user (PR #6, merge commit `44e72f3`). The user then reported three tooltip bugs, fixed in one commit on `fix/truncation-tooltip`, cut from that `main`.
+
+| Commit | Delivered Modules & Verification Focus | Behaviour |
+|---|---|---|
+| `e5eb6a0` | `apps/desktop/src/components/TruncationTooltip.tsx`, `src/styles/tokens.css`, `src/styles/app.css` (comment), `src/__tests__/truncation_tooltip.test.tsx` (`+2` tests); `DESIGN.md`, `.impeccable/design.json`, [[Change-Log]] | **Expanded outline rows:** titles under an expanded root never showed the pill. The guard that keeps it off an open popup skipped any text inside `aria-expanded="true"`, and an expanded `treeitem` carries that attribute and wraps its child group. The guard now also needs `aria-haspopup` (not `"false"`), so it still stays off the open Parent picker. **Entry side:** the pill could slide in from the previous pill's side, for example a breadcrumb pill entering sideways after a sidebar one. Its entrance is a transition from a closed offset that depends on `data-side`, and the side and the open state changed in the same frame. A closed pill now jumps to the new side's resting offset with transitions off and a forced style flush before it opens. **Theme:** the pill was dark in the light theme by design; it now follows the theme (`#ffffff` with `#171717` ink and a popover-style hairline and shadow in light; dark unchanged). Both new tests fail on the old component. Verified in the browser preview: under the expanded `1. Offline-First Architecture`, `1.1 Automerge Move-Tree Model` shows its pill; after a sidebar pill closed, the breadcrumb pill's transform transition started from `translateY(-4px)` (its own side), not `translateX(-4px)`; in light the pill computed to `rgb(255, 255, 255)` with `rgb(23, 23, 23)` ink. |
+
+**Gates at `e5eb6a0` (`2026-12-17`, `Confirmed`):** `cargo fmt --all -- --check` exit `0`; `cargo clippy --workspace --all-targets --locked -- -D warnings` exit `0`; `cargo test --workspace --locked` exit `0`, `103` passed (no Rust source changed); `cargo bench -p weft-eval --bench core_benchmarks -- --test` all `27` smoke cases `Success`; `cargo tree -p weft-core` has no `tauri`, `tokio`, `tungstenite` or `mdns`; `pnpm --dir apps/desktop typecheck` exit `0`; `pnpm --dir apps/desktop test` exit `0`, `6` files, `48` passed (`truncation_tooltip.test.tsx` now `8`); `pnpm --dir apps/desktop build` exit `0` (`index-*.css` `68.14 kB`, `index-*.js` `413.98 kB`). The browser preview server was stopped afterwards.
+
+**Frozen Stage 6 code baseline (Stage 7 reproducibility):** `e5eb6a022ef62882ae59385ebb4466554793f974` (`e5eb6a0`) on `fix/truncation-tooltip`. It replaces `dc63a67` (§8.2). It changes only the frontend's tooltip and its tokens: `Cargo.lock`, `apps/desktop/pnpm-lock.yaml`, every `Cargo.toml`, `apps/desktop/package.json`, `crates/`, `spikes/`, `apps/desktop/src-tauri/` and [[Evaluation-Results]] are byte-identical between `dc63a67` and `e5eb6a0`. Stage 7 builds, benchmarks, probes and usability sessions must check out `e5eb6a0` (or the merge that brings it into `main`) and install with the frozen lockfiles.
 
 ---
 
 ## 9. Pending Work Beyond Stage 6d (Stage 7)
 
-- **Reproducibility anchor:** every Stage 7 artefact must record that it was produced from the frozen Stage 6 code baseline `dc63a67` (§8.2, the UX polish pass; it replaced Stage 6d's `86b547b`, which replaced `d65bdc2`); a code change after the freeze requires a new recorded baseline.
+- **Reproducibility anchor:** every Stage 7 artefact must record that it was produced from the frozen Stage 6 code baseline `e5eb6a0` (§8.3, the truncation tooltip fixes; it replaced the UX polish pass's `dc63a67`, which replaced Stage 6d's `86b547b`, which replaced `d65bdc2`); a code change after the freeze requires a new recorded baseline.
 
 - **Document rename & delete:** moved ahead of Stage 7 by user decision (`2026-12-17`) and built as Stage 6d (§7), which re-recorded the frozen Stage 6 code baseline as `86b547b`. Stage 7 starts only after the user says everything is polished.
 
-- **UX polish:** done before Stage 7 at the user's request on `ux-polish` (§8), frontend and window configuration only; it re-recorded the frozen Stage 6 code baseline as `dc63a67`. The branch waits for the user's review (push and PR only when they say so).
+- **UX polish:** done before Stage 7 at the user's request on `ux-polish` (§8), frontend and window configuration only; it re-recorded the frozen Stage 6 code baseline as `dc63a67`. The user merged it into `main` (PR #6, `44e72f3`). Three tooltip bugs the user reported afterwards were fixed on `fix/truncation-tooltip` (§8.3), re-recording the baseline as `e5eb6a0`.
 
 - **Stage 7 Empirical & Usability Campaign (`WBS-6.1`–`WBS-6.5`, `WBS-7.1`–`WBS-7.2`, `M7b`–`M7c`):**
   - Full `--release` `criterion 0.8.2` sweeps (`50/500/2000` × `100/1000/10000`), full `--release` Track C `probe` matrix, and `--release` Track B `lan_probe` loopback + physical two-host LAN matrix (`NFR-009`).
