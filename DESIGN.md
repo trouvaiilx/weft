@@ -44,8 +44,8 @@ colors:
   facet-cycle: "#db2777"
   facet-add-wash: "rgba(22, 163, 74, 0.07)"
   facet-delete-wash: "rgba(220, 38, 38, 0.06)"
-  tooltip-bg: "#262626"
-  tooltip-ink: "#fafafa"
+  tooltip-bg: "#ffffff"
+  tooltip-ink: "#171717"
   find-hit: "rgba(234, 179, 8, 0.24)"
   find-current: "rgba(234, 160, 8, 0.52)"
   find-current-edge: "#b45309"
@@ -393,9 +393,9 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
 - **LAN modal:** one scroll area divided by hairlines; share, peer and catalog rows in single bordered lists.
 
 ### Truncation tooltip
-- A title cut off with an ellipsis shows in full in a dark pill: `--tooltip-bg` (`#262626` light, `#2a2a2a` dark) with `--tooltip-ink`, `14px` radius, `4px 12px` padding, `13px/20px` interface font, as wide as its text up to `360px`, then wrapping. It is the one dark surface in the light theme because it floats over everything for a moment and must read at a glance.
+- A title cut off with an ellipsis shows in full in a pill that follows the theme: `--tooltip-bg` (`#ffffff` light, `#2a2a2a` dark) with `--tooltip-ink` (`#171717` light, `#ededed` dark) and a popover-style hairline and shadow, `14px` radius, `4px 12px` padding, `13px/20px` interface font, as wide as its text up to `360px`, then wrapping.
 - **Where:** document rows, outline rows, the title bar title, breadcrumb segments, digest card titles and paths, and LAN Sync share and catalog rows. Rows place the pill `8px` to their right, vertically centred, flipping left at the window edge; inline text (title bar, breadcrumb) places it `4px` below. It stays `8px` inside the window.
-- **When:** after `400ms` of hover or keyboard focus (`:focus-visible`), and only when the text is actually cut off (`scrollWidth > clientWidth`). While one is open, the next row's shows at once. Hovering the row's `⋯` keeps it; the pill itself can be hovered; `Esc` dismisses it until the pointer or focus moves on; scrolling, a press, a resize or leaving the window close it. It eases in over `140ms` from `4px` towards its row and out over `120ms`.
+- **When:** after `400ms` of hover or keyboard focus (`:focus-visible`), and only when the text is actually cut off (`scrollWidth > clientWidth`). While one is open, the next row's shows at once. Hovering the row's `⋯` keeps it; the pill itself can be hovered; `Esc` dismisses it until the pointer or focus moves on; scrolling, a press, a resize or leaving the window close it. It eases in over `140ms` from `4px` towards its row, always from the side it opens on (a closed pill first jumps to that side's resting offset), and out over `120ms`. It never shows over a popup its own control has open (`aria-haspopup` with `aria-expanded="true"`, such as the Parent picker); an expanded outline row is not a popup, so titles under it still get the pill.
 - **Accessibility:** visual only (`aria-hidden`); the full title is already each row's accessible name, so screen readers hear nothing twice. Rows drop the native `title` attribute so no second tooltip appears.
 - **Markup:** `data-truncate` on the text that truncates (`data-truncate-text` when the visible text is not all of it), `data-truncate-anchor` on the row, `data-truncate-host` on what takes focus, `data-truncate-placement="bottom"` for inline text. One `TruncationTooltip` is mounted for the whole app.
 - Any key hides it (moving focus to the next row brings that row's pill back at once), and it never shows over a popup its own control has open (`aria-expanded="true"`), such as the Parent list.

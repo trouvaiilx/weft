@@ -3799,7 +3799,7 @@ kbd {
 }
 
 /*
- * Full title for truncated text (TruncationTooltip.tsx): a dark pill beside the
+ * Full title for truncated text (TruncationTooltip.tsx): a themed pill beside the
  * row, vertically centred on it (below inline text such as the title bar). It
  * eases in from the row's side and leaves faster than it arrives.
  * `width: max-content` keeps its measured size independent of where it sits.
