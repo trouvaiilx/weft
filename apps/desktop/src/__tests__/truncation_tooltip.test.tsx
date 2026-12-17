@@ -200,4 +200,95 @@ describe("TruncationTooltip", () => {
     expect(tip).toHaveAttribute("data-side", "left");
     expect(tip.style.left).toBe(`${window.innerWidth - 240 - 8 - 220}px`);
   });
+
+  it("shows titles inside an expanded tree row, but never over an open popup", () => {
+    const view = render(
+      <>
+        <ul role="tree">
+          <li role="treeitem" aria-expanded="true" data-truncate-host="" data-testid="root">
+            <div data-truncate-anchor="" data-testid="root-row">
+              <span data-truncate="" data-testid="root-text">
+                {LONG_TITLE}
+              </span>
+            </div>
+            <ul role="group">
+              <li role="treeitem" data-truncate-host="">
+                <div data-truncate-anchor="" data-testid="child-row">
+                  <span data-truncate="" data-testid="child-text">
+                    Review digest and sync notes
+                  </span>
+                </div>
+              </li>
+            </ul>
+          </li>
+        </ul>
+        <button
+          type="button"
+          role="combobox"
+          aria-haspopup="listbox"
+          aria-expanded="true"
+          data-truncate-anchor=""
+          data-testid="picker"
+        >
+          <span data-truncate="" data-testid="picker-text">
+            Architecture Spec / Transport Protocol
+          </span>
+        </button>
+        <TruncationTooltip />
+      </>
+    );
+    const tip = document.querySelector<HTMLElement>(".truncation-tooltip")!;
+    for (const id of ["root-row", "child-row", "picker"]) {
+      stubRect(view.getByTestId(id), { left: 8, top: 100, width: 240, height: 32 });
+    }
+    for (const id of ["root-text", "child-text", "picker-text"]) {
+      stubOverflow(view.getByTestId(id), true);
+    }
+
+    fireEvent.pointerOver(view.getByTestId("root-text"));
+    advance(400);
+    expect(tip).toHaveAttribute("data-state", "open");
+    expect(tip).toHaveTextContent(LONG_TITLE);
+
+    fireEvent.pointerOver(view.getByTestId("child-text"));
+    expect(tip).toHaveAttribute("data-state", "open");
+    expect(tip).toHaveTextContent("Review digest and sync notes");
+
+    fireEvent.pointerOver(view.getByTestId("picker-text"));
+    advance(400);
+    expect(tip).toHaveAttribute("data-state", "closed");
+  });
+
+  it("enters from its own side even when the last pill opened on another side", () => {
+    const { getByTestId, tip } = setup();
+    const reads: Array<{ side?: string; transition: string; state?: string }> = [];
+    Object.defineProperty(tip, "offsetWidth", {
+      configurable: true,
+      get: () => {
+        reads.push({
+          side: tip.dataset.side,
+          transition: tip.style.transition,
+          state: tip.dataset.state,
+        });
+        return 220;
+      },
+    });
+
+    fireEvent.pointerOver(getByTestId("text-1"));
+    advance(400);
+    expect(tip).toHaveAttribute("data-side", "right");
+    fireEvent.pointerDown(window);
+    expect(tip).toHaveAttribute("data-state", "closed");
+    advance(1000);
+
+    reads.length = 0;
+    fireEvent.pointerOver(getByTestId("inline"));
+    advance(400);
+    expect(tip).toHaveAttribute("data-state", "open");
+    expect(tip).toHaveAttribute("data-side", "bottom");
+    // Before opening, the closed pill jumped to the bottom side's resting
+    // offset with transitions off, so it slides down rather than from the left.
+    expect(reads).toContainEqual({ side: "bottom", transition: "none", state: "closed" });
+    expect(tip.style.transition).toBe("");
+  });
 });

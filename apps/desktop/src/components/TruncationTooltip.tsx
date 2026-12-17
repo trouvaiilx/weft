@@ -18,7 +18,10 @@ import { createPortal } from "react-dom";
  * moving to the next row shows the next at once. It can be hovered, and it
  * closes on a key (Escape keeps it away until the pointer or focus moves on),
  * scroll, a press, or when the pointer or focus moves on. It never shows over
- * a popup its own control has open (`aria-expanded="true"`).
+ * a popup its own control has open (`aria-haspopup` with `aria-expanded="true"`);
+ * an expanded tree row is not a popup, so its titles still get the pill.
+ * It enters from the side it opens on, even when the last pill opened on
+ * another side.
  * The full title is already each row's accessible name, so the pill is a
  * visual aid and stays out of the accessibility tree.
  */
@@ -142,7 +145,17 @@ export function TruncationTooltip() {
     const el = tipRef.current;
     if (!tip || !el) return;
     const rect = tip.anchor.getBoundingClientRect();
-    setPosition(computePosition(rect, el.offsetWidth, el.offsetHeight, tip.placement));
+    const next = computePosition(rect, el.offsetWidth, el.offsetHeight, tip.placement);
+    // A closed pill rests offset towards its last side. Opening on a new side
+    // would slide in from that old offset, so jump to the new side's resting
+    // offset first (no transition, then a forced style flush).
+    if (el.dataset.state !== "open" && el.dataset.side !== next.side) {
+      el.style.transition = "none";
+      el.dataset.side = next.side;
+      void el.offsetWidth;
+      el.style.transition = "";
+    }
+    setPosition(next);
     if (openAfterMeasureRef.current) {
       openAfterMeasureRef.current = false;
       setOpen(true);
@@ -177,7 +190,10 @@ export function TruncationTooltip() {
 
     const reveal = (target: Target) => {
       // Never over a popup its own control has open (the Parent picker's list).
-      const popupOpen = target.text.closest('[aria-expanded="true"]') !== null;
+      // An expanded tree row also has aria-expanded, but it opens no popup.
+      const popupOpen =
+        target.text.closest('[aria-haspopup]:not([aria-haspopup="false"])[aria-expanded="true"]') !==
+        null;
       if (popupOpen || !target.text.isConnected || !isTextTruncated(target.text)) {
         hide();
         return;
