@@ -1238,6 +1238,85 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     expect(pill).toHaveAttribute("inert");
   });
 
+  it("resizes the left sidebar by drag or keyboard, keeps the width, and resets on double-click", async () => {
+    buildFixtureState({ studyMode: "Review" });
+    localStorage.setItem("weft.sidebarWidth", "320");
+    const first = render(<App />);
+    const handle = await screen.findByRole("separator", { name: /resize sidebar/i });
+    const grid = first.container.querySelector<HTMLElement>(".workspace-grid");
+    if (!grid) throw new Error("workspace grid missing");
+    expect(handle).toHaveAttribute("aria-orientation", "vertical");
+    expect(handle).toHaveAttribute("aria-controls", "workspace-sidebar");
+    expect(document.getElementById("workspace-sidebar")).toHaveAttribute("aria-label", "Workspace");
+    expect(handle).toHaveAttribute("aria-valuemin", "200");
+    expect(handle).toHaveAttribute("aria-valuemax", "480");
+    expect(handle).toHaveAttribute("aria-valuenow", "320");
+    expect(handle).toHaveAttribute("tabindex", "0");
+    expect(grid.style.getPropertyValue("--sidebar-width")).toBe("320px");
+
+    // Keyboard: 16px steps, 64px with Shift, Home and End for the bounds.
+    fireEvent.keyDown(handle, { key: "ArrowRight" });
+    expect(handle).toHaveAttribute("aria-valuenow", "336");
+    fireEvent.keyDown(handle, { key: "ArrowLeft", shiftKey: true });
+    expect(handle).toHaveAttribute("aria-valuenow", "272");
+    fireEvent.keyDown(handle, { key: "End" });
+    expect(handle).toHaveAttribute("aria-valuenow", "480");
+    fireEvent.keyDown(handle, { key: "ArrowRight" });
+    expect(handle).toHaveAttribute("aria-valuenow", "480");
+    fireEvent.keyDown(handle, { key: "Home" });
+    expect(handle).toHaveAttribute("aria-valuenow", "200");
+    expect(grid.style.getPropertyValue("--sidebar-width")).toBe("200px");
+    expect(localStorage.getItem("weft.sidebarWidth")).toBe("200");
+
+    // Drag: the grid follows the pointer at once; the width is kept on release.
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 200 });
+    expect(document.documentElement).toHaveAttribute("data-sidebar-resizing");
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 300 });
+    expect(grid.style.getPropertyValue("--sidebar-width")).toBe("300px");
+    expect(localStorage.getItem("weft.sidebarWidth")).toBe("200");
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 900 });
+    expect(grid.style.getPropertyValue("--sidebar-width")).toBe("480px");
+    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 900 });
+    expect(document.documentElement).not.toHaveAttribute("data-sidebar-resizing");
+    expect(handle).toHaveAttribute("aria-valuenow", "480");
+    expect(localStorage.getItem("weft.sidebarWidth")).toBe("480");
+
+    // A press that doesn't move leaves the width alone.
+    fireEvent.pointerDown(handle, { pointerId: 2, button: 0, clientX: 480 });
+    fireEvent.pointerUp(handle, { pointerId: 2, clientX: 480 });
+    expect(grid.style.getPropertyValue("--sidebar-width")).toBe("480px");
+
+    // The width is kept for the next launch.
+    first.unmount();
+    const second = render(<App />);
+    const again = await screen.findByRole("separator", { name: /resize sidebar/i });
+    expect(again).toHaveAttribute("aria-valuenow", "480");
+
+    // Double-click puts the layout's default back and forgets the stored width.
+    fireEvent.doubleClick(again);
+    expect(localStorage.getItem("weft.sidebarWidth")).toBeNull();
+    expect(again).toHaveAttribute("aria-valuenow", "264");
+    expect(
+      second.container.querySelector<HTMLElement>(".workspace-grid")?.style.getPropertyValue("--sidebar-width")
+    ).toBe("");
+
+    // A stored value outside the range is clamped; one that isn't a number is ignored.
+    second.unmount();
+    localStorage.setItem("weft.sidebarWidth", "9999");
+    const third = render(<App />);
+    expect(await screen.findByRole("separator", { name: /resize sidebar/i })).toHaveAttribute(
+      "aria-valuenow",
+      "480"
+    );
+    third.unmount();
+    localStorage.setItem("weft.sidebarWidth", "wide");
+    render(<App />);
+    expect(await screen.findByRole("separator", { name: /resize sidebar/i })).toHaveAttribute(
+      "aria-valuenow",
+      "264"
+    );
+  });
+
   it("shows a cut-off document or section title in a pill beside its row instead of a native tooltip", async () => {
     buildFixtureState({ studyMode: "Review" });
     render(<App />);

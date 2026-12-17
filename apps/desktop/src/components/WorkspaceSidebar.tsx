@@ -350,7 +350,7 @@ export function WorkspaceSidebar({
   }
 
   return (
-    <aside className="workspace-sidebar" aria-label="Workspace">
+    <aside id="workspace-sidebar" className="workspace-sidebar" aria-label="Workspace">
       <section className="sidebar-section" aria-label="Documents">
         <div className="sidebar-header">
           <h2 className="sidebar-heading">Documents</h2>

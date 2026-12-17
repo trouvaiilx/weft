@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { flushSync } from "react-dom";
 import { AlertCircle, X } from "lucide-react";
 import { isTauriRuntime, weftClient } from "./api/weftClient";
@@ -9,6 +16,7 @@ import { LanSyncModal } from "./components/LanSyncModal";
 import { NodeEditor } from "./components/NodeEditor";
 import { ReviewDigestPanel } from "./components/ReviewDigestPanel";
 import { SettingsDialog } from "./components/SettingsDialog";
+import { SidebarResizer, useSidebarWidth } from "./components/SidebarResizer";
 import { TitleBar } from "./components/TitleBar";
 import { TombstoneModal } from "./components/TombstoneModal";
 import { TruncationTooltip } from "./components/TruncationTooltip";
@@ -102,6 +110,7 @@ export function App() {
     returnFocus: HTMLElement | null;
   } | null>(null);
   const [drawerCollapsed, setDrawerCollapsed] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useSidebarWidth();
   const [isMaximized, setIsMaximized] = useState(false);
   const [errorBanner, setErrorBanner] = useState<IpcError | null>(null);
   const [editorCommand, setEditorCommand] = useState<EditorCommand | null>(null);
@@ -1042,7 +1051,15 @@ export function App() {
         </div>
       )}
 
-      <div className={gridClassName} inert={workspaceInert}>
+      <div
+        className={gridClassName}
+        inert={workspaceInert}
+        style={
+          sidebarWidth === null
+            ? undefined
+            : ({ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties)
+        }
+      >
         <WorkspaceSidebar
           documents={documents}
           activeDocId={activeDocId}
@@ -1065,6 +1082,12 @@ export function App() {
           facetsByNodeId={facetsByNodeId}
           localListenAddr={snapshot?.local_listen_addr ?? "0.0.0.0:0"}
           mdnsEnabled={snapshot?.mdns_enabled ?? false}
+        />
+
+        <SidebarResizer
+          width={sidebarWidth}
+          onChange={setSidebarWidth}
+          controls="workspace-sidebar"
         />
 
         <NodeEditor

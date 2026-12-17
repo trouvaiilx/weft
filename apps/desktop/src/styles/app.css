@@ -205,19 +205,82 @@ kbd {
   color: var(--ink-primary);
 }
 
+/*
+ * The sidebar column is the user's width (SidebarResizer.tsx), held back in a
+ * narrow window so the editor keeps at least 400px. `100%` resolves against the
+ * grid both here and in the resize handle's `left`, so the two always agree.
+ */
 .workspace-grid {
+  --drawer-col: 0px;
+  --sidebar-col: min(
+    var(--sidebar-width),
+    max(200px, calc(100% - var(--drawer-col) - 400px))
+  );
+  position: relative;
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-col) minmax(0, 1fr);
 }
 
 .workspace-grid--with-drawer {
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--drawer-width);
+  --drawer-col: var(--drawer-width);
+  grid-template-columns: var(--sidebar-col) minmax(0, 1fr) var(--drawer-width);
 }
 
 .workspace-grid--drawer-collapsed {
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr) 48px;
+  --drawer-col: 48px;
+  grid-template-columns: var(--sidebar-col) minmax(0, 1fr) 48px;
+}
+
+/*
+ * Sidebar resize handle: an 8px strip centred on the sidebar's right hairline.
+ * Its 2px line appears after a short hover (passing over it doesn't flash),
+ * stays while dragging, and turns teal for keyboard focus.
+ */
+.sidebar-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--sidebar-col) - 4px);
+  z-index: 5;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.sidebar-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.sidebar-resizer:hover::after {
+  background: var(--border-selected);
+  transition-delay: 150ms;
+}
+
+.sidebar-resizer[data-dragging="true"]::after {
+  background: var(--ink-muted);
+  transition-delay: 0ms;
+}
+
+.sidebar-resizer:focus-visible::after {
+  background: var(--focus-ring);
+  transition-delay: 0ms;
+}
+
+/* While dragging, the whole window shows the resize cursor and selects nothing. */
+:root[data-sidebar-resizing],
+:root[data-sidebar-resizing] * {
+  cursor: col-resize !important;
+  user-select: none !important;
 }
 
 /* Frameless title bar: part of the chrome surface, not a coloured band. */
