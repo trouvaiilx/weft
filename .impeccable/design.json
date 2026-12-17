@@ -244,8 +244,8 @@
       },
       {
         "name": "tooltip",
-        "value": "0 0 0 1px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.16)",
-        "purpose": "Truncation tooltip pill (light)."
+        "value": "0 0 0 1px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06)",
+        "purpose": "Truncation tooltip pill (light): a white pill lifted like a popover, so it follows the theme."
       },
       {
         "name": "dark-tooltip",
@@ -375,9 +375,9 @@
       "name": "Truncation Tooltip",
       "kind": "tooltip",
       "refersTo": "truncation-tooltip",
-      "description": "The full title of a row cut off with an ellipsis: a dark pill 8px to the right of the row, vertically centred on it (below inline text such as the title bar and breadcrumb). Shows after 400ms on hover or keyboard focus, only when the text is truncated; the next row shows at once while one is open. Hoverable, closes on Escape, scroll or a press. Visual only (aria-hidden): the full title is already the row's accessible name.",
+      "description": "The full title of a row cut off with an ellipsis: a pill that follows the theme, 8px to the right of the row, vertically centred on it (below inline text such as the title bar and breadcrumb). Shows after 400ms on hover or keyboard focus, only when the text is truncated; the next row shows at once while one is open. Hoverable, closes on Escape, scroll or a press. Visual only (aria-hidden): the full title is already the row's accessible name.",
       "html": "<div class=\"ds-tip-demo\"><div class=\"ds-tip-row\"><span class=\"ds-tip-row-title\">Frontend polish and UX improvements</span><span class=\"ds-tip-row-more\" aria-hidden=\"true\">⋯</span></div><div class=\"ds-tip\" aria-hidden=\"true\">Frontend polish and UX improvements</div></div>",
-      "css": ".ds-tip-demo { display: flex; align-items: center; gap: 8px; } .ds-tip-row { display: flex; align-items: center; gap: 6px; width: 200px; height: 32px; padding: 0 4px 0 8px; border-radius: 6px; background: rgba(0,0,0,.045); font: 500 13px var(--font-sans, \"Segoe UI\", sans-serif); color: var(--ink-primary, #171717); } .ds-tip-row-title { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } .ds-tip-row-more { color: var(--ink-muted, #6b6b6b); } .ds-tip { width: max-content; max-width: 360px; padding: 4px 12px; border-radius: 14px; background: var(--tooltip-bg, #262626); color: var(--tooltip-ink, #fafafa); box-shadow: 0 0 0 1px rgba(0,0,0,.06), 0 8px 24px rgba(0,0,0,.16); font: 400 13px/20px var(--font-sans, \"Segoe UI\", sans-serif); overflow-wrap: anywhere; }"
+      "css": ".ds-tip-demo { display: flex; align-items: center; gap: 8px; } .ds-tip-row { display: flex; align-items: center; gap: 6px; width: 200px; height: 32px; padding: 0 4px 0 8px; border-radius: 6px; background: rgba(0,0,0,.045); font: 500 13px var(--font-sans, \"Segoe UI\", sans-serif); color: var(--ink-primary, #171717); } .ds-tip-row-title { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } .ds-tip-row-more { color: var(--ink-muted, #6b6b6b); } .ds-tip { width: max-content; max-width: 360px; padding: 4px 12px; border-radius: 14px; background: var(--tooltip-bg, #ffffff); color: var(--tooltip-ink, #171717); box-shadow: 0 0 0 1px rgba(0,0,0,.08), 0 8px 24px rgba(0,0,0,.12), 0 2px 6px rgba(0,0,0,.06); font: 400 13px/20px var(--font-sans, \"Segoe UI\", sans-serif); overflow-wrap: anywhere; }"
     },
     {
       "name": "Find Bar",
