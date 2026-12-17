@@ -16,7 +16,9 @@ import { createPortal } from "react-dom";
  * The pill appears after a short delay on hover or keyboard focus, only when
  * the text really is cut off (`scrollWidth > clientWidth`). Once one is open,
  * moving to the next row shows the next at once. It can be hovered, and it
- * closes on Escape, scroll, a press, or when the pointer or focus moves on.
+ * closes on a key (Escape keeps it away until the pointer or focus moves on),
+ * scroll, a press, or when the pointer or focus moves on. It never shows over
+ * a popup its own control has open (`aria-expanded="true"`).
  * The full title is already each row's accessible name, so the pill is a
  * visual aid and stays out of the accessibility tree.
  */
@@ -41,6 +43,8 @@ interface TipState {
   anchor: HTMLElement;
   placement: "right" | "bottom";
 }
+
+const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
 
 /** True when the element's text overflows its box (the ellipsis is showing). */
 export function isTextTruncated(el: HTMLElement): boolean {
@@ -172,7 +176,9 @@ export function TruncationTooltip() {
     };
 
     const reveal = (target: Target) => {
-      if (!target.text.isConnected || !isTextTruncated(target.text)) {
+      // Never over a popup its own control has open (the Parent picker's list).
+      const popupOpen = target.text.closest('[aria-expanded="true"]') !== null;
+      if (popupOpen || !target.text.isConnected || !isTextTruncated(target.text)) {
         hide();
         return;
       }
@@ -252,11 +258,12 @@ export function TruncationTooltip() {
       if (!hovered) consider(null);
     }
 
+    // A key acts on what has focus, so the pill gives way; if focus moves on,
+    // the next row's pill follows at once (the warm window).
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && current) {
-        dismissedAnchor = current.anchor;
-        hide();
-      }
+      if (!current || MODIFIER_KEYS.has(event.key)) return;
+      if (event.key === "Escape") dismissedAnchor = current.anchor;
+      hide();
     }
 
     window.addEventListener("pointerover", handlePointerOver, true);

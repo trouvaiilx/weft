@@ -633,7 +633,6 @@ kbd {
 
 /* Fields */
 .field-input,
-.field-select,
 .field-textarea {
   width: 100%;
   border: 1px solid var(--border-strong);
@@ -645,15 +644,9 @@ kbd {
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
-.field-input,
-.field-select {
+.field-input {
   height: 32px;
   padding: 0 12px;
-}
-
-.field-select {
-  padding-right: 8px;
-  cursor: pointer;
 }
 
 .field-input--compact {
@@ -672,13 +665,11 @@ kbd {
 }
 
 .field-input:hover:not(:disabled):not(:focus),
-.field-select:hover:not(:disabled):not(:focus),
 .field-textarea:hover:not(:disabled):not(:focus) {
   border-color: var(--border-selected);
 }
 
 .field-input:focus,
-.field-select:focus,
 .field-textarea:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-tint);
@@ -1531,15 +1522,115 @@ kbd {
   color: var(--ink-muted);
 }
 
-.editor-parent-select {
-  width: auto;
+/* Parent field: a select-only combobox whose list looks like the app's menus. */
+.parent-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   min-width: 120px;
   max-width: 200px;
   height: 28px;
-  padding: 0 4px 0 8px;
-  font-size: 12px;
+  padding: 0 6px 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-elevated);
   color: var(--ink-secondary);
-  box-shadow: none;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.parent-picker:hover:not(:focus-visible):not([aria-expanded="true"]) {
+  border-color: var(--border-selected);
+}
+
+.parent-picker:focus-visible,
+.parent-picker[aria-expanded="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-tint);
+  outline: none;
+}
+
+.parent-picker-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.parent-picker-chevron {
+  flex-shrink: 0;
+  color: var(--ink-muted);
+  transition: transform var(--dur-menu) var(--ease-out);
+}
+
+.parent-picker[aria-expanded="true"] .parent-picker-chevron {
+  transform: rotate(180deg);
+}
+
+.parent-listbox {
+  position: fixed;
+  z-index: 120;
+  max-width: 360px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--surface-popover);
+  color: var(--ink-primary);
+  box-shadow: var(--shadow-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.parent-listbox[data-positioned="true"] {
+  animation: weft-pop-in var(--dur-menu) var(--ease-out);
+}
+
+.presence[data-presence="closing"] .parent-listbox {
+  animation: weft-pop-out var(--dur-exit) var(--ease-out) forwards;
+}
+
+.parent-option {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 12px 0 8px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.parent-option[data-active="true"] {
+  background: var(--surface-hover);
+}
+
+.parent-option[aria-selected="true"] {
+  font-weight: 500;
+}
+
+.parent-option-check {
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 16px;
+  justify-content: center;
+  color: var(--accent);
+}
+
+/* Nesting reads as the outline does: 12px a level. */
+.parent-option-text {
+  flex: 1;
+  min-width: 0;
+  padding-left: calc(var(--depth, 0) * 12px);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .inline-panel {
@@ -1606,6 +1697,155 @@ kbd {
 .editor-body-textarea:focus,
 .editor-body-textarea:focus-visible {
   outline: none;
+}
+
+/*
+ * Find in document. Fields cannot hold markup, so FindHighlights paints the
+ * same text, transparent, in a layer behind each field with the matches
+ * tinted; the field above it stays transparent so the tints show through.
+ */
+.editor-title-field {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.editor-body-wrap[data-find] {
+  position: relative;
+}
+
+.editor-title-field[data-find] .editor-title-input,
+.editor-body-wrap[data-find] .editor-body-textarea {
+  position: relative;
+}
+
+/* The hover wash moves to the layer, under the tints, so it cannot hide them. */
+.editor-title-field[data-find] .editor-title-input:hover:not(:focus) {
+  background: transparent;
+}
+
+.editor-title-field[data-find]:hover .find-mirror--title {
+  background: var(--surface-hover);
+}
+
+.find-mirror {
+  position: absolute;
+  overflow: hidden;
+  color: transparent;
+  pointer-events: none;
+  user-select: none;
+  border-radius: var(--radius-sm);
+}
+
+.find-mirror--title {
+  top: 0;
+  bottom: 0;
+  left: -8px;
+  right: 0;
+  padding: 0 8px;
+  font-family: var(--font-document-display);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 44px;
+  letter-spacing: -0.01em;
+  word-spacing: var(--document-word-spacing);
+  white-space: pre;
+}
+
+.find-mirror--body {
+  inset: 0 -8px;
+  padding: 8px;
+  font-family: var(--font-document);
+  font-size: var(--document-font-size);
+  line-height: var(--document-line-height);
+  letter-spacing: var(--document-letter-spacing);
+  word-spacing: var(--document-word-spacing);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.find-hit {
+  color: transparent;
+  background: var(--find-hit);
+  border-radius: 2px;
+}
+
+.find-hit[data-current="true"] {
+  background: var(--find-current);
+  box-shadow: 0 0 0 1px var(--find-current-edge);
+}
+
+.find-bar {
+  position: absolute;
+  top: 12px;
+  right: calc(var(--drawer-col) + 24px);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: min(380px, calc(100% - var(--sidebar-col) - var(--drawer-col) - 48px));
+  height: 40px;
+  padding: 0 4px 0 12px;
+  border-radius: 10px;
+  background: var(--surface-popover);
+  color: var(--ink-primary);
+  box-shadow: var(--shadow-popover);
+  transform-origin: right top;
+  animation: weft-pop-in var(--dur-menu) var(--ease-out);
+}
+
+.presence[data-presence="closing"] .find-bar {
+  animation: weft-pop-out var(--dur-exit) var(--ease-out) forwards;
+}
+
+.find-bar-icon {
+  flex-shrink: 0;
+  color: var(--ink-muted);
+}
+
+.find-bar-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  border: none;
+  background: transparent;
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: 13px;
+}
+
+.find-bar-input::placeholder {
+  color: var(--ink-muted);
+}
+
+.find-bar-input:focus {
+  outline: none;
+}
+
+.find-bar:focus-within {
+  box-shadow: var(--shadow-popover), 0 0 0 2px var(--focus-ring);
+}
+
+.find-bar-count {
+  flex-shrink: 0;
+  padding: 0 4px;
+  font-size: 12px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.find-bar-count[data-empty="true"] {
+  color: var(--warning-ink);
+}
+
+.find-bar-divider {
+  flex-shrink: 0;
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--border-subtle);
 }
 
 .rationale-panel {

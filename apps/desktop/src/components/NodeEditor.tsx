@@ -20,9 +20,12 @@ import {
 } from "lucide-react";
 import { getErrorMessage } from "../api/weftClient";
 import type { EditorCommand } from "../App";
+import type { FindHighlight } from "../find";
 import { collectSubtreeIds, reorderNeighbors, siblingsOf } from "../outline";
 import type { DocumentId, NodeId, ProjectedNode, ProjectedTree } from "../types/ipc";
 import { menuPositionFromEvent, useContextMenu } from "./ContextMenu";
+import { FieldHighlights } from "./FindHighlights";
+import { ParentPicker, type ParentOption } from "./ParentPicker";
 import { buildSectionMenu, type SectionMenuActions } from "./sectionMenu";
 
 interface NodeEditorProps {
@@ -53,6 +56,8 @@ interface NodeEditorProps {
   onCreateDocument?: (title: string) => Promise<void>;
   onImportWeft?: () => Promise<void>;
   hasDocuments?: boolean;
+  /** Find-in-document highlights for the selected section. */
+  find?: FindHighlight | null;
 }
 
 type AddMode = "root" | "child" | "sibling";
@@ -296,12 +301,17 @@ function NodeEditorDetail({
   editorCommand,
   onEditorCommandHandled,
   sectionMenuActions,
+  find,
 }: NodeEditorDetailProps) {
   const { openMenu, openOwner } = useContextMenu();
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
   const deleteCancelRef = useRef<HTMLButtonElement>(null);
   const [draftTitle, setDraftTitle] = useState(node.title);
   const [draftBody, setDraftBody] = useState(node.body);
+  const findHere = find?.current?.nodeId === node.id ? find.current : null;
+  const findTitleCurrent = findHere?.field === "title" ? findHere.occurrence : null;
+  const findBodyCurrent = findHere?.field === "body" ? findHere.occurrence : null;
 
   const prevPropTitleRef = useRef(node.title);
   const prevPropBodyRef = useRef(node.body);
@@ -360,16 +370,18 @@ function NodeEditorDetail({
   const siblings = useMemo(() => siblingsOf(tree, node.id), [tree, node.id]);
   const siblingIndex = siblings.indexOf(node.id);
 
-  const validMoveParents = useMemo(() => {
+  // Where this section can move: the top level, then every section outside its
+  // own subtree, in outline order.
+  const parentOptions = useMemo(() => {
     const excluded = collectSubtreeIds(tree, node.id);
-    const ordered: Array<{ id: NodeId; label: string }> = [];
+    const ordered: ParentOption[] = [{ id: null, title: "Top level", path: "Top level", depth: 0 }];
     const walk = (ids: NodeId[], prefix: string[]) => {
       for (const id of ids) {
         const candidate: ProjectedNode | undefined = tree.nodes[id];
         if (!candidate) continue;
         const path = [...prefix, candidate.title];
         if (!excluded.has(id)) {
-          ordered.push({ id, label: path.join(" / ") });
+          ordered.push({ id, title: candidate.title, path: path.join(" / "), depth: prefix.length });
         }
         walk(candidate.children, path);
       }
@@ -655,35 +667,46 @@ function NodeEditorDetail({
           <label htmlFor="node-title-input" className="sr-only">
             Node title
           </label>
-          <input
-            ref={titleInputRef}
-            id="node-title-input"
-            type="text"
-            className="editor-title-input"
-            value={draftTitle}
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(e) => {
-              titleEditSeqRef.current += 1;
-              titleDirtyRef.current = e.target.value !== node.title;
-              setDraftTitle(e.target.value);
-              if (titleError) setTitleError(null);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Escape" && isTitleDirty) {
-                e.preventDefault();
+          <span className="editor-title-field" data-find={find ? "true" : undefined}>
+            {find && (
+              <FieldHighlights
+                fieldRef={titleInputRef}
+                text={draftTitle}
+                query={find.query}
+                current={findTitleCurrent}
+                kind="title"
+              />
+            )}
+            <input
+              ref={titleInputRef}
+              id="node-title-input"
+              type="text"
+              className="editor-title-input"
+              value={draftTitle}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(e) => {
                 titleEditSeqRef.current += 1;
-                titleDirtyRef.current = false;
-                setDraftTitle(node.title);
-                setTitleError(null);
-              }
-            }}
-            onBlur={() => {
-              if (draftTitle.trim() && draftTitle.trim() !== node.title) {
-                void handleTitleSubmit();
-              }
-            }}
-          />
+                titleDirtyRef.current = e.target.value !== node.title;
+                setDraftTitle(e.target.value);
+                if (titleError) setTitleError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && isTitleDirty) {
+                  e.preventDefault();
+                  titleEditSeqRef.current += 1;
+                  titleDirtyRef.current = false;
+                  setDraftTitle(node.title);
+                  setTitleError(null);
+                }
+              }}
+              onBlur={() => {
+                if (draftTitle.trim() && draftTitle.trim() !== node.title) {
+                  void handleTitleSubmit();
+                }
+              }}
+            />
+          </span>
           <button
             type="submit"
             className={`btn btn-sm editor-title-save${isTitleDirty && draftTitle.trim() !== "" ? " editor-title-save--dirty" : ""}`}
@@ -749,23 +772,14 @@ function NodeEditorDetail({
           <span className="editor-toolbar-divider" aria-hidden="true" />
 
           <div className="editor-parent-control">
-            <label htmlFor="node-parent-select">Parent</label>
-            <select
+            <span id="node-parent-label">Parent</span>
+            <ParentPicker
               id="node-parent-select"
-              className="field-select editor-parent-select"
-              value={node.parent_id ?? "__root__"}
-              onChange={(e) => {
-                const nextVal = e.target.value;
-                void onMoveNode(node.id, nextVal === "__root__" ? null : nextVal);
-              }}
-            >
-              <option value="__root__">Top level</option>
-              {validMoveParents.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+              labelId="node-parent-label"
+              value={node.parent_id}
+              options={parentOptions}
+              onChange={(parentId) => void onMoveNode(node.id, parentId)}
+            />
           </div>
 
           <div className="editor-toolbar-end">
@@ -899,11 +913,21 @@ function NodeEditorDetail({
           </div>
         )}
 
-        <div className="editor-body-wrap">
+        <div className="editor-body-wrap" data-find={find ? "true" : undefined}>
           <label htmlFor="node-body-editor" className="sr-only">
             Node content
           </label>
+          {find && (
+            <FieldHighlights
+              fieldRef={bodyRef}
+              text={draftBody}
+              query={find.query}
+              current={findBodyCurrent}
+              kind="body"
+            />
+          )}
           <textarea
+            ref={bodyRef}
             id="node-body-editor"
             className="editor-body-textarea"
             value={draftBody}

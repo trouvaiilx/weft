@@ -11,6 +11,7 @@ import { AlertCircle, X } from "lucide-react";
 import { isTauriRuntime, weftClient } from "./api/weftClient";
 import { ContextMenuProvider } from "./components/ContextMenu";
 import { DeleteDocumentDialog } from "./components/DeleteDocumentDialog";
+import { FindBar, useDocumentFind } from "./components/FindBar";
 import { FirstRunProfileModal } from "./components/FirstRunProfileModal";
 import { LanSyncModal } from "./components/LanSyncModal";
 import { NodeEditor } from "./components/NodeEditor";
@@ -24,7 +25,7 @@ import { TruncationTooltip } from "./components/TruncationTooltip";
 import { WorkspaceSidebar } from "./components/WorkspaceSidebar";
 import { ZoomIndicator, usePageZoom } from "./components/ZoomIndicator";
 import type { EditorCommandKind, SectionMenuActions } from "./components/sectionMenu";
-import { collectBranchIds, collectSubtreeIds, reorderNeighbors } from "./outline";
+import { ancestorsOf, collectBranchIds, collectSubtreeIds, reorderNeighbors } from "./outline";
 import { stepZoom, useDisplayPreferences } from "./preferences";
 import { runDropletTransition, type DropletOrigin } from "./themeTransition";
 import type {
@@ -812,21 +813,14 @@ export function App() {
     await refreshWorkspace();
   }
 
-  const handleSelectNodeFromDigest = useCallback(
+  const handleRevealNode = useCallback(
     (nodeId: NodeId) => {
       setSelectedNodeId(nodeId);
       const docId = activeDocIdRef.current;
       const tree = snapshot?.projected_tree;
       if (!docId || !tree) return;
 
-      const ancestors: NodeId[] = [];
-      let cursor = tree.nodes[nodeId]?.parent_id ?? null;
-      const seen = new Set<NodeId>();
-      while (cursor && !seen.has(cursor)) {
-        seen.add(cursor);
-        ancestors.push(cursor);
-        cursor = tree.nodes[cursor]?.parent_id ?? null;
-      }
+      const ancestors = ancestorsOf(tree, nodeId);
       if (ancestors.length > 0) {
         setExpandedByDoc((prev) => {
           const next = new Set(prev[docId] ?? []);
@@ -839,6 +833,15 @@ export function App() {
     },
     [snapshot?.projected_tree]
   );
+
+  // Ctrl/⌘+F: find in the open document, in place of the webview's own find bar.
+  const documentFind = useDocumentFind({
+    docId: activeDocId,
+    tree: snapshot?.projected_tree ?? null,
+    selectedNodeId,
+    enabled: !workspaceInert && activeDocId !== null,
+    onReveal: handleRevealNode,
+  });
 
   const handleInspectTombstone = useCallback(
     (entry: DiffEntry, tombstone: TombstoneRecord | null) => {
@@ -903,7 +906,7 @@ export function App() {
   }, []);
 
   const sectionMenuActions: SectionMenuActions = {
-    openSection: (nodeId) => handleSelectNodeFromDigest(nodeId),
+    openSection: (nodeId) => handleRevealNode(nodeId),
     runEditorCommand,
     reorder: (nodeId, direction) => {
       const tree = snapshot?.projected_tree;
@@ -1114,7 +1117,12 @@ export function App() {
           onCreateDocument={handleCreateDocument}
           onImportWeft={handleImportWeft}
           hasDocuments={documents.length > 0}
+          find={documentFind.highlight}
         />
+
+        <Presence value={documentFind.open}>
+          {() => <FindBar {...documentFind.barProps} />}
+        </Presence>
 
         {showRightDrawer && (
           <ReviewDigestPanel
@@ -1123,7 +1131,7 @@ export function App() {
             tree={snapshot?.projected_tree ?? null}
             collapsed={drawerCollapsed}
             onToggleCollapsed={() => setDrawerCollapsed((prev) => !prev)}
-            onSelectNode={handleSelectNodeFromDigest}
+            onSelectNode={handleRevealNode}
             onInspectTombstone={handleInspectTombstone}
             onMarkReviewed={handleMarkReviewed}
             onRefreshDigest={handleRefreshDigest}
