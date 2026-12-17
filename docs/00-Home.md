@@ -291,4 +291,5 @@ related:
 - [x] Full-title tooltip for truncated text: a dark pill beside document rows, outline rows, the title bar, breadcrumb, digest cards and LAN Sync rows, shown on hover or keyboard focus only when the text is cut off (Item 3, `9b2f246`).
 - [x] Resizable left sidebar: a WAI-ARIA window splitter on its right edge (drag, arrow keys, `Home`/`End`, double-click to reset), `200`–`480px`, kept as `weft.sidebarWidth` (Item 4, `90e50c6`).
 - [x] Exit animations: menus shrink to their origin, dialogs and modals fade and drop, the review drawer slides out before collapsing and in on expand; focus returns as closing starts (Item 6, `567cad5`, done before Item 5).
-- [x] Find in document (`Ctrl+F` / `⌘F`): titles and text in outline order, amber highlights, `Enter`/`F3` to step, `Esc` returns focus; the Parent field is a keyboard combobox with an indented, menu-styled list (Item 5).
+- [x] Find in document (`Ctrl+F` / `⌘F`): titles and text in outline order, amber highlights, `Enter`/`F3` to step, `Esc` returns focus; the Parent field is a keyboard combobox with an indented, menu-styled list (Item 5, `5faa7d7`).
+- [x] The native window opens centred at `1440×900`, shrinking to the work area on smaller screens; minimum `960×620` (Item 7).
