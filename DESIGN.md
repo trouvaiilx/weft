@@ -376,7 +376,7 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
   - Review card → Go to section (or Inspect deleted section), Copy section path, Show only this card's change types, Show all changes.
   - Title bar → Minimize, Maximize/Restore, Close.
   - Text field → Undo, Redo, Cut, Copy, Paste, Select all, routed through the field's own editing commands so undo keeps working.
-  - Selected text → Copy. Anywhere else → nothing (the browser menu is suppressed; in `tauri dev`, `Shift`+right-click still reaches the inspector).
+  - Selected text → Copy. Anywhere else → nothing (the browser menu is suppressed; in a debug build from `cargo run -p weft-desktop`, `Shift`+right-click still reaches the inspector).
 - **Row `⋯` buttons:** `24px`, hidden until the row is hovered, focused or its menu is open; the row keeps a hairline outline while its menu is open. Section headers carry `+` and `⋯` (Documents: New document, Import .weft…; Outline: Add top-level section, Expand all, Collapse all).
 
 ### Chips
