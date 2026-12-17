@@ -166,10 +166,11 @@
   --scrollbar-thumb: rgba(0, 0, 0, 0.16);
   --scrollbar-thumb-hover: rgba(0, 0, 0, 0.3);
 
-  /* Truncation tooltip: a dark pill in both themes, a step above the page. */
-  --tooltip-bg: #262626;
-  --tooltip-ink: #fafafa;
-  --tooltip-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.16);
+  /* Truncation tooltip: follows the theme, lifted like a popover. */
+  --tooltip-bg: #ffffff;
+  --tooltip-ink: #171717;
+  --tooltip-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(0, 0, 0, 0.12),
+    0 2px 6px rgba(0, 0, 0, 0.06);
 
   /* Find in document: amber, the one colour that means "found here", never thread or state. */
   --find-hit: rgba(234, 179, 8, 0.24);
