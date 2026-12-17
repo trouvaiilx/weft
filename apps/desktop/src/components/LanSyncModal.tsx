@@ -21,6 +21,7 @@ import type {
   SharedDocSummary,
   SyncSessionOutcome,
 } from "../types/ipc";
+import { usePresence } from "./Presence";
 
 interface LanSyncModalProps {
   onClose: () => void;
@@ -149,6 +150,7 @@ export function LanSyncModal({
   const mountedRef = useRef(true);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const present = usePresence();
 
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [sharingDocId, setSharingDocId] = useState<DocumentId | null>(null);
@@ -190,6 +192,7 @@ export function LanSyncModal({
   }, [mdnsEnabled]);
 
   useEffect(() => {
+    if (!present) return;
     mountedRef.current = true;
     const fallbackTarget =
       document.activeElement instanceof HTMLElement
@@ -214,7 +217,7 @@ export function LanSyncModal({
       }
       previousFocusRef.current = null;
     };
-  }, [returnFocusTo]);
+  }, [returnFocusTo, present]);
 
   const loadDiscoveredPeers = useCallback(async () => {
     if (!mdnsActiveRef.current) {
