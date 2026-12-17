@@ -261,12 +261,12 @@
       {
         "name": "entrance",
         "value": "280ms cubic-bezier(0.22, 1, 0.36, 1)",
-        "purpose": "Editor column, modals and digest cards (40ms stagger, max six)."
+        "purpose": "Editor column, modals, the expanding review drawer (slides 16px from the right) and digest cards (40ms stagger, max six)."
       },
       {
         "name": "exit",
         "value": "120ms cubic-bezier(0.22, 1, 0.36, 1)",
-        "purpose": "Leaving is quicker than arriving: closing tooltips, menus, popovers and dialogs."
+        "purpose": "Leaving is quicker than arriving: tooltips fade, menus shrink to their origin corner (0.97), dialogs drop 4px to 0.98 over a fading backdrop, the review drawer slides 16px right before collapsing. Focus returns as closing starts; Presence unmounts after the *-out keyframes (400ms cap)."
       },
       {
         "name": "theme-droplet",

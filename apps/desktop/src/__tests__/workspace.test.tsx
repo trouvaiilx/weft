@@ -1238,6 +1238,83 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     expect(pill).toHaveAttribute("inert");
   });
 
+  it("plays exit animations for dialogs, menus and the review drawer, handing focus back as closing starts", async () => {
+    // jsdom runs no animations: a closing surface reports one exit animation
+    // that the test ends, so the in-between state can be checked.
+    let finishExit: () => void = () => {};
+    const finishedExit = () =>
+      new Promise<void>((resolve) => {
+        finishExit = resolve;
+      });
+    let exitPromise = finishedExit();
+    type Animated = Element & { getAnimations?: Element["getAnimations"] };
+    (Element.prototype as Animated).getAnimations = function (this: Element) {
+      return this.matches('[data-presence="closing"], [data-closing="true"]')
+        ? ([{ animationName: "weft-modal-out", finished: exitPromise }] as unknown as Animation[])
+        : [];
+    };
+    const endExit = async () => {
+      await act(async () => {
+        finishExit();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      exitPromise = finishedExit();
+    };
+
+    try {
+      buildFixtureState({ studyMode: "Review" });
+      const { container } = render(<App />);
+      const titlebar = await screen.findByRole("banner");
+      const grid = container.querySelector(".workspace-grid");
+
+      // Settings: Escape gives focus back and frees the workspace at once,
+      // while the dialog fades out over it.
+      const trigger = within(titlebar).getByRole("button", { name: /settings/i });
+      trigger.focus();
+      fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+      const dialog = await screen.findByRole("dialog", { name: /settings/i });
+      expect(dialog.closest(".presence")).toHaveAttribute("data-presence", "open");
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(dialog).toBeInTheDocument();
+      expect(dialog.closest(".presence")).toHaveAttribute("data-presence", "closing");
+      expect(dialog.closest(".presence")).toHaveAttribute("inert");
+      expect(trigger).toHaveFocus();
+      expect(grid).not.toHaveAttribute("inert");
+      await endExit();
+      expect(screen.queryByRole("dialog", { name: /settings/i })).toBeNull();
+
+      // App menus shrink away; focus returns to the row that opened them.
+      const sidebar = screen.getByRole("complementary", { name: /workspace/i });
+      const archButton = within(sidebar).getByRole("button", { name: /architecture spec/i });
+      archButton.focus();
+      fireEvent.keyDown(archButton, { key: "F10", shiftKey: true });
+      const menu = await screen.findByRole("menu");
+      fireEvent.keyDown(menu, { key: "Escape" });
+      expect(menu).toBeInTheDocument();
+      expect(menu.closest(".presence")).toHaveAttribute("data-presence", "closing");
+      expect(archButton).toHaveFocus();
+      await endExit();
+      expect(screen.queryByRole("menu")).toBeNull();
+
+      // The review drawer slides out before its column narrows; focus moves to
+      // Expand, and back to Collapse when it opens again.
+      const collapse = screen.getByRole("button", { name: /collapse review digest/i });
+      fireEvent.click(collapse);
+      const drawer = collapse.closest("aside");
+      expect(drawer).toHaveAttribute("data-closing", "true");
+      expect(screen.queryByRole("button", { name: /expand review digest/i })).toBeNull();
+      await endExit();
+      const expand = screen.getByRole("button", { name: /expand review digest/i });
+      expect(expand).toHaveFocus();
+      expect(grid).toHaveClass("workspace-grid--drawer-collapsed");
+      fireEvent.click(expand);
+      expect(screen.getByRole("button", { name: /collapse review digest/i })).toHaveFocus();
+      expect(grid).toHaveClass("workspace-grid--with-drawer");
+    } finally {
+      Reflect.deleteProperty(Element.prototype, "getAnimations");
+    }
+  });
+
   it("resizes the left sidebar by drag or keyboard, keeps the width, and resets on double-click", async () => {
     buildFixtureState({ studyMode: "Review" });
     localStorage.setItem("weft.sidebarWidth", "320");

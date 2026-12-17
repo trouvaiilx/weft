@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -38,6 +39,7 @@ import type {
 } from "../types/ipc";
 import { menuPositionFromEvent, useContextMenu, type MenuEntry } from "./ContextMenu";
 import { getFacetMeta, uniqueFacetSegments } from "./DocumentTree";
+import { whenExitAnimationsEnd } from "./Presence";
 
 export type DigestFilter =
   | "All"
@@ -334,6 +336,36 @@ export function ReviewDigestPanel({
   const markSeqRef = useRef(0);
   const refreshSeqRef = useRef(0);
 
+  // Collapsing slides the drawer out first, then the column narrows; focus
+  // follows the toggle to its counterpart (Collapse ↔ Expand).
+  const [closing, setClosing] = useState(false);
+  const drawerRef = useRef<HTMLElement>(null);
+  const collapseBtnRef = useRef<HTMLButtonElement>(null);
+  const expandBtnRef = useRef<HTMLButtonElement>(null);
+  const focusToggleRef = useRef(false);
+  const onToggleCollapsedRef = useRef(onToggleCollapsed);
+  onToggleCollapsedRef.current = onToggleCollapsed;
+
+  useEffect(() => {
+    if (!closing) return;
+    const finish = () => {
+      setClosing(false);
+      onToggleCollapsedRef.current();
+    };
+    const drawer = drawerRef.current;
+    if (!drawer) {
+      finish();
+      return;
+    }
+    return whenExitAnimationsEnd(drawer, finish, { subtree: false });
+  }, [closing]);
+
+  useLayoutEffect(() => {
+    if (!focusToggleRef.current) return;
+    focusToggleRef.current = false;
+    (collapsed ? expandBtnRef : collapseBtnRef).current?.focus({ preventScroll: true });
+  }, [collapsed]);
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -566,10 +598,14 @@ export function ReviewDigestPanel({
         aria-label="Review digest"
       >
         <button
+          ref={expandBtnRef}
           type="button"
           className="icon-btn"
           aria-label="Expand review digest"
-          onClick={onToggleCollapsed}
+          onClick={() => {
+            focusToggleRef.current = true;
+            onToggleCollapsed();
+          }}
         >
           <PanelRightOpen size={16} aria-hidden="true" />
         </button>
@@ -591,7 +627,13 @@ export function ReviewDigestPanel({
       : "initial";
 
   return (
-    <aside className="review-drawer" aria-label="Review digest">
+    <aside
+      ref={drawerRef}
+      className="review-drawer"
+      aria-label="Review digest"
+      data-closing={closing ? "true" : undefined}
+      inert={closing}
+    >
       <div className="review-drawer-header">
         <h2 className="review-drawer-title">Review digest</h2>
         <div className="review-drawer-header-actions">
@@ -612,11 +654,15 @@ export function ReviewDigestPanel({
             </button>
           )}
           <button
+            ref={collapseBtnRef}
             type="button"
             className="icon-btn icon-btn--square"
             aria-label="Collapse review digest"
             title="Collapse"
-            onClick={onToggleCollapsed}
+            onClick={() => {
+              focusToggleRef.current = true;
+              setClosing(true);
+            }}
           >
             <PanelRightClose size={16} aria-hidden="true" />
           </button>

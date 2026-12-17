@@ -14,6 +14,7 @@ import { DeleteDocumentDialog } from "./components/DeleteDocumentDialog";
 import { FirstRunProfileModal } from "./components/FirstRunProfileModal";
 import { LanSyncModal } from "./components/LanSyncModal";
 import { NodeEditor } from "./components/NodeEditor";
+import { Presence } from "./components/Presence";
 import { ReviewDigestPanel } from "./components/ReviewDigestPanel";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { SidebarResizer, useSidebarWidth } from "./components/SidebarResizer";
@@ -1006,24 +1007,26 @@ export function App() {
         inert={workspaceInert}
       />
 
-      {settingsDialogOpen && (
-        <SettingsDialog
-          onClose={() => setSettingsOpen(false)}
-          returnFocusTo={settingsReturnFocusRef.current}
-          themePreference={themePreference}
-          resolvedTheme={resolvedTheme}
-          onChangeTheme={handleChangeTheme}
-          preferences={preferences}
-          resolvedPreferences={resolvedPreferences}
-          onChangePreferences={updatePreferences}
-          studyMode={studyMode}
-          onChangeStudyMode={handleChangeStudyMode}
-          localProfile={snapshot?.local_profile ?? null}
-          onUpdateDisplayName={handleSaveProfile}
-          localListenAddr={snapshot?.local_listen_addr ?? "0.0.0.0:0"}
-          onOpenLanSync={handleOpenLanSyncFromSettings}
-        />
-      )}
+      <Presence value={settingsDialogOpen}>
+        {() => (
+          <SettingsDialog
+            onClose={() => setSettingsOpen(false)}
+            returnFocusTo={settingsReturnFocusRef.current}
+            themePreference={themePreference}
+            resolvedTheme={resolvedTheme}
+            onChangeTheme={handleChangeTheme}
+            preferences={preferences}
+            resolvedPreferences={resolvedPreferences}
+            onChangePreferences={updatePreferences}
+            studyMode={studyMode}
+            onChangeStudyMode={handleChangeStudyMode}
+            localProfile={snapshot?.local_profile ?? null}
+            onUpdateDisplayName={handleSaveProfile}
+            localListenAddr={snapshot?.local_listen_addr ?? "0.0.0.0:0"}
+            onOpenLanSync={handleOpenLanSyncFromSettings}
+          />
+        )}
+      </Presence>
 
       <ZoomIndicator
         level={preferences.zoom}
@@ -1128,41 +1131,47 @@ export function App() {
         )}
       </div>
 
-      {firstRunModalOpen && (
-        <FirstRunProfileModal onSaveProfile={handleSaveProfile} />
-      )}
+      <Presence value={firstRunModalOpen}>
+        {() => <FirstRunProfileModal onSaveProfile={handleSaveProfile} />}
+      </Presence>
 
-      {lanSyncOpen && (
-        <LanSyncModal
-          onClose={() => setLanSyncOpen(false)}
-          documents={documents}
-          localListenAddr={snapshot?.local_listen_addr ?? "0.0.0.0:0"}
-          mdnsEnabled={snapshot?.mdns_enabled ?? false}
-          onWorkspaceChanged={refreshWorkspace}
-          onOpenDocument={handleOpenDocument}
-          returnFocusTo={modalReturnFocusRef.current}
-        />
-      )}
+      <Presence value={lanSyncOpen}>
+        {() => (
+          <LanSyncModal
+            onClose={() => setLanSyncOpen(false)}
+            documents={documents}
+            localListenAddr={snapshot?.local_listen_addr ?? "0.0.0.0:0"}
+            mdnsEnabled={snapshot?.mdns_enabled ?? false}
+            onWorkspaceChanged={refreshWorkspace}
+            onOpenDocument={handleOpenDocument}
+            returnFocusTo={modalReturnFocusRef.current}
+          />
+        )}
+      </Presence>
 
-      {deleteTarget && (
-        <DeleteDocumentDialog
-          document={deleteTarget.doc}
-          returnFocusTo={deleteTarget.returnFocus}
-          onCancel={() => setDeleteTarget(null)}
-          onExport={() => exportDocument(deleteTarget.doc.doc_id, false)}
-          onConfirm={() => handleDeleteDocument(deleteTarget.doc.doc_id)}
-        />
-      )}
+      <Presence value={deleteTarget}>
+        {(target) => (
+          <DeleteDocumentDialog
+            document={target.doc}
+            returnFocusTo={target.returnFocus}
+            onCancel={() => setDeleteTarget(null)}
+            onExport={() => exportDocument(target.doc.doc_id, false)}
+            onConfirm={() => handleDeleteDocument(target.doc.doc_id)}
+          />
+        )}
+      </Presence>
 
-      {tombstoneInspect && (
-        <TombstoneModal
-          entry={tombstoneInspect.entry}
-          tombstone={tombstoneInspect.tombstone}
-          tree={snapshot?.projected_tree ?? null}
-          onClose={() => setTombstoneInspect(null)}
-          returnFocusTo={modalReturnFocusRef.current}
-        />
-      )}
+      <Presence value={tombstoneInspect}>
+        {(inspect) => (
+          <TombstoneModal
+            entry={inspect.entry}
+            tombstone={inspect.tombstone}
+            tree={snapshot?.projected_tree ?? null}
+            onClose={() => setTombstoneInspect(null)}
+            returnFocusTo={modalReturnFocusRef.current}
+          />
+        )}
+      </Presence>
     </div>
     </ContextMenuProvider>
   );

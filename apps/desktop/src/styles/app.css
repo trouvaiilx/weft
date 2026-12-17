@@ -185,6 +185,68 @@ kbd {
   }
 }
 
+@keyframes weft-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/*
+ * Exits play the entrance in reverse, on --dur-exit. Presence.tsx (and the
+ * review drawer) wait for keyframes named *-out before unmounting, so every
+ * exit keyframe keeps that suffix.
+ */
+@keyframes weft-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes weft-pop-out {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+@keyframes weft-modal-out {
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+
+@keyframes weft-drawer-out {
+  to {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+/* A Presence wrapper adds no box; it only marks its surface open or closing. */
+.presence {
+  display: contents;
+}
+
+.presence[data-presence="closing"] .modal-backdrop {
+  animation: weft-fade-out var(--dur-exit) var(--ease-out) forwards;
+}
+
+.presence[data-presence="closing"] .modal-panel,
+.presence[data-presence="closing"] .settings-dialog {
+  animation: weft-modal-out var(--dur-exit) var(--ease-out) forwards;
+}
+
+/* Menus shrink back towards the corner they opened from (inline transform-origin). */
+.presence[data-presence="closing"] .context-menu {
+  animation: weft-pop-out var(--dur-exit) var(--ease-out) forwards;
+}
+
 @keyframes weft-spin {
   to {
     transform: rotate(360deg);
@@ -1674,6 +1736,16 @@ kbd {
   align-items: center;
   gap: 8px;
   padding: 8px 0;
+  animation: weft-fade-in var(--dur-menu) var(--ease-out);
+}
+
+/* The drawer slides in from the right edge and back out before it collapses. */
+.review-drawer:not(.review-drawer--collapsed) {
+  animation: weft-drawer-in var(--dur-enter) var(--ease-out);
+}
+
+.review-drawer[data-closing="true"] {
+  animation: weft-drawer-out var(--dur-exit) var(--ease-out) forwards;
 }
 
 .review-drawer-header {
