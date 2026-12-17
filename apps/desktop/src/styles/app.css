@@ -3424,6 +3424,62 @@ kbd {
 }
 
 /*
+ * Full title for truncated text (TruncationTooltip.tsx): a dark pill beside the
+ * row, vertically centred on it (below inline text such as the title bar). It
+ * eases in from the row's side and leaves faster than it arrives.
+ * `width: max-content` keeps its measured size independent of where it sits.
+ */
+.truncation-tooltip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 130;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 16px));
+  padding: 4px 12px;
+  border-radius: 14px;
+  background: var(--tooltip-bg);
+  box-shadow: var(--tooltip-shadow);
+  color: var(--tooltip-ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(-4px);
+  transition:
+    opacity var(--dur-exit) var(--ease-out),
+    transform var(--dur-exit) var(--ease-out),
+    visibility 0s linear var(--dur-exit);
+}
+
+.truncation-tooltip[data-side="left"] {
+  transform: translateX(4px);
+}
+
+.truncation-tooltip[data-side="bottom"] {
+  transform: translateY(-4px);
+}
+
+.truncation-tooltip[data-side="top"] {
+  transform: translateY(4px);
+}
+
+/* Hoverable once open, so the pointer can rest on it to read (WCAG 1.4.13). */
+.truncation-tooltip[data-state="open"] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  pointer-events: auto;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out),
+    visibility 0s;
+}
+
+/*
  * Theme change as a water droplet (themeTransition.ts): the new theme's
  * snapshot is revealed through a radial mask that grows from the click point,
  * its soft edge widening with the radius.

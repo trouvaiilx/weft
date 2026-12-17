@@ -11,6 +11,7 @@ import { ReviewDigestPanel } from "./components/ReviewDigestPanel";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { TitleBar } from "./components/TitleBar";
 import { TombstoneModal } from "./components/TombstoneModal";
+import { TruncationTooltip } from "./components/TruncationTooltip";
 import { WorkspaceSidebar } from "./components/WorkspaceSidebar";
 import { ZoomIndicator, usePageZoom } from "./components/ZoomIndicator";
 import type { EditorCommandKind, SectionMenuActions } from "./components/sectionMenu";
@@ -1021,6 +1022,8 @@ export function App() {
         nonce={zoomHudNonce}
         onReset={() => changeZoom(1)}
       />
+
+      <TruncationTooltip />
 
       {errorBanner && (
         <div className="workspace-alert" role="alert" inert={workspaceInert}>

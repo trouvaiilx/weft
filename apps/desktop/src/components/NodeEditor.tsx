@@ -606,13 +606,21 @@ function NodeEditorDetail({
       <div className="node-editor-inner">
         <div className="editor-meta-row">
           <nav className="editor-breadcrumb" aria-label="Section path">
-            <span className="editor-breadcrumb-doc">{docTitle ?? "Document"}</span>
+            <span
+              className="editor-breadcrumb-doc"
+              data-truncate=""
+              data-truncate-placement="bottom"
+            >
+              {docTitle ?? "Document"}
+            </span>
             {breadcrumb.map((crumb, index) => (
               <span key={crumb.id} className="editor-breadcrumb-step">
                 <ChevronRight size={12} aria-hidden="true" />
                 <button
                   type="button"
                   className="editor-breadcrumb-btn"
+                  data-truncate=""
+                  data-truncate-placement="bottom"
                   aria-current={index === breadcrumb.length - 1 ? "page" : undefined}
                   onClick={() => onSelectNode(crumb.id)}
                 >

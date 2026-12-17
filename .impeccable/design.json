@@ -235,6 +235,16 @@
         "name": "dark-modal",
         "value": "0 0 0 1px rgba(255, 255, 255, 0.06), 0 24px 64px rgba(0, 0, 0, 0.6)",
         "purpose": "Modal dialogs (dark)."
+      },
+      {
+        "name": "tooltip",
+        "value": "0 0 0 1px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.16)",
+        "purpose": "Truncation tooltip pill (light)."
+      },
+      {
+        "name": "dark-tooltip",
+        "value": "0 0 0 1px rgba(255, 255, 255, 0.1), 0 8px 24px rgba(0, 0, 0, 0.5)",
+        "purpose": "Truncation tooltip pill (dark): the hairline keeps it apart from the dark surfaces."
       }
     ],
     "motion": [
@@ -252,6 +262,11 @@
         "name": "entrance",
         "value": "280ms cubic-bezier(0.22, 1, 0.36, 1)",
         "purpose": "Editor column, modals and digest cards (40ms stagger, max six)."
+      },
+      {
+        "name": "exit",
+        "value": "120ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Leaving is quicker than arriving: closing tooltips, menus, popovers and dialogs."
       },
       {
         "name": "theme-droplet",
@@ -341,6 +356,14 @@
       "description": "Confirms removing a document from this computer only: names it, says peers keep their copies and that it can't be undone, offers Export .weft first… in a sunken inline panel, and starts focus on Cancel. Solid red only on the confirming button.",
       "html": "<div class=\"ds-dialog\" role=\"alertdialog\" aria-modal=\"true\" aria-labelledby=\"ds-del-title\"><h2 id=\"ds-del-title\">Delete “Field Notes” from this computer?</h2><p>It is removed from this computer only. Peers who already have a copy keep theirs. This can’t be undone.</p><div class=\"ds-dialog-panel\"><span>To keep your own copy, export a .weft file first.</span><button type=\"button\" class=\"ds-dialog-btn\">Export .weft first…</button></div><div class=\"ds-dialog-footer\"><button type=\"button\" class=\"ds-dialog-btn\">Cancel</button><button type=\"button\" class=\"ds-dialog-btn ds-dialog-btn--danger\">Delete from this computer</button></div></div>",
       "css": ".ds-dialog { display: flex; flex-direction: column; gap: 16px; width: 480px; padding: 24px; border-radius: 12px; background: var(--surface-popover, #ffffff); color: var(--ink-primary, #171717); box-shadow: 0 0 0 1px rgba(0,0,0,.04), 0 24px 56px rgba(0,0,0,.16); font: 400 13px var(--font-sans, \"Segoe UI\", sans-serif); } .ds-dialog h2 { margin: 0; font: 600 18px/1.3 var(--font-display, \"Segoe UI\", sans-serif); overflow-wrap: anywhere; } .ds-dialog p { margin: 0; line-height: 1.6; color: var(--ink-secondary, #525252); } .ds-dialog-panel { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 12px; border-radius: 8px; background: var(--surface-sunken, #f3f3f3); color: var(--ink-secondary, #525252); font-size: 12px; } .ds-dialog-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; } .ds-dialog-btn { height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--border-strong, #d4d4d4); background: var(--surface-elevated, #ffffff); color: var(--ink-primary, #171717); font: 500 13px var(--font-sans, \"Segoe UI\", sans-serif); } .ds-dialog-panel .ds-dialog-btn { height: 28px; padding: 0 10px; flex-shrink: 0; } .ds-dialog-btn--danger { border-color: var(--danger-fill, #dc2626); background: var(--danger-fill, #dc2626); color: #ffffff; }"
+    },
+    {
+      "name": "Truncation Tooltip",
+      "kind": "tooltip",
+      "refersTo": "truncation-tooltip",
+      "description": "The full title of a row cut off with an ellipsis: a dark pill 8px to the right of the row, vertically centred on it (below inline text such as the title bar and breadcrumb). Shows after 400ms on hover or keyboard focus, only when the text is truncated; the next row shows at once while one is open. Hoverable, closes on Escape, scroll or a press. Visual only (aria-hidden): the full title is already the row's accessible name.",
+      "html": "<div class=\"ds-tip-demo\"><div class=\"ds-tip-row\"><span class=\"ds-tip-row-title\">Frontend polish and UX improvements</span><span class=\"ds-tip-row-more\" aria-hidden=\"true\">⋯</span></div><div class=\"ds-tip\" aria-hidden=\"true\">Frontend polish and UX improvements</div></div>",
+      "css": ".ds-tip-demo { display: flex; align-items: center; gap: 8px; } .ds-tip-row { display: flex; align-items: center; gap: 6px; width: 200px; height: 32px; padding: 0 4px 0 8px; border-radius: 6px; background: rgba(0,0,0,.045); font: 500 13px var(--font-sans, \"Segoe UI\", sans-serif); color: var(--ink-primary, #171717); } .ds-tip-row-title { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } .ds-tip-row-more { color: var(--ink-muted, #6b6b6b); } .ds-tip { width: max-content; max-width: 360px; padding: 4px 12px; border-radius: 14px; background: var(--tooltip-bg, #262626); color: var(--tooltip-ink, #fafafa); box-shadow: 0 0 0 1px rgba(0,0,0,.06), 0 8px 24px rgba(0,0,0,.16); font: 400 13px/20px var(--font-sans, \"Segoe UI\", sans-serif); overflow-wrap: anywhere; }"
     }
   ],
   "narrative": {

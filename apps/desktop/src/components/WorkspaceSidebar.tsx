@@ -540,6 +540,7 @@ export function WorkspaceSidebar({
                   className="doc-row"
                   data-active={isActive ? "true" : undefined}
                   data-menu-open={menuOpen ? "true" : undefined}
+                  data-truncate-anchor=""
                 >
                   <button
                     ref={(el) => {
@@ -549,9 +550,9 @@ export function WorkspaceSidebar({
                     type="button"
                     className="doc-list-item"
                     data-doc-id={doc.doc_id}
+                    data-truncate-host=""
                     aria-current={isActive ? "true" : undefined}
                     aria-keyshortcuts={isMacPlatform() ? "F2 Meta+Backspace" : "F2 Delete"}
-                    title={doc.title}
                     onClick={() => onOpenDocument(doc.doc_id)}
                     onContextMenu={(event) => {
                       event.preventDefault();
@@ -571,7 +572,9 @@ export function WorkspaceSidebar({
                     }}
                   >
                     <FileText size={16} aria-hidden="true" className="doc-list-icon" />
-                    <span className="doc-list-title-text">{doc.title}</span>
+                    <span className="doc-list-title-text" data-truncate="">
+                      {doc.title}
+                    </span>
 
                     {studyMode === "Review" && unreviewedCount !== null && (
                       <span
