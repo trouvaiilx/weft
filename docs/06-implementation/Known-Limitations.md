@@ -147,7 +147,7 @@ related:
   - Deleting a document drops any of its body edits still waiting in the editor; nothing is saved for it afterwards, and late saves fail without an alert.
   - There is no Trash or undo. The confirmation offers `Export .weft first…`, and Cancel holds the initial focus.
   - The browser preview (`previewMock`) renames and deletes its seeded documents but does not recompute review digests, so its seeded document-rename card does not change when a title is edited there.
-- The frozen Stage 6 code baseline is now `86b547b`, Stage 6d's final code commit ([[Development-Log]] §5); `d65bdc2` had neither feature.
+- The frozen Stage 6 code baseline was `86b547b`, Stage 6d's final code commit ([[Development-Log]] §7); `d65bdc2` had neither feature. The UX polish pass re-recorded it as `dc63a67` ([[Development-Log]] §8.2), which keeps both features and changes only the frontend and the window configuration.
 
 ---
 
