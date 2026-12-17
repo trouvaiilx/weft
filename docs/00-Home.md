@@ -288,4 +288,5 @@ related:
 
 - [x] Stage 6d merged into `main` by the user (PR #5); co-author trailers removed from six Stage 6c commits by a user-approved rewrite and force push, with the vault's hashes updated (Item 1, `1be4633`; map in [[Change-Log]]).
 - [x] Steady zoom indicator: one mounted pill that updates in place, eases in and out, and counter-scales against native webview zoom (Item 2, `f186bde`).
-- [x] Full-title tooltip for truncated text: a dark pill beside document rows, outline rows, the title bar, breadcrumb, digest cards and LAN Sync rows, shown on hover or keyboard focus only when the text is cut off (Item 3).
+- [x] Full-title tooltip for truncated text: a dark pill beside document rows, outline rows, the title bar, breadcrumb, digest cards and LAN Sync rows, shown on hover or keyboard focus only when the text is cut off (Item 3, `9b2f246`).
+- [x] Resizable left sidebar: a WAI-ARIA window splitter on its right edge (drag, arrow keys, `Home`/`End`, double-click to reset), `200`–`480px`, kept as `weft.sidebarWidth` (Item 4).
