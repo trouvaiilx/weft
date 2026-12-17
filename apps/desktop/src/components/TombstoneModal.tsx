@@ -6,6 +6,7 @@ import {
   DigestContributorList,
   DigestRationaleList,
 } from "./ReviewDigestPanel";
+import { usePresence } from "./Presence";
 
 interface TombstoneModalProps {
   entry: DiffEntry | null;
@@ -26,8 +27,10 @@ export function TombstoneModal({
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const present = usePresence();
 
   useEffect(() => {
+    if (!present) return;
     const fallbackTarget =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
@@ -50,7 +53,7 @@ export function TombstoneModal({
       }
       previousFocusRef.current = null;
     };
-  }, [returnFocusTo]);
+  }, [returnFocusTo, present]);
 
   const nodeId = tombstone?.id ?? entry?.node_id ?? "";
   const title =

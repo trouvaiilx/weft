@@ -99,7 +99,12 @@ export function TitleBar({
       <span className="titlebar-separator" aria-hidden="true" />
 
       <div className="titlebar-drag-region" data-tauri-drag-region>
-        <span className="titlebar-doc-title" data-tauri-drag-region>
+        <span
+          className="titlebar-doc-title"
+          data-tauri-drag-region
+          data-truncate=""
+          data-truncate-placement="bottom"
+        >
           {activeDocTitle ?? "No document open"}
         </span>
       </div>

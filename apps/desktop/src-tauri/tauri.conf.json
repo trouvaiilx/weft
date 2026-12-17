@@ -14,10 +14,12 @@
       {
         "label": "main",
         "title": "Weft",
-        "width": 1280,
-        "height": 820,
+        "width": 1440,
+        "height": 900,
         "minWidth": 960,
         "minHeight": 620,
+        "center": true,
+        "preventOverflow": true,
         "decorations": false,
         "resizable": true
       }

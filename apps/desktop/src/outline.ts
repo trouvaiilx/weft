@@ -33,6 +33,19 @@ export function collectBranchIds(tree: ProjectedTree, rootId: NodeId | null): No
   return ids.filter((id) => (tree.nodes[id]?.children.length ?? 0) > 0);
 }
 
+/** The node's ancestors, nearest first (stops at a cycle or a missing parent). */
+export function ancestorsOf(tree: ProjectedTree, nodeId: NodeId): NodeId[] {
+  const ancestors: NodeId[] = [];
+  const seen = new Set<NodeId>([nodeId]);
+  let cursor = tree.nodes[nodeId]?.parent_id ?? null;
+  while (cursor && !seen.has(cursor) && tree.nodes[cursor]) {
+    seen.add(cursor);
+    ancestors.push(cursor);
+    cursor = tree.nodes[cursor].parent_id;
+  }
+  return ancestors;
+}
+
 export interface ReorderNeighbors {
   prevSibling: NodeId | null;
   nextSibling: NodeId | null;
