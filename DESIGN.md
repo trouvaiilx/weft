@@ -330,6 +330,7 @@ Two separate choices in Settings → Appearance, because operating the app and r
 - **Rows:** documents `32px`, outline `28px`, menu items `30px`; all spacing on the `4px` grid.
 - **Compact width (≤ `1120px`):** sidebar `240px`, drawer `304px`, editor padding `20px 24px 32px`.
 - **Compact height (≤ `760px`):** tighter editor padding and a `32vh` body minimum so the checkpoint stays above the fold at `1024×700`.
+- **Native window:** opens centred at `1440×900`, room for the sidebar, the full `720px` editor column and the review drawer side by side; on a smaller screen it shrinks to the work area (`preventOverflow`) rather than spilling past it, so the frameless title bar is always reachable. Minimum `960×620`, where the sidebar holds back to keep a `400px` editor and Settings still fits.
 
 ## Elevation & Depth
 
