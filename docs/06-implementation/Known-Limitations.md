@@ -2,7 +2,7 @@
 title: Known Limitations and Implementation Nuances
 status: Active
 created: 2026-12-10
-updated: 2026-12-17
+updated: 2026-12-20
 tags:
   - weft
   - stage-6
@@ -142,12 +142,12 @@ related:
   - Removing the renamed `docs/<id>.deleting.*` directory is best-effort. If Windows briefly holds a file in it, the directory stays on disk, invisible to the app, until the next start or document listing sweeps it.
   - Two people renaming at the same time keep both values in the CRDT; everyone sees the same deterministic winner until someone renames again.
 - **Confirmed digest and desktop boundaries (Tasks 3–5):**
-  - A document rename is reviewed against the reader's own review frontier, so the card runs from the title at their last `Mark reviewed` to the current title, and lists every author who wrote the title in that window, the reader included. Two authors in the window, or a title that did not survive (renamed and reverted, or lost to last-writer-wins), set `Compound / Conflict`.
+  - A document rename is reviewed against the reader's own review frontier, so its digest row runs from the title at their last `Mark reviewed` to the current title, and lists every author who wrote the title in that window, the reader included. Two authors in the window, or a title that did not survive (renamed and reverted, or lost to last-writer-wins), set the compound/conflict flag (the digest's `Conflict` pill).
   - A peer sees a rename only after syncing with someone who has it; an open LAN Sync catalog shows each peer's title as of the last fetch.
   - Deleting a document drops any of its body edits still waiting in the editor; nothing is saved for it afterwards, and late saves fail without an alert.
   - There is no Trash or undo. The confirmation offers `Export .weft first…`, and Cancel holds the initial focus.
-  - The browser preview (`previewMock`) renames and deletes its seeded documents but does not recompute review digests, so its seeded document-rename card does not change when a title is edited there.
-- The frozen Stage 6 code baseline was `86b547b`, Stage 6d's final code commit ([[Development-Log]] §7); `d65bdc2` had neither feature. The UX polish pass re-recorded it as `dc63a67` ([[Development-Log]] §8.2), and the truncation tooltip fixes as `e5eb6a0` (§8.3); both keep both features and change only the frontend and the window configuration.
+  - The browser preview (`previewMock`) renames and deletes its seeded documents but does not recompute review digests, so its seeded document-rename row does not change when a title is edited there.
+- The frozen Stage 6 code baseline was `86b547b`, Stage 6d's final code commit ([[Development-Log]] §7); `d65bdc2` had neither feature. The UX polish pass re-recorded it as `dc63a67` ([[Development-Log]] §8.2), the truncation tooltip fixes as `e5eb6a0` (§8.3), and the review digest list, checkpoint confirmation and pinned documents as `7a6ef26` (§8.4); all three keep both features and change only the frontend and the window configuration.
 
 ---
 
@@ -155,5 +155,6 @@ related:
 
 - **Per-installation, UI-only preferences:** Theme (`weft.themePreference`) and display preferences (`weft.displayPreferences`: interface font, document font, document text size, zoom, motion, contrast, relaxed spacing, row-action visibility) live in the WebView's `localStorage` for the installation. They are never written to the workspace, documents or sync state, never travel over LAN, and do not affect `Review`/`SilentMerge` behaviour or any Stage 7 measurement. `index.html` applies them before first paint; zoom is applied once the WebView API is available (Tauri `Webview::setZoom`, capability `core:webview:allow-set-webview-zoom`; CSS `zoom` on `#root` in the browser preview only).
 - **Bundled fonts are Latin subsets:** Inter, Literata, Atkinson Hyperlegible Next and OpenDyslexic ship as self-hosted Latin-subset WOFF2 files under `apps/desktop/public/fonts/` with their SIL OFL 1.1 licences. Text in other scripts falls back to the platform system font within the same stack. They are served from the app bundle, never a CDN, so `NFR-003` (offline availability) still holds; the default interface font remains the platform system font.
+- **Panel widths and pinned documents are per installation too:** the sidebar and review digest widths (`weft.sidebarWidth`, `weft.drawerWidth`) and pinned documents (`weft.pinnedDocuments`, a list of document ids) follow the same rule: `localStorage` only, never in a `.weft` export or over LAN, so a document opened on another computer is not pinned there. A pin is dropped when the document is deleted in this app; ids of documents that are gone otherwise stay in the list harmlessly and are never shown.
 - **Droplet theme transition depends on View Transitions:** WebView2 (Chromium) supports it; a WebView without `document.startViewTransition` (older WebKitGTK/WKWebView) switches the theme instantly, as does reduced motion.
 
