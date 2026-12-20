@@ -8,10 +8,13 @@ pub use state::{AppState, StudyMode, WorkspaceSnapshot};
 use tauri::{Manager, RunEvent, WindowEvent};
 use weft_core::PeerAddress;
 
-/// Launches the Tauri v2 desktop application shell over `AppState` and the 24 typed IPC commands.
+/// Launches the Tauri v2 desktop application shell over `AppState` and the 25 typed IPC commands.
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        // Opens link targets in the system browser (Stage 6e, `ADR-0010` §6); the capability
+        // scopes it to http, https and mailto URLs.
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let app_data_dir = app.path().app_data_dir()?;
             let workspace_dir = app_data_dir.join("workspace");
@@ -41,6 +44,7 @@ pub fn run() {
             commands::open_document,
             commands::add_node,
             commands::edit_node_body,
+            commands::edit_node_body_blocks,
             commands::rename_node,
             commands::delete_node_subtree,
             commands::move_node,

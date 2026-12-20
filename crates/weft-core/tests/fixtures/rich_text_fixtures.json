@@ -1,0 +1,128 @@
+[
+  {
+    "name": "headings and paragraphs",
+    "plain": "Plan\nIntro text\nDetails\nSmall",
+    "blocks": [
+      { "type": "heading", "level": 1, "parents": [], "spans": [{ "text": "Plan", "marks": {} }] },
+      { "type": "paragraph", "parents": [], "spans": [{ "text": "Intro text", "marks": {} }] },
+      { "type": "heading", "level": 2, "parents": [], "spans": [{ "text": "Details", "marks": {} }] },
+      { "type": "heading", "level": 3, "parents": [], "spans": [{ "text": "Small", "marks": {} }] }
+    ]
+  },
+  {
+    "name": "marks and links",
+    "plain": "bold italic struck code mixed site mail",
+    "blocks": [
+      {
+        "type": "paragraph",
+        "parents": [],
+        "spans": [
+          { "text": "bold", "marks": { "bold": true } },
+          { "text": " ", "marks": {} },
+          { "text": "italic", "marks": { "italic": true } },
+          { "text": " ", "marks": {} },
+          { "text": "struck", "marks": { "strike": true } },
+          { "text": " ", "marks": {} },
+          { "text": "code", "marks": { "code": true } },
+          { "text": " ", "marks": {} },
+          { "text": "mixed", "marks": { "bold": true, "italic": true } },
+          { "text": " ", "marks": {} },
+          { "text": "site", "marks": { "link": "https://example.org/a?b=c" } },
+          { "text": " ", "marks": {} },
+          { "text": "mail", "marks": { "bold": true, "link": "mailto:team@example.org" } }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "hard line breaks",
+    "plain": "first line\nsecond line\nnext block",
+    "blocks": [
+      {
+        "type": "paragraph",
+        "parents": [],
+        "spans": [
+          { "text": "first ", "marks": {} },
+          { "text": "line\nsecond", "marks": { "italic": true } },
+          { "text": " line", "marks": {} }
+        ]
+      },
+      { "type": "paragraph", "parents": [], "spans": [{ "text": "next block", "marks": {} }] }
+    ]
+  },
+  {
+    "name": "nested lists",
+    "plain": "one\ntwo\ntwo a\ntwo b\nstep 1\nthree\nafter",
+    "blocks": [
+      { "type": "unordered-list-item", "parents": [], "spans": [{ "text": "one", "marks": {} }] },
+      { "type": "unordered-list-item", "parents": [], "spans": [{ "text": "two", "marks": {} }] },
+      {
+        "type": "unordered-list-item",
+        "parents": ["unordered-list-item"],
+        "spans": [{ "text": "two a", "marks": {} }]
+      },
+      {
+        "type": "unordered-list-item",
+        "parents": ["unordered-list-item"],
+        "spans": [{ "text": "two b", "marks": {} }]
+      },
+      {
+        "type": "ordered-list-item",
+        "parents": ["unordered-list-item", "unordered-list-item"],
+        "spans": [{ "text": "step 1", "marks": { "code": true } }]
+      },
+      { "type": "unordered-list-item", "parents": [], "spans": [{ "text": "three", "marks": {} }] },
+      { "type": "paragraph", "parents": [], "spans": [{ "text": "after", "marks": {} }] }
+    ]
+  },
+  {
+    "name": "paragraphs inside list items",
+    "plain": "item\nmore about the item\nnumbered",
+    "blocks": [
+      { "type": "unordered-list-item", "parents": [], "spans": [{ "text": "item", "marks": {} }] },
+      {
+        "type": "paragraph",
+        "parents": ["unordered-list-item"],
+        "spans": [{ "text": "more about the item", "marks": {} }]
+      },
+      { "type": "ordered-list-item", "parents": [], "spans": [{ "text": "numbered", "marks": {} }] }
+    ]
+  },
+  {
+    "name": "quotes with lists and headings",
+    "plain": "Quoted\nsaid this\npoint\n\nout",
+    "blocks": [
+      { "type": "heading", "level": 2, "parents": ["blockquote"], "spans": [{ "text": "Quoted", "marks": {} }] },
+      { "type": "paragraph", "parents": ["blockquote"], "spans": [{ "text": "said this", "marks": { "italic": true } }] },
+      { "type": "ordered-list-item", "parents": ["blockquote"], "spans": [{ "text": "point", "marks": {} }] },
+      { "type": "paragraph", "parents": ["blockquote"], "spans": [] },
+      { "type": "paragraph", "parents": [], "spans": [{ "text": "out", "marks": {} }] }
+    ]
+  },
+  {
+    "name": "empty blocks and an empty list item",
+    "plain": "\n\ntext\n",
+    "blocks": [
+      { "type": "paragraph", "parents": [], "spans": [] },
+      { "type": "heading", "level": 1, "parents": [], "spans": [] },
+      { "type": "unordered-list-item", "parents": [], "spans": [{ "text": "text", "marks": {} }] },
+      { "type": "unordered-list-item", "parents": [], "spans": [] }
+    ]
+  },
+  {
+    "name": "non-ASCII text",
+    "plain": "Café 👍 e\u0301\n日本語",
+    "blocks": [
+      {
+        "type": "paragraph",
+        "parents": [],
+        "spans": [
+          { "text": "Café ", "marks": {} },
+          { "text": "👍", "marks": { "bold": true } },
+          { "text": " e\u0301", "marks": {} }
+        ]
+      },
+      { "type": "heading", "level": 1, "parents": [], "spans": [{ "text": "日本語", "marks": {} }] }
+    ]
+  }
+]

@@ -2,7 +2,7 @@
 title: Source Register
 status: Confirmed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-21
 tags:
   - weft
   - stage-1
@@ -14,13 +14,14 @@ related:
   - "[[Literature-Review]]"
   - "[[Related-Systems-Review]]"
   - "[[Documentation-Conventions]]"
+  - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
 ---
 
 # Source Register
 
-> **Status:** `Confirmed` (All 28 entries verified via live web queries against primary bibliographic records, DOIs, official crate registries, and vendor documentation; recorded access date: **`2026-12-09`**)
+> **Status:** `Confirmed` (All 33 entries verified via live web queries against primary bibliographic records, DOIs, official crate and package registries, and vendor documentation; recorded access date: **`2026-12-09`** for `SRC-01`–`SRC-28` and **`2026-12-21`** for `SRC-29`–`SRC-33`, added for Stage 6e)
 
-This register provides the single canonical bibliography (`SRC-01`–`SRC-28`) cited across [[Literature-Review]], [[Related-Systems-Review]], and downstream Stage 2–7 documents. No unverified citations appear in this register.
+This register provides the single canonical bibliography (`SRC-01`–`SRC-33`) cited across [[Literature-Review]], [[Related-Systems-Review]], and downstream Stage 2–7 documents. No unverified citations appear in this register.
 
 ---
 
@@ -56,6 +57,11 @@ This register provides the single canonical bibliography (`SRC-01`–`SRC-28`) c
 | **SRC-26** | Notion Labs, Inc. | 2026 docs | *Notion Help Center: Page History & Offline Mode* | notion.com/help | https://www.notion.com/help | 2026-12-09 | Tier 2 |
 | **SRC-27** | Google LLC | 2026 docs | *Google Docs Editors Help: Version History, Offline Editing & Suggesting Mode* | support.google.com | https://support.google.com/docs | 2026-12-09 | Tier 2 |
 | **SRC-28** | Obsidian / Dynalist Inc. | 2026 docs | *Obsidian Help: Obsidian Sync Version History, File Recovery Plugin & Local Markdown Vault* | help.obsidian.md | https://help.obsidian.md/ | 2026-12-09 | Tier 2 |
+| **SRC-29** | Haverbeke, Marijn & ProseMirror contributors | 2026 docs / `prosemirror-view` `v1.44.4` | *ProseMirror Guide* (MIT) | prosemirror.net / npm | https://prosemirror.net/docs/guide/ | 2026-12-21 | Tier 2 |
+| **SRC-30** | Tiptap GmbH (ueberdosis) & contributors | `v3.35.3` | *Tiptap Editor Docs: Install the Editor; `@tiptap/*` packages* (MIT) | tiptap.dev / npm / GitHub | https://tiptap.dev/docs/editor/getting-started/install / https://github.com/ueberdosis/tiptap | 2026-12-21 | Tier 2 |
+| **SRC-31** | Automerge Contributors | `v0.12.0` | *`automerge` Rich Text API: `Transactable::{mark, split_block, update_spans, update_text}` and `tests/block_tests.rs`* (MIT) | docs.rs / crates.io source | https://docs.rs/automerge/0.12.0/automerge/transaction/trait.Transactable.html | 2026-12-21 | Tier 2 |
+| **SRC-32** | Litt, Lim, Kleppmann, van Hardenberg | 2022 | *Peritext: A CRDT for Collaborative Rich Text Editing* | Proc. ACM Hum.-Comput. Interact. (PACMHCI), Vol. 6, CSCW2, Article 531 | `10.1145/3555644` / https://www.inkandswitch.com/peritext/ | 2026-12-21 | Tier 1 |
+| **SRC-33** | Tauri Programme | `v2.7.3` | *Tauri v2 Opener Plugin (`tauri-plugin-opener`, `@tauri-apps/plugin-opener`)* (MIT OR Apache-2.0) | v2.tauri.app / crates.io / npm | https://v2.tauri.app/plugin/opener/ | 2026-12-21 | Tier 2 |
 
 ---
 
@@ -128,3 +134,19 @@ This register provides the single canonical bibliography (`SRC-01`–`SRC-28`) c
   - **Relevance:** Real-time cloud editor baseline illustrating offline cache fragility and synchronous-first history limitations.
 - **SRC-28 — Obsidian Help:** Obsidian / Dynalist Inc. Official documentation on local Markdown vault ownership, Obsidian Sync Version History (paid server-side sync), and the device-local File Recovery core plugin (plus community Git plugin workflows). URL: https://help.obsidian.md/ (Accessed `2026-12-09`).
   - **Relevance:** Local-first plain-text/Markdown baseline lacking native CRDT convergence, structural move semantics, and peer-attributed catch-up digests.
+
+
+### Group E: Stage 6e Rich-Text Editor Sources (`SRC-29`..`SRC-33`)
+
+Added on `2026-12-21` for the Stage 6e section body editor ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]).
+
+- **SRC-29 — ProseMirror Guide:** Marijn Haverbeke and ProseMirror contributors. *ProseMirror Guide*: documents and schemas, the editor state, transactions made of steps, and decorations. The packages are MIT-licensed (`prosemirror-view` `v1.44.4` on npm). URL: https://prosemirror.net/docs/guide/ (Accessed `2026-12-21`).
+  - **Relevance:** The editor model under Weft's section body: a schema-checked document, transactions as steps (so a remote change can be applied as one minimal replace step that keeps the caret and undo history), and decorations for find highlights.
+- **SRC-30 — Tiptap Editor (`v3.35.3`):** Tiptap GmbH (ueberdosis) and contributors. *Install the Editor* and the `@tiptap/core`, `@tiptap/react`, `@tiptap/pm`, `@tiptap/starter-kit`, `@tiptap/extensions` packages (`v3.35.3`, MIT License per npm registry metadata). URLs: https://tiptap.dev/docs/editor/getting-started/install | https://github.com/ueberdosis/tiptap (Accessed `2026-12-21`).
+  - **Relevance:** The React bindings and extensions (StarterKit, Link, Placeholder) Weft uses over ProseMirror. Weft keeps the document in `weft-core`, so no Tiptap collaboration or cloud service is used.
+- **SRC-31 — `automerge` Rich Text API (`v0.12.0`):** Automerge Contributors. The `Transactable` trait in `automerge` `v0.12.0` (MIT) lists `mark`, `unmark`, `split_block`, `join_block`, `replace_block`, `update_spans` and `update_text`; the crate's own `tests/block_tests.rs` uses block maps `{type, parents, attrs}`. URL: https://docs.rs/automerge/0.12.0/automerge/transaction/trait.Transactable.html (Accessed `2026-12-21`). The Automerge website's rich-text schema page could not be loaded on that date, so the block convention was checked against the published crate source instead.
+  - **Relevance:** The storage API for native rich section text: marks and block markers in the existing body `Text`, so concurrent formatting merges with no Weft-specific merge code (`FR-036`).
+- **SRC-32 — Litt, Lim, Kleppmann & van Hardenberg (2022):** Geoffrey Litt, Sarah Lim, Martin Kleppmann and Peter van Hardenberg. *Peritext: A CRDT for Collaborative Rich Text Editing*. Proceedings of the ACM on Human-Computer Interaction (PACMHCI), Vol. 6, Issue CSCW2, Article 531, November 2022. DOI: `10.1145/3555644`. Ink & Switch essay: https://www.inkandswitch.com/peritext/ (Accessed `2026-12-21`).
+  - **Relevance:** Explains why inline formatting must be stored as marks anchored to characters with expand rules, rather than as markup characters in plain text, so that concurrent bold, links and edits merge as users expect. Automerge's marks follow this design.
+- **SRC-33 — Tauri v2 Opener Plugin (`v2.7.3`):** Tauri Programme. *Opener* plugin docs: Rust crate `tauri-plugin-opener`, JavaScript `openUrl` from `@tauri-apps/plugin-opener` (`v2.7.3`, MIT OR Apache-2.0), and the `opener:allow-open-url` permission with glob `url` scopes. URL: https://v2.tauri.app/plugin/opener/ (Accessed `2026-12-21`).
+  - **Relevance:** Lets a section link open in the system browser while the capability limits it to `http`, `https` and `mailto` URLs (`FR-035`, `AC-050`).

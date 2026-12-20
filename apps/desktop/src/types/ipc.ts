@@ -24,13 +24,45 @@ export interface DocumentSummary {
   shared_for_session: boolean;
 }
 
+/** A block's own type in a rich body (Stage 6e, `ADR-0010` §2). */
+export type BlockType = "paragraph" | "heading" | "unordered-list-item" | "ordered-list-item";
+
+/** A container a block sits in, outermost first. */
+export type ParentKind = "unordered-list-item" | "ordered-list-item" | "blockquote";
+
+/** Inline formats of a run; absent keys are off. */
+export interface InlineMarks {
+  bold?: boolean;
+  italic?: boolean;
+  strike?: boolean;
+  code?: boolean;
+  /** Link target: an http, https or mailto address. */
+  link?: string;
+}
+
+export interface InlineSpan {
+  text: string;
+  marks: InlineMarks;
+}
+
+export interface BodyBlock {
+  type: BlockType;
+  /** 1..=3 for a heading; absent otherwise. */
+  level?: number;
+  parents: ParentKind[];
+  spans: InlineSpan[];
+}
+
 export interface ProjectedNode {
   id: NodeId;
   parent_id: NodeId | null;
   raw_parent_id: NodeId | null;
   order_key: string;
   title: string;
+  /** Plain text; for a rich body, its block texts joined with "\n". */
   body: string;
+  /** The body's blocks once someone has formatted it; null or absent for a plain body. */
+  body_blocks?: BodyBlock[] | null;
   children: NodeId[];
   rescued: boolean;
   cycle_broken: boolean;
@@ -81,6 +113,8 @@ export type SemanticFacet =
       Edit: {
         before_excerpt: string;
         after_excerpt: string;
+        /** Text present before and after is formatted differently (Stage 6e, `FR-036`). */
+        formatting_changed?: boolean;
       };
     }
   | {

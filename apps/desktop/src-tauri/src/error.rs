@@ -224,6 +224,18 @@ fn safe_invalid_operation_message(raw: &str) -> &'static str {
         }
         "export path cannot be blank" => "Export file path cannot be blank.",
         "import path cannot be blank" => "Import file path cannot be blank.",
+        // Stage 6e rich bodies (`weft_core::rich_text`, `FR-035`).
+        "a heading needs a level from 1 to 3" => "A heading needs a level from 1 to 3.",
+        "only a heading has a level" => "Only a heading has a level.",
+        "a block can be nested at most 6 levels deep" => {
+            "A block can be nested at most 6 levels deep."
+        }
+        "a link must be an http, https or mailto address of at most 2048 characters" => {
+            "A link must be a web (http, https) or email (mailto) address of at most 2,048 characters."
+        }
+        "node body has formatting; edit it as blocks" => {
+            "This section has formatting; edit it in the section editor."
+        }
         _ => "The requested operation is invalid in the current state.",
     }
 }

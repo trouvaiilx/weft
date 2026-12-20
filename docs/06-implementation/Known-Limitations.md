@@ -2,7 +2,7 @@
 title: Known Limitations and Implementation Nuances
 status: Active
 created: 2026-12-10
-updated: 2026-12-20
+updated: 2026-12-21
 tags:
   - weft
   - stage-6
@@ -10,6 +10,7 @@ tags:
   - stage-6b
   - stage-6c
   - stage-6d
+  - stage-6e
   - limitations
   - risk-notes
 related:
@@ -30,6 +31,8 @@ related:
   - "[[2026-12-10-stage-6c-desktop-app]]"
   - "[[2026-12-17-stage-6d-document-lifecycle]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
+  - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
+  - "[[2026-12-21-stage-6e-prosemirror-editor]]"
 ---
 
 # Known Limitations and Implementation Nuances
@@ -121,7 +124,7 @@ related:
 
 ## 13. Standalone Browser Preview Fixture (`window.__TAURI_INTERNALS__` Absent)
 
-- **Preview Mock Isolated Outside Tauri Runtime (`Confirmed`):** In `apps/desktop/src/api/weftClient.ts`, `callCommand`, `pickExportPath`, `pickImportPath`, and window controls fall back to in-memory `apps/desktop/src/api/previewMock.ts` strictly when `window.__TAURI_INTERNALS__` is absent—used only for headless browser UI inspection (`vite preview` + `.impeccable/review/*.png` captures) and standalone browser preview. Inside Tauri (`__TAURI_INTERNALS__` present), all 22 IPC commands delegate to `weft-desktop` (`weft-core` / `weft-sync`), and `previewMock.ts` is never used for empirical correctness, sync, or Stage 7 results.
+- **Preview Mock Isolated Outside Tauri Runtime (`Confirmed`):** In `apps/desktop/src/api/weftClient.ts`, `callCommand`, `pickExportPath`, `pickImportPath`, and window controls fall back to in-memory `apps/desktop/src/api/previewMock.ts` strictly when `window.__TAURI_INTERNALS__` is absent—used only for headless browser UI inspection (`vite preview` + `.impeccable/review/*.png` captures) and standalone browser preview. Inside Tauri (`__TAURI_INTERNALS__` present), all 25 IPC commands (Stage 6e count) delegate to `weft-desktop` (`weft-core` / `weft-sync`), and `previewMock.ts` is never used for empirical correctness, sync, or Stage 7 results.
 
 ---
 
@@ -158,3 +161,14 @@ related:
 - **Panel widths and pinned documents are per installation too:** the sidebar and review digest widths (`weft.sidebarWidth`, `weft.drawerWidth`) and pinned documents (`weft.pinnedDocuments`, a list of document ids) follow the same rule: `localStorage` only, never in a `.weft` export or over LAN, so a document opened on another computer is not pinned there. A pin is dropped when the document is deleted in this app; ids of documents that are gone otherwise stay in the list harmlessly and are never shown.
 - **Droplet theme transition depends on View Transitions:** WebView2 (Chromium) supports it; a WebView without `document.startViewTransition` (older WebKitGTK/WKWebView) switches the theme instantly, as does reduced motion.
 
+---
+
+## 17. Rich Section Text (`Stage 6e — Planned`)
+
+- **Status (`Proposed`, user decision `2026-12-21`):** the rich-text non-goal is amended ([[Scope-and-Boundaries]] §3.1) and Stage 6e is in progress ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]). These limits are expected from the design; each is to be confirmed or corrected when its task lands. Task 3 (the `weft-core` model) confirmed the concurrent-split limit and found the edge-typing one below.
+- **Same version on every computer:** a build from before Stage 6e reads a formatted body as plain text with object-replacement characters, and editing it there removes the block markers. Everyone sharing a document should run a Stage 6e build before anyone formats a section. The `.weft` format version and the `/weft/v1` sync protocol are unchanged, so nothing refuses the older build.
+- **Adjacent lists and quotes merge:** two lists of the same kind, or two quotes, with nothing between them are stored as one, because blocks carry only their own type and parents. A paragraph between them keeps them apart.
+- **Type change of an empty block (confirmed in Task 4):** turning an empty paragraph into a heading or list item has no character to compare, so it is not reported as `formatting changed` in the review digest. The section still appears as an `edit` when its body was touched, flagged as churn if nothing else changed.
+- **Concurrent splits (confirmed in Task 3):** two people pressing Enter at the same place at the same time can leave an extra empty paragraph after the merge. It is a normal paragraph that either can delete. The same happens when two people format the same plain section for the first time at the same time: each turns its line breaks into block markers, so the merge can hold an empty paragraph where both did (`rich_text_tests::concurrent_first_formatting_on_two_peers_converges`).
+- **Typing at the edge of a run while someone formats it (found in Task 3):** text one person types right after a word at the same time as another person makes that word bold or a link may stay unformatted after the merge. Every replica shows the same result (`rich_text_tests::concurrent_typing_beside_formatted_runs_converges`). Typing after formatted text in your own editor continues the format as usual.
+- **Formatting stays in the body:** the title stays plain text and the rationale note stays plain text, by user decision.

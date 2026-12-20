@@ -480,20 +480,34 @@ function FacetDetailBlock({
   }
 
   if ("Edit" in facet) {
+    const { before_excerpt, after_excerpt, formatting_changed } = facet.Edit;
+    // Stage 6e (FR-036): a formatting change is part of the edit. When only the
+    // formatting changed, the text is shown once.
+    const formattingOnly = !!formatting_changed && before_excerpt === after_excerpt;
     return (
       <div className="digest-excerpts">
-        <div className="digest-excerpt digest-excerpt--before">
-          <span className="digest-excerpt-tag">Before</span>
-          <p className="digest-excerpt-text">
-            {facet.Edit.before_excerpt || "(empty)"}
+        {formatting_changed && (
+          <p className="digest-format-note">
+            {formattingOnly ? "Formatting changed; the text is the same" : "Formatting changed"}
           </p>
-        </div>
-        <div className="digest-excerpt digest-excerpt--after">
-          <span className="digest-excerpt-tag">After</span>
-          <p className="digest-excerpt-text">
-            {facet.Edit.after_excerpt || "(empty)"}
-          </p>
-        </div>
+        )}
+        {formattingOnly ? (
+          <div className="digest-excerpt">
+            <span className="digest-excerpt-tag">Text</span>
+            <p className="digest-excerpt-text">{after_excerpt || "(empty)"}</p>
+          </div>
+        ) : (
+          <>
+            <div className="digest-excerpt digest-excerpt--before">
+              <span className="digest-excerpt-tag">Before</span>
+              <p className="digest-excerpt-text">{before_excerpt || "(empty)"}</p>
+            </div>
+            <div className="digest-excerpt digest-excerpt--after">
+              <span className="digest-excerpt-tag">After</span>
+              <p className="digest-excerpt-text">{after_excerpt || "(empty)"}</p>
+            </div>
+          </>
+        )}
       </div>
     );
   }

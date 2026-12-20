@@ -22,7 +22,9 @@ import { getErrorMessage } from "../api/weftClient";
 import type { EditorCommand } from "../App";
 import type { FindHighlight } from "../find";
 import { collectSubtreeIds, reorderNeighbors, siblingsOf } from "../outline";
-import type { DocumentId, NodeId, ProjectedNode, ProjectedTree } from "../types/ipc";
+import { bodyBlocksOf } from "../richText";
+import type { BodyBlock, DocumentId, NodeId, ProjectedNode, ProjectedTree } from "../types/ipc";
+import { BodyEditor } from "./BodyEditor";
 import { menuPositionFromEvent, useContextMenu } from "./ContextMenu";
 import { FieldHighlights } from "./FindHighlights";
 import { ParentPicker, type ParentOption } from "./ParentPicker";
@@ -44,7 +46,7 @@ interface NodeEditorProps {
     title: string,
     afterSibling?: NodeId | null
   ) => Promise<void>;
-  onEditBody: (nodeId: NodeId, body: string) => Promise<void>;
+  onEditBody: (nodeId: NodeId, blocks: BodyBlock[]) => Promise<void>;
   onRenameNode: (nodeId: NodeId, title: string) => Promise<void>;
   onDeleteSubtree: (nodeId: NodeId) => Promise<void>;
   onMoveNode: (nodeId: NodeId, newParent: NodeId | null) => Promise<void>;
@@ -309,16 +311,16 @@ function NodeEditorDetail({
 }: NodeEditorDetailProps) {
   const { openMenu, openOwner } = useContextMenu();
   const titleInputRef = useRef<HTMLInputElement>(null);
-  const bodyRef = useRef<HTMLTextAreaElement>(null);
   const deleteCancelRef = useRef<HTMLButtonElement>(null);
   const [draftTitle, setDraftTitle] = useState(node.title);
-  const [draftBody, setDraftBody] = useState(node.body);
+  // The body as blocks (Stage 6e): the node's rich blocks, or a paragraph per line.
+  const [draftBlocks, setDraftBlocks] = useState(() => bodyBlocksOf(node));
   const findHere = find?.current?.nodeId === node.id ? find.current : null;
   const findTitleCurrent = findHere?.field === "title" ? findHere.occurrence : null;
   const findBodyCurrent = findHere?.field === "body" ? findHere.occurrence : null;
 
   const prevPropTitleRef = useRef(node.title);
-  const prevPropBodyRef = useRef(node.body);
+  const prevPropBodyRef = useRef(node.body_blocks ?? node.body);
   const bodyEditSeqRef = useRef(0);
   const bodyDirtyRef = useRef(false);
   const titleEditSeqRef = useRef(0);
@@ -343,13 +345,14 @@ function NodeEditorDetail({
   }, [node.title]);
 
   useEffect(() => {
-    if (node.body !== prevPropBodyRef.current) {
-      prevPropBodyRef.current = node.body;
+    const incoming = node.body_blocks ?? node.body;
+    if (incoming !== prevPropBodyRef.current) {
+      prevPropBodyRef.current = incoming;
       if (!bodyDirtyRef.current) {
-        setDraftBody(node.body);
+        setDraftBlocks(bodyBlocksOf(node));
       }
     }
-  }, [node.body]);
+  }, [node]);
 
   const [saveIndicator, setSaveIndicator] = useState<
     "idle" | "saving" | "saved" | "error"
@@ -450,13 +453,13 @@ function NodeEditorDetail({
     }
   }
 
-  async function handleBodyChange(nextBody: string) {
+  async function handleBodyChange(nextBlocks: BodyBlock[]) {
     const seq = ++bodyEditSeqRef.current;
     bodyDirtyRef.current = true;
-    setDraftBody(nextBody);
+    setDraftBlocks(nextBlocks);
     setSaveIndicator("saving");
     try {
-      await onEditBody(node.id, nextBody);
+      await onEditBody(node.id, nextBlocks);
       if (!mountedRef.current || seq !== bodyEditSeqRef.current) {
         return;
       }
@@ -541,8 +544,8 @@ function NodeEditorDetail({
   function handleEditorContextMenu(event: ReactMouseEvent<HTMLElement>) {
     if (!sectionMenuActions || event.defaultPrevented) return;
     const target = event.target as Element;
-    // Text fields and selected text get the edit menu from the provider.
-    if (target.closest("input, textarea, select")) return;
+    // Text fields, the body editor and selected text get the edit menu from the provider.
+    if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
     if ((window.getSelection()?.toString() ?? "").trim() !== "") return;
     event.preventDefault();
     openMenu({
@@ -669,7 +672,7 @@ function NodeEditorDetail({
               <button
                 type="button"
                 className="btn btn-sm"
-                onClick={() => void handleBodyChange(draftBody)}
+                onClick={() => void handleBodyChange(draftBlocks)}
               >
                 Retry
               </button>
@@ -688,7 +691,6 @@ function NodeEditorDetail({
                 text={draftTitle}
                 query={find.query}
                 current={findTitleCurrent}
-                kind="title"
               />
             )}
             <input
@@ -927,26 +929,12 @@ function NodeEditorDetail({
           </div>
         )}
 
-        <div className="editor-body-wrap" data-find={find ? "true" : undefined}>
-          <label htmlFor="node-body-editor" className="sr-only">
-            Node content
-          </label>
-          {find && (
-            <FieldHighlights
-              fieldRef={bodyRef}
-              text={draftBody}
-              query={find.query}
-              current={findBodyCurrent}
-              kind="body"
-            />
-          )}
-          <textarea
-            ref={bodyRef}
-            id="node-body-editor"
-            className="editor-body-textarea"
-            value={draftBody}
-            placeholder="Write this section in plain text"
-            onChange={(e) => void handleBodyChange(e.target.value)}
+        <div className="editor-body-wrap">
+          <BodyEditor
+            value={draftBlocks}
+            onChange={(next) => void handleBodyChange(next)}
+            placeholder="Write this section"
+            find={find ? { query: find.query, current: findBodyCurrent } : null}
           />
         </div>
 

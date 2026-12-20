@@ -1705,13 +1705,119 @@ kbd {
   width: 100%;
 }
 
-.editor-body-textarea {
+/*
+ * Formatting toolbar (Stage 6e, FR-035): one row of icon buttons above the
+ * section text, kept in view while the text scrolls. A pressed button
+ * (aria-pressed) carries the accent tint.
+ */
+.format-toolbar-wrap {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0 -8px 4px;
+  padding: 4px 0;
+  background: var(--editor-bg);
+}
+
+/*
+ * Each group leads with the 9px hairline divider (1px line, 4px either side).
+ * The toolbar is pulled 9px left and its left 6px clipped, so the divider that
+ * starts a line (the first group's, or a group that wrapped) is hidden while
+ * a focus ring at the line start still shows.
+ */
+.format-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  margin-left: -9px;
+  clip-path: inset(-6px -6px -6px 6px);
+}
+
+.format-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.format-toolbar-button[aria-pressed="true"] {
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+
+.format-toolbar-button[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--accent-tint);
+  color: var(--accent-hover);
+}
+
+.format-toolbar-button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* Link editor: a small dialog under the toolbar. */
+.link-editor {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 8px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(420px, calc(100% - 16px));
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-popover);
+  box-shadow: var(--shadow-popover);
+}
+
+.link-editor-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+
+.link-editor-input {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.link-editor-input[aria-invalid="true"] {
+  border-color: var(--danger-ink);
+}
+
+.link-editor-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--danger-ink);
+}
+
+.link-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.link-editor-spacer {
+  flex: 1;
+}
+
+/*
+ * The section body: a TipTap/ProseMirror editor (ADR-0010) that reads like the
+ * page it replaced, growing with its text. TipTap's injected stylesheet is off
+ * (`injectCSS: false`); the ProseMirror rules it needs follow, then the
+ * formats a body can hold (Stage 6e): headings 1–3, lists that nest, quotes,
+ * inline code and links. Spacing between blocks stays tight so a plain body
+ * still reads one paragraph per line.
+ */
+.editor-body-prose {
+  position: relative;
   display: block;
   width: calc(100% + 16px);
   min-height: clamp(240px, 40vh, 520px);
   margin: 0 -8px;
   padding: 8px;
-  border: none;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--ink-primary);
@@ -1720,29 +1826,146 @@ kbd {
   line-height: var(--document-line-height);
   letter-spacing: var(--document-letter-spacing);
   word-spacing: var(--document-word-spacing);
-  resize: none;
+  white-space: pre-wrap;
+  white-space: break-spaces;
+  overflow-wrap: break-word;
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0;
+  cursor: text;
 }
 
-/* Where supported, the body grows with its text like a page, not a box. */
-@supports (field-sizing: content) {
-  .editor-body-textarea {
-    field-sizing: content;
-  }
-}
-
-.editor-body-textarea::placeholder {
-  color: var(--ink-muted);
-}
-
-.editor-body-textarea:focus,
-.editor-body-textarea:focus-visible {
+.editor-body-prose:focus,
+.editor-body-prose:focus-visible {
   outline: none;
 }
 
+.editor-body-prose p {
+  margin: 0;
+}
+
+.editor-body-prose h1,
+.editor-body-prose h2,
+.editor-body-prose h3 {
+  margin: 0.6em 0 0.15em;
+  font-family: var(--font-document);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0;
+  color: var(--ink-primary);
+}
+
+.editor-body-prose > :first-child {
+  margin-top: 0;
+}
+
+.editor-body-prose h1 {
+  font-size: 1.5em;
+}
+
+.editor-body-prose h2 {
+  font-size: 1.25em;
+}
+
+.editor-body-prose h3 {
+  font-size: 1.08em;
+}
+
+.editor-body-prose ul,
+.editor-body-prose ol {
+  margin: 0;
+  padding-left: 1.5em;
+}
+
+.editor-body-prose ul {
+  list-style: disc;
+}
+
+.editor-body-prose ul ul {
+  list-style: circle;
+}
+
+.editor-body-prose ul ul ul {
+  list-style: square;
+}
+
+.editor-body-prose ol {
+  list-style: decimal;
+}
+
+.editor-body-prose ol ol {
+  list-style: lower-alpha;
+}
+
+.editor-body-prose ol ol ol {
+  list-style: lower-roman;
+}
+
+.editor-body-prose li::marker {
+  color: var(--ink-muted);
+}
+
+.editor-body-prose blockquote {
+  margin: 0.25em 0;
+  padding-left: 0.9em;
+  border-left: 3px solid var(--border-strong);
+  color: var(--ink-secondary);
+}
+
+.editor-body-prose code {
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  letter-spacing: 0;
+  word-spacing: 0;
+}
+
+.editor-body-prose a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  cursor: text;
+}
+
+.editor-body-prose a:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* Placeholder while the body is empty (TipTap Placeholder). */
+.editor-body-prose p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+
+/* ProseMirror's own markers: keep them out of the layout and the selection. */
+.editor-body-prose img.ProseMirror-separator {
+  display: inline !important;
+  border: none !important;
+  margin: 0 !important;
+}
+
+.editor-body-prose.ProseMirror-hideselection *::selection {
+  background: transparent;
+}
+
+.editor-body-prose.ProseMirror-hideselection {
+  caret-color: transparent;
+}
+
+.editor-body-prose [draggable][contenteditable="false"] {
+  user-select: text;
+}
+
 /*
- * Find in document. Fields cannot hold markup, so FindHighlights paints the
- * same text, transparent, in a layer behind each field with the matches
- * tinted; the field above it stays transparent so the tints show through.
+ * Find in document. The title input cannot hold markup, so FindHighlights
+ * paints the same text, transparent, in a layer behind it with the matches
+ * tinted; the input above it stays transparent so the tints show through.
+ * The body editor tints its matches in place, as decorations.
  */
 .editor-title-field {
   position: relative;
@@ -1751,12 +1974,7 @@ kbd {
   min-width: 0;
 }
 
-.editor-body-wrap[data-find] {
-  position: relative;
-}
-
-.editor-title-field[data-find] .editor-title-input,
-.editor-body-wrap[data-find] .editor-body-textarea {
+.editor-title-field[data-find] .editor-title-input {
   position: relative;
 }
 
@@ -1793,18 +2011,6 @@ kbd {
   white-space: pre;
 }
 
-.find-mirror--body {
-  inset: 0 -8px;
-  padding: 8px;
-  font-family: var(--font-document);
-  font-size: var(--document-font-size);
-  line-height: var(--document-line-height);
-  letter-spacing: var(--document-letter-spacing);
-  word-spacing: var(--document-word-spacing);
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
-}
-
 .find-hit {
   color: transparent;
   background: var(--find-hit);
@@ -1814,6 +2020,11 @@ kbd {
 .find-hit[data-current="true"] {
   background: var(--find-current);
   box-shadow: 0 0 0 1px var(--find-current-edge);
+}
+
+/* In the body editor the tint sits on the text itself, which stays visible. */
+.find-hit--inline {
+  color: inherit;
 }
 
 .find-bar {
@@ -2715,6 +2926,14 @@ kbd {
   color: var(--ink-muted);
 }
 
+/* Stage 6e: a formatting change reported as part of an edit (FR-036). */
+.digest-format-note {
+  margin: 0 0 2px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+
 .digest-excerpt--before .digest-excerpt-tag {
   color: var(--facet-delete-ink);
 }
@@ -3450,7 +3669,7 @@ kbd {
     margin-top: 4px;
   }
 
-  .editor-body-textarea {
+  .editor-body-prose {
     min-height: clamp(180px, 32vh, 300px);
   }
 

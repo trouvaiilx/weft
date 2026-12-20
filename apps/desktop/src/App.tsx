@@ -34,7 +34,9 @@ import type { EditorCommandKind, SectionMenuActions } from "./components/section
 import { ancestorsOf, collectBranchIds, collectSubtreeIds, reorderNeighbors } from "./outline";
 import { stepZoom, useDisplayPreferences } from "./preferences";
 import { runDropletTransition, type DropletOrigin } from "./themeTransition";
+import { projectWrite } from "./richText";
 import type {
+  BodyBlock,
   DiffEntry,
   DocumentId,
   DocumentSummary,
@@ -64,7 +66,8 @@ export interface EditorCommand {
 
 interface PendingNodeEdit {
   latestSeq: number;
-  latestBody: string;
+  /** The whole body as blocks (Stage 6e); a plain body is paragraphs with no formats. */
+  latestBlocks: BodyBlock[];
   inFlight: boolean;
   waiters: Array<{
     seq: number;
@@ -635,10 +638,10 @@ export function App() {
     try {
       while (entry.waiters.length > 0 && !unmountedRef.current) {
         const seqToSend = entry.latestSeq;
-        const bodyToSend = entry.latestBody;
+        const blocksToSend = entry.latestBlocks;
 
         try {
-          await weftClient.editNodeBody(docId, nodeId, bodyToSend);
+          await weftClient.editNodeBodyBlocks(docId, nodeId, blocksToSend);
         } catch (err) {
           if (entry.latestSeq > seqToSend && !unmountedRef.current) {
             const superseded = entry.waiters.filter((w) => w.seq <= seqToSend);
@@ -694,7 +697,8 @@ export function App() {
                   ...prev.projected_tree.nodes,
                   [nodeId]: {
                     ...prev.projected_tree.nodes[nodeId],
-                    body: bodyToSend,
+                    // What weft-core now holds: plain stays plain until formatted.
+                    ...projectWrite(!!prev.projected_tree.nodes[nodeId].body_blocks, blocksToSend),
                   },
                 },
               },
@@ -716,7 +720,7 @@ export function App() {
     }
   }
 
-  function handleEditBody(nodeId: NodeId, body: string): Promise<void> {
+  function handleEditBody(nodeId: NodeId, blocks: BodyBlock[]): Promise<void> {
     const targetDocId = activeDocId;
     if (!targetDocId) return Promise.resolve();
 
@@ -726,7 +730,7 @@ export function App() {
     if (!entry) {
       entry = {
         latestSeq: 0,
-        latestBody: body,
+        latestBlocks: blocks,
         inFlight: false,
         waiters: [],
       };
@@ -734,7 +738,7 @@ export function App() {
     }
 
     const seq = ++entry.latestSeq;
-    entry.latestBody = body;
+    entry.latestBlocks = blocks;
 
     return new Promise<void>((resolve, reject) => {
       entry.waiters.push({ seq, resolve, reject });

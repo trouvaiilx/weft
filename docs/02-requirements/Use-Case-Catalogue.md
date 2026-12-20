@@ -2,7 +2,7 @@
 title: Use-Case Catalogue
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-17
+updated: 2026-12-21
 tags:
   - weft
   - stage-2
@@ -23,17 +23,18 @@ related:
   - "[[Use-Case-Diagram]]"
   - "[[Requirements-Traceability-Matrix]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
+  - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
 ---
 
 # Use-Case Catalogue
 
 > **Status:** `Proposed` (Five purely core authoring/CRDT-convergence use cases—`UC-004`..`UC-007` and `UC-021`—reflect `Approved` [[Project-Charter]] mandates and `[User decision]` rules with zero `Proposed` dependencies; all remaining use cases carry `Proposed` status because they rely on `Proposed` requirements, `Proposed` system actors `ACT-3`/`ACT-4`, or unresolved Stage 3–7 open questions `OQ-01`..`OQ-08` per [[Requirements-Overview]] §6.)
 
-This catalogue defines **39 distinct, non-duplicative actor-goal use cases (`UC-001`..`UC-039`)** aligned with [[Stakeholders-and-Actors]] (`ACT-1`..`ACT-5`), [[Functional-Requirements]] (`FR-001`..`FR-034`), [[Non-Functional-Requirements]] (`NFR-001`..`NFR-012`), and [[Acceptance-Criteria]] (`AC-001`..`AC-047`). Domain 6 (`UC-037`..`UC-039`) was added in Stage 6d (`2026-12-17`). Visual system-boundary grouping appears in [[Use-Case-Diagram]], and forward traceability is compiled in [[Requirements-Traceability-Matrix]].
+This catalogue defines **42 distinct, non-duplicative actor-goal use cases (`UC-001`..`UC-042`)** aligned with [[Stakeholders-and-Actors]] (`ACT-1`..`ACT-5`), [[Functional-Requirements]] (`FR-001`..`FR-036`), [[Non-Functional-Requirements]] (`NFR-001`..`NFR-012`), and [[Acceptance-Criteria]] (`AC-001`..`AC-051`). Domain 6 (`UC-037`..`UC-039`) was added in Stage 6d (`2026-12-17`) and Domain 7 (`UC-040`..`UC-042`) in Stage 6e (`2026-12-21`). Visual system-boundary grouping appears in [[Use-Case-Diagram]], and forward traceability is compiled in [[Requirements-Traceability-Matrix]].
 
 ---
 
-## Use-Case Index (`UC-001`..`UC-039`)
+## Use-Case Index (`UC-001`..`UC-042`)
 
 | Domain | ID Range | Count | Focus & Primary Actors |
 |---|---|---|---|
@@ -43,6 +44,7 @@ This catalogue defines **39 distinct, non-duplicative actor-goal use cases (`UC-
 | **4. Review, `last-seen` & Attribution** | `UC-024`..`UC-032` | 9 | Optional rationale notes, unreviewed catch-up view, semantic diff, move paths, honest attribution, compound conflicts, navigation, snapshot-locked "Mark reviewed" (`ACT-1`..`ACT-4`) |
 | **5. Data Portability & Evaluation Support** | `UC-033`..`UC-036` | 4 | `.weft` local backup export/import, Silent-Merge Study Mode toggle, headless `weft-eval` verification suites (`ACT-1`, `ACT-3`, `ACT-5`) |
 | **6. Document Lifecycle Maintenance** | `UC-037`..`UC-039` | 3 | Attributed document rename, reviewing a peer's document rename, and local-only document delete (`ACT-1`..`ACT-4`) |
+| **7. Rich Section Text** | `UC-040`..`UC-042` | 3 | Formatting a section body, adding and opening links, and reviewing a peer's formatting change (`ACT-1`..`ACT-3`) |
 
 ---
 
@@ -133,26 +135,27 @@ This catalogue defines **39 distinct, non-duplicative actor-goal use cases (`UC-
 - **11. Acceptance Criteria:** `AC-005`, `AC-035`
 - **12. Notes and Assumptions:** Single-type titled plain-text nodes (`ASM-03`) avoid folder-vs-page splits per [[2026-12-09-weft-design]] §5.1.
 
-### UC-005: Edit a node's plain-text body content
+### UC-005: Edit a node's body text
 
-- **1. ID and Name:** `UC-005` — Edit a node's plain-text body content
-- **2. Goal and Description:** Allow `ACT-1` to insert, replace, and delete plain-text characters in a live node's `body` backed by an Automerge `Text` CRDT object.
+- **1. ID and Name:** `UC-005` — Edit a node's body text (originally "Edit a node's plain-text body content"; renamed by the Stage 6e amendment of `2026-12-21`)
+- **2. Goal and Description:** Allow `ACT-1` to insert, replace, and delete text characters in a live node's `body` backed by an Automerge `Text` CRDT object.
 - **3. Primary and Supporting Actors:** Primary: `ACT-1` (Local Document User); Supporting: None
-- **4. Trigger:** `ACT-1` types, pastes, or deletes plain-text characters inside the active node's body editor.
+- **4. Trigger:** `ACT-1` types, pastes, or deletes characters inside the active node's body editor (TipTap on ProseMirror since Stage 6e).
 - **5. Preconditions:** A live (non-tombstoned) node is selected in an open local document (`UC-003`, `UC-004`).
 - **6. Main Success Flow:**
-  1. `ACT-1` modifies plain text at one or more character offsets within the selected node's body.
-  2. `weft-core` translates character splice operations (`splice_text` / equivalent `Text` updates) onto that node's Automerge `Text` CRDT object.
+  1. `ACT-1` modifies text at one or more character offsets within the selected node's body.
+  2. `weft-core` translates character splice operations (`update_text`, or `update_spans` for a formatted body, `FR-035`) onto that node's Automerge `Text` CRDT object.
   3. The node retains its immutable `NodeId`, `title`, `parent_id`, and sibling position.
-  4. The editor displays updated plain text immediately without network dependencies.
+  4. The editor displays the updated text immediately without network dependencies.
 - **7. Alternate and Exception Flows:**
-  - `7a.` *Rich-text formatting pasted from clipboard:* Formatting attributes are stripped or normalized to plain text consistent with the plain-text node model ([[Scope-and-Boundaries]]).
+  - `7a.` *Formatted content pasted from clipboard:* Formatting the body supports (`FR-035`) is kept; anything else (images, tables, colours, unsupported block types) is reduced to text. (Superseded `2026-12-21`: *"Formatting attributes are stripped or normalized to plain text consistent with the plain-text node model"*.)
   - `7b.` *Node became tombstoned via prior sync:* Editing a tombstoned node is blocked in the live editor; tombstoned content remains read-only in review inspection (`UC-030`).
+  - `7c.` *A peer's edit arrives while `ACT-1` is in the editor:* Once `ACT-1`'s pending edit is saved, the merged body is applied to the editor as one minimal replace step; the caret and `ACT-1`'s undo history are kept ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §1).
 - **8. Postconditions:** The node's Automerge `Text` `body` reflects `ACT-1`'s character mutations while structural attributes remain unchanged.
 - **9. Related FR and NFR:** `FR-006`; `NFR-003`
 - **10. Priority and Release:** `Must` (`MVP`) | Status: `Approved` (Grounded in `FR-006`, `NFR-003`, and `ACT-1`; debounced auto-commit persistence is tracked in `UC-010` / `FR-011`)
 - **11. Acceptance Criteria:** `AC-006`, `AC-035`
-- **12. Notes and Assumptions:** Rich-text formatting and binary attachments are excluded per [[Scope-and-Boundaries]].
+- **12. Notes and Assumptions:** Formatting is `UC-040`; binary attachments stay excluded per [[Scope-and-Boundaries]]. (Superseded `2026-12-21`: *"Rich-text formatting and binary attachments are excluded"*.)
 
 ### UC-006: Rename a node's title
 
@@ -890,3 +893,71 @@ This catalogue defines **39 distinct, non-duplicative actor-goal use cases (`UC-
 - **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
 - **11. Acceptance Criteria:** `AC-047`
 - **12. Notes and Assumptions:** No deletion list is kept ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] §5).
+
+---
+
+## Domain 7: Rich Section Text (`UC-040`..`UC-042`)
+
+### UC-040: Format text in a section body
+
+- **1. ID and Name:** `UC-040` — Format text in a section body
+- **2. Goal and Description:** Allow `ACT-1` to give a section body structure and emphasis (headings, bulleted and numbered lists with nesting, quotes, bold, italic, strikethrough, inline code) that every collaborator sees after sync.
+- **3. Primary and Supporting Actors:** Primary: `ACT-1` (Local Document User); Supporting: `ACT-3` (Local Persistence Subsystem)
+- **4. Trigger:** `ACT-1` uses the format toolbar, a keyboard shortcut (for example `Mod+B`, `Mod+Alt+2`, `Mod+Shift+8`) or a typing shortcut (for example `## ` or `- ` at the start of a line) in the body editor.
+- **5. Preconditions:** A live node is selected (`UC-003`); a local profile is configured (`UC-016`).
+- **6. Main Success Flow:**
+  1. The editor applies the format to the selection or the current block and shows it immediately.
+  2. The frontend sends the body as a block list; `weft-core` validates it and writes it with `update_spans`, converting a plain body to a formatted one on its first formatting (`FR-035`).
+  3. The change joins the debounced auto-commit (`UC-010`) and `ACT-3` persists it.
+  4. After sync, peers see the same formatting; concurrent formatting and text edits converge (`UC-021`).
+- **7. Alternate and Exception Flows:**
+  - `7a.` *Formatting removed again:* The body stays in the formatted representation, holding plain paragraphs.
+  - `7b.` *Undo:* `Mod+Z` reverts the format in the editor and the reverted block list is written like any edit.
+  - `7c.` *Body never formatted:* Typing alone keeps the body plain; no formatting operation is written.
+- **8. Postconditions:** The node's `body` holds the formatting as Automerge marks and block markers, attributed to `ACT-1`.
+- **9. Related FR and NFR:** `FR-035`, `FR-006`, `FR-011`; `NFR-001`, `NFR-003`, `NFR-010`
+- **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
+- **11. Acceptance Criteria:** `AC-048`, `AC-049`
+- **12. Notes and Assumptions:** Storage and the plain-until-formatted rule are in [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §2–§3.
+
+### UC-041: Add, edit, or open a link in a section body
+
+- **1. ID and Name:** `UC-041` — Add, edit, or open a link in a section body
+- **2. Goal and Description:** Allow `ACT-1` to link text to a web page or an email address and to open that link in the system browser without the app navigating away.
+- **3. Primary and Supporting Actors:** Primary: `ACT-1` (Local Document User); Supporting: `ACT-3` (Local Persistence Subsystem)
+- **4. Trigger:** `ACT-1` selects text and presses `Mod+K` or the toolbar's Link button; or Ctrl+clicks (Cmd+clicks on macOS) an existing link.
+- **5. Preconditions:** A live node is selected (`UC-003`).
+- **6. Main Success Flow:**
+  1. A link field opens, holding the current target if the selection is already linked.
+  2. `ACT-1` enters an `http`, `https` or `mailto` address and confirms; the text becomes a link (`FR-035`).
+  3. Later, Ctrl+click (or the field's Open button) opens the target in the system browser; a plain click only places the caret.
+- **7. Alternate and Exception Flows:**
+  - `7a.` *Other scheme or malformed address:* The field explains which addresses are allowed and nothing is written; `weft-core` rejects the same input if it ever arrives.
+  - `7b.` *Remove link:* The field's Remove button unlinks the text and keeps it.
+  - `7c.` *Browser preview:* Without the desktop shell the link opens in a new browser tab with `noopener`.
+- **8. Postconditions:** The link is stored as an Automerge `link` mark on the text; the app window never navigates.
+- **9. Related FR and NFR:** `FR-035`; `NFR-010`
+- **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
+- **11. Acceptance Criteria:** `AC-050`
+- **12. Notes and Assumptions:** The opener capability allows only `http`, `https` and `mailto` ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §6).
+
+### UC-042: Review a peer's formatting change
+
+- **1. ID and Name:** `UC-042` — Review a peer's formatting change
+- **2. Goal and Description:** Allow `ACT-1` in `Review` mode to see that a collaborator changed a section's formatting, who did it and any rationale note, alongside any text change in the same section.
+- **3. Primary and Supporting Actors:** Primary: `ACT-1` (Local Document User); Supporting: `ACT-2` (Collaborating LAN Peer), `ACT-3` (Local Persistence Subsystem)
+- **4. Trigger:** After an on-demand sync (`UC-020`), `ACT-1` opens the review digest of a document in which a peer formatted a section.
+- **5. Preconditions:** `ACT-1` has a `last_seen_heads` frontier from before the change; `StudyMode` is `Review`.
+- **6. Main Success Flow:**
+  1. The section has an `edit` entry attributed to the peer, labelled "Formatting changed" (`FR-036`).
+  2. The card shows plain-text excerpts (identical when only formatting changed), the author, and the rationale note or `"No rationale note provided"`.
+  3. `ACT-1` jumps to the section (`UC-030`) to see the formatting, then chooses "Mark reviewed" (`UC-031`).
+- **7. Alternate and Exception Flows:**
+  - `7a.` *Text and formatting changed:* One `edit` entry shows the text excerpts and the "Formatting changed" label.
+  - `7b.` *Only new formatted text was typed, or formatted text was deleted:* A plain `edit` entry without the label.
+  - `7c.` *Only `ACT-1` formatted it:* No entry (`FR-025`). *`SilentMerge`:* no review panel (`UC-035`).
+- **8. Postconditions:** The formatting change has been surfaced with honest attribution within the existing five categories.
+- **9. Related FR and NFR:** `FR-036`, `FR-025`, `FR-027`, `FR-028`, `FR-030`; `NFR-006`, `NFR-007`
+- **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
+- **11. Acceptance Criteria:** `AC-051`
+- **12. Notes and Assumptions:** Detection rule and its blind spot (type changes of empty blocks) are in [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §5.

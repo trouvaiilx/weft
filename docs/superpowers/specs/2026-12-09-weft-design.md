@@ -2,7 +2,7 @@
 title: Weft System Design Specification
 status: approved
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-21
 tags:
   - fyp
   - weft
@@ -62,7 +62,8 @@ To design, implement, and evaluate an offline-first synchronization layer that g
 ### 2.2 Non-Goals (Out of Scope)
 - **Cloud backends or hosted relay servers:** No central server, paid cloud storage, or always-online relay dependency. (`Confirmed`)
 - **Accounts, authentication, and access control:** No login system, passwords, roles, permissions, or admin hierarchy. (`Confirmed` / `[Agent call]`)
-- **Full collaborative suite features:** No real-time presence/cursors, threaded comments, push notifications, rich-text/WYSIWYG formatting, or binary/media attachments. (`Confirmed`)
+- **Full collaborative suite features:** No real-time presence/cursors, threaded comments, push notifications, or binary/media attachments. (`Confirmed`)
+  - *Amendment (`2026-12-21`, user decision, Stage 6e):* rich-text/WYSIWYG formatting is no longer a non-goal; see §5.1a. The bullet originally read: "No real-time presence/cursors, threaded comments, push notifications, rich-text/WYSIWYG formatting, or binary/media attachments."
 - **Pre-merge gated review (PR-style branch blocking):** Incoming changes are not held in a pre-merge staging queue requiring per-op accept/reject before convergence. (`[User decision]`)
 - **Automated selective per-change revert:** Reverting individual historical operations via compensating CRDT ops is excluded and documented as future work due to concurrent structural-op dependencies. (`[User decision]`)
 - **Automated intention inference:** The system never claims to infer *why* an author made an edit unless the author explicitly supplied an optional rationale note. (`Confirmed` / `[User decision]`)
@@ -126,9 +127,16 @@ Three architectural approaches were evaluated during brainstorming:
   - `parent_id: Option<NodeId>` (`None` for top-level children of the virtual document root).
   - `order_key: String` (fractional indexing key defining sibling order).
   - `title: String` (node heading/name; target of `rename`).
-  - `body: Automerge Text` (plain-text content; target of character-level `edit`).
+  - `body: Automerge Text` (plain-text content; target of character-level `edit`). *Amended `2026-12-21`: may also hold native Automerge marks and block markers (§5.1a).*
   - `deleted: bool` (tombstone marker; target of `delete`).
 - **Supported domain operations:** `add` (create under root or parent), `delete` (tombstone node), `rename` (update `title`), `edit` (update `body` text), and `move` (change `parent_id` and/or `order_key` for reparenting or sibling reordering).
+
+### 5.1a Amendment: Rich Section Text (`[User decision]`, `2026-12-21`, Stage 6e)
+- **Editor:** the section body is edited in TipTap on ProseMirror instead of a `<textarea>`; the title and rationale note fields are unchanged.
+- **Formatting:** a `body` may carry inline marks (bold, italic, strikethrough, inline code, links to `http`/`https`/`mailto` opened in the system browser) and block markers (paragraph, headings 1–3, bulleted and numbered list items with nesting, quotes), stored natively in the node's existing Automerge `Text`. A body nobody has formatted stays plain.
+- **Review:** a formatting change is part of `edit` ("Formatting changed"); the five operations and the five review categories are unchanged.
+- **Unchanged:** the single-type node tree, the LAN-only sync protocol, the `.weft` archive format, and every other non-goal in §2.2.
+- **Records:** [[Scope-and-Boundaries]] §3, [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]], [[2026-12-21-stage-6e-prosemirror-editor]].
 
 ### 5.2 Document Container, Discovery & Multi-Document Workspace (`[Agent call]`)
 - One Automerge document corresponds to one logical hierarchical document (`DocumentId`).

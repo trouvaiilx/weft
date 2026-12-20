@@ -115,6 +115,7 @@ fn projected_tree_and_diff_digest_serde_roundtrip() {
             order_key: "1".to_string(),
             title: "Root".to_string(),
             body: "Intro".to_string(),
+            body_blocks: None,
             children: vec![child_id],
             rescued: false,
             cycle_broken: false,
@@ -129,6 +130,7 @@ fn projected_tree_and_diff_digest_serde_roundtrip() {
             order_key: "2".to_string(),
             title: "Child".to_string(),
             body: "Detail".to_string(),
+            body_blocks: None,
             children: vec![],
             rescued: true,
             cycle_broken: false,
@@ -185,6 +187,7 @@ fn projected_tree_and_diff_digest_serde_roundtrip() {
         SemanticFacet::Edit {
             before_excerpt: "old text".to_string(),
             after_excerpt: "new text".to_string(),
+            formatting_changed: true,
         },
         SemanticFacet::Move {
             old_path: vec!["Root".to_string()],
@@ -251,6 +254,18 @@ fn projected_tree_and_diff_digest_serde_roundtrip() {
     let decoded: DiffDigest = serde_json::from_value(legacy).expect("legacy digest");
     assert_eq!(decoded.document_rename, None);
     assert_eq!(decoded.review_item_count(), 1);
+
+    // Edit facets serialized before Stage 6e (no `formatting_changed`) read as `false`.
+    let old_edit = serde_json::json!({ "Edit": { "before_excerpt": "a", "after_excerpt": "b" } });
+    let facet: SemanticFacet = serde_json::from_value(old_edit).expect("pre-6e edit facet");
+    assert_eq!(
+        facet,
+        SemanticFacet::Edit {
+            before_excerpt: "a".into(),
+            after_excerpt: "b".into(),
+            formatting_changed: false,
+        }
+    );
 }
 
 #[test]
