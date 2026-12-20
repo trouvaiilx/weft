@@ -2,7 +2,7 @@
 title: Diff Accuracy Evaluation Protocol
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-17
+updated: 2026-12-21
 tags:
   - weft
   - stage-5
@@ -50,7 +50,7 @@ flowchart LR
 
 ---
 
-## 2. Authored Ground-Truth Corpus Design (`Categories A–G`)
+## 2. Authored Ground-Truth Corpus Design (`Categories A–H`)
 
 The `diff_accuracy_runner` corpus spans seven deterministic scenario categories covering isolated primitives, compound sequential edits, concurrent multi-author collisions, move cycles, delete-vs-child rescues, attribution/rationale metadata, and (Stage 6d) document-level renames:
 
@@ -63,6 +63,7 @@ The `diff_accuracy_runner` corpus spans seven deterministic scenario categories 
 | **E. Concurrent Delete vs. Child Rescue (`SC-E01`..`SC-E03`)** | (1) Peer A deletes `P` (with pre-existing `C_old`, `G_old`) while Peer B concurrently adds `C_new` under `P`; (2) Peer B concurrently moves external live `M` under `P`; (3) Peer B concurrently moves pre-existing `C_old` out under surviving `Q` (`ADR-0003` boundary). | `P`, `C_old`, `G_old` emit `Delete`; `C_new` emits `{Add, Rescued}` + `is_compound_or_conflict == true`; `M` emits `{Move, Rescued}` + `is_compound_or_conflict == true`; pre-existing `C_old` (`SC-E03`) emits `{Delete, Move}` + `is_compound_or_conflict == true` because $\Delta$ carries a `move_node` (`parent_id`) patch on `C_old` concurrent with `P`'s cascade tombstone, resolving `Move.new_parent = Some(Q)` and `Move.new_path` via `TombstoneRecord.last_parent_id` ([[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]] §2, [[Review-and-Semantic-Diff-Design]] §2.1). | `FR-008`, `FR-023`, `AC-023`, `ADR-0003` |
 | **F. Rationale & Actor Attribution Edge Cases (`SC-F01`..`SC-F04`)** | (1) Checkpoint spanning subset of nodes (`(start..end] ∩ Δ`); (2) Commits with no checkpoint; (3) Commits from unmapped `ActorId` (including opaque `Change::author()`); (4) Two distinct `ActorId`s sharing `"Sam"`. | Provided rationale attaches strictly to touched nodes (`RationaleStatus::Provided`); untouched nodes & non-checkpointed edits emit `RationaleStatus::NotProvided`; unmapped actor emits `"Unknown actor (<short-id>)"`; duplicate `"Sam"` entries both include `short_id`. | `FR-026`, `FR-028`, `NFR-007`, `ADR-0004`, `ADR-0006` |
 | **G. Document-Level Renames (`SC-G01`..`SC-G04`, Stage 6d)** | (1) Remote peer renames the document once (after the reviewer's own earlier rename); (2) Peer C renames concurrently with Peer A's pre-join renames and Peer A's title wins LWW (`T_before == T_after`); (3) Remote peer renames and reverts within one window; (4) Remote peer renames the document and edits a section under one rationale checkpoint. | `(Document, Rename)` for every scenario plus `(N1, Edit)` in (4); document conflict flag `false` for (1) and (4), `true` for (2) and (3); aux oracles check old/new titles, contributor labels, `NotProvided`/`Provided` rationale on the document entry, that the reviewer's own rename is excluded, and that a title change adds no section entry. (2) is tagged ambiguity category 1 and (3) category 4. | `FR-033`, `FR-025`, `FR-026`, `FR-028`, `ADR-0009` |
+| **H. Formatting Changes (`SC-H01`..`SC-H05`, Stage 6e)** | (1) Remote peer bolds a word in one rich section and types a new bold sentence in another; (2) a paragraph becomes a heading in one section and a list item is indented in another; (3) a text edit and a formatting change in one section in one window; (4) two remote peers format different words of one section concurrently; (5) remote peer formats a plain section for the first time. | `(N, Edit)` for every edited section and no other label; conflict flag `true` only for (4) (two contributors); aux oracles check `formatting_changed` (`true` for the bolded word, the heading, the indent, (3), (4) and (5); `false` for the new bold sentence), equal plain excerpts for formatting-only edits ((1) and (5)), contributor labels, and that both formats survive the merge in (4). | `FR-036`, `FR-035`, `FR-025`, `FR-027`, `FR-028`, `ADR-0010` §5 |
 
 ---
 
@@ -73,7 +74,7 @@ For each scenario $s$ in the corpus (evaluated over remote/conflicted nodes afte
 1. **Ground-Truth & Predicted Label Sets:**
    Let $\mathcal{L} = \{\text{Add}, \text{Delete}, \text{Rename}, \text{Edit}, \text{Move}, \text{Rescued}, \text{CycleResolved}\}$.
    - Scoring targets are sections and, since Stage 6d, the document itself: $T = \text{NodeId} \cup \{\text{Document}\}$.
-   - Ground-truth set: $G_s \subseteq T \times \mathcal{L}$ (Categories A–F use node targets only; Category G adds $(\text{Document}, \text{Rename})$).
+   - Ground-truth set: $G_s \subseteq T \times \mathcal{L}$ (Categories A–F and H use node targets only; Category G adds $(\text{Document}, \text{Rename})$).
    - Predicted set from `DiffDigest`:
      $$P_s = \{ (e.\text{node\_id}, \text{tag}(f)) \mid e \in \text{digest.entries}, f \in e.\text{facets} \} \cup \{ (\text{Document}, \text{Rename}) \mid \text{digest.document\_rename} \neq \text{None} \}$$
 2. **Exact-Match Set Counts (Summed Across Corpus for Micro-Averaging):**

@@ -16,7 +16,7 @@ use automerge::hydrate;
 use automerge::iter::Span;
 use automerge::marks::{ExpandMark, MarkSet, UpdateSpansConfig};
 use automerge::transaction::Transactable;
-use automerge::{AutoCommit, ChangeHash, ObjId, ReadDoc, ScalarValue};
+use automerge::{AutoCommit, ChangeHash, ObjId, ReadDoc, ScalarValue, Value};
 
 use crate::error::WeftError;
 use crate::projection::{crdt_err, normalize_line_endings};
@@ -221,6 +221,139 @@ pub(crate) fn write_blocks(
     doc.update_spans(body_obj, update_config(), to_spans(blocks))
         .map_err(crdt_err)?;
     Ok(true)
+}
+
+/// How a character is shown: its block's type, level and parents, and its marks. A `\n` in a
+/// plain body separates paragraphs, so it differs from a `\n` line break inside a rich block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CharFormat {
+    block_type: BlockType,
+    level: Option<u8>,
+    parents: Vec<ParentKind>,
+    marks: InlineMarks,
+    paragraph_break: bool,
+}
+
+/// The format of every character of a body at `heads`, keyed by the character's Automerge
+/// element id, so the same character can be found at other heads (`ADR-0010` §5).
+///
+/// Formats are interned: the map points into the returned list. `None` when the elements
+/// could not be lined up with the spans, which a well-formed body never causes.
+#[allow(clippy::type_complexity)]
+pub(crate) fn char_formats(
+    doc: &AutoCommit,
+    body_obj: &ObjId,
+    heads: &[ChangeHash],
+) -> Result<Option<(HashMap<ObjId, usize>, Vec<CharFormat>)>, WeftError> {
+    enum Token {
+        Block,
+        Char(char, usize),
+    }
+    fn intern(formats: &mut Vec<CharFormat>, format: CharFormat) -> usize {
+        match formats.iter().position(|f| *f == format) {
+            Some(index) => index,
+            None => {
+                formats.push(format);
+                formats.len() - 1
+            }
+        }
+    }
+
+    let spans: Vec<Span> = doc.spans_at(body_obj, heads).map_err(crdt_err)?.collect();
+    let plain = !spans.iter().any(|span| matches!(span, Span::Block(_)));
+    let mut formats: Vec<CharFormat> = Vec::new();
+    let mut tokens: Vec<Token> = Vec::new();
+    let mut block = empty_paragraph();
+    for span in spans {
+        match span {
+            Span::Block(map) => {
+                block = block_from_map(&map);
+                tokens.push(Token::Block);
+            }
+            Span::Text { text, marks } => {
+                let format = CharFormat {
+                    block_type: block.block_type,
+                    level: block.level,
+                    parents: block.parents.clone(),
+                    marks: marks_from_set(marks.as_deref()),
+                    paragraph_break: false,
+                };
+                let index = intern(&mut formats, format.clone());
+                let break_index = plain.then(|| {
+                    intern(
+                        &mut formats,
+                        CharFormat {
+                            paragraph_break: true,
+                            ..format
+                        },
+                    )
+                });
+                tokens.extend(text.chars().map(|c| match break_index {
+                    Some(break_index) if c == '\n' => Token::Char(c, break_index),
+                    _ => Token::Char(c, index),
+                }));
+            }
+        }
+    }
+
+    // Walk the elements in order: block markers are objects; mark boundaries read as the
+    // strings `markBegin` and `markEnd` and are skipped; every other string is text.
+    let mut by_id = HashMap::new();
+    let mut next = tokens.iter();
+    for (value, id) in doc.values_at(body_obj, heads) {
+        match value {
+            Value::Object(_) => {
+                if !matches!(next.next(), Some(Token::Block)) {
+                    return Ok(None);
+                }
+            }
+            Value::Scalar(scalar) => {
+                let ScalarValue::Str(text) = scalar.as_ref() else {
+                    continue;
+                };
+                if text.as_str() == "markBegin" || text.as_str() == "markEnd" {
+                    continue;
+                }
+                let mut first = None;
+                for c in text.chars() {
+                    match next.next() {
+                        Some(Token::Char(expected, index)) if *expected == c => {
+                            first.get_or_insert(*index);
+                        }
+                        _ => return Ok(None),
+                    }
+                }
+                if let Some(index) = first {
+                    by_id.insert(id, index);
+                }
+            }
+        }
+    }
+    if next.next().is_some() {
+        return Ok(None);
+    }
+    Ok(Some((by_id, formats)))
+}
+
+/// True when some character present at both `before` and `after` is shown differently: other
+/// marks, or another block type, level or nesting (`FR-036`). Text added or removed alone is
+/// not a formatting change, nor is a block with no characters changing type.
+pub(crate) fn formatting_changed(
+    doc: &AutoCommit,
+    body_before: (&ObjId, &[ChangeHash]),
+    body_after: (&ObjId, &[ChangeHash]),
+) -> Result<Option<bool>, WeftError> {
+    let (Some((before_ids, before_formats)), Some((after_ids, after_formats))) = (
+        char_formats(doc, body_before.0, body_before.1)?,
+        char_formats(doc, body_after.0, body_after.1)?,
+    ) else {
+        return Ok(None);
+    };
+    Ok(Some(after_ids.iter().any(|(id, &after)| {
+        before_ids
+            .get(id)
+            .is_some_and(|&before| before_formats[before] != after_formats[after])
+    })))
 }
 
 fn update_config() -> UpdateSpansConfig {

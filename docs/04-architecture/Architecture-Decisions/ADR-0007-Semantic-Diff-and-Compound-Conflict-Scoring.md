@@ -2,7 +2,7 @@
 title: "ADR-0007: Hybrid Semantic Diff, Multi-Peer DAG Rules, and Compound Conflict Scoring"
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-21
 tags:
   - weft
   - stage-3
@@ -24,6 +24,7 @@ related:
   - "[[Non-Functional-Requirements]]"
   - "[[Acceptance-Criteria]]"
   - "[[Component-Design]]"
+  - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
 ---
 
 # ADR-0007: Hybrid Semantic Diff, Multi-Peer DAG Rules, and Compound Conflict Scoring
@@ -152,3 +153,7 @@ For automated ground-truth evaluation in `weft-eval`:
   2. Multi-peer DAG test: Peer A commits $H_A$, Peer C diverges concurrently from $H_0$ to $H_C$, Peer B joins at $H_A$ (`last_seen = H_A`), syncs with Peer C, and verifies Peer C's changes (including LWW-overridden conflicts) appear cleanly while $H_A$ commits stay filtered (`AC-024`, `AC-025`).
   3. Snapshot-locked `"Mark reviewed"` regression (`H0 -> H1`, mid-review arrival `H2`, verifying `[H1..H2]` stays unreviewed) (`AC-030`).
 - **Ground-Truth Accuracy Harness (`weft-eval` / Stage 5–7):** Score labeled corpus via micro-averaged precision/recall/F1, per-class breakdown, and `is_compound_or_conflict` accuracy (`AC-032`, `AC-038`).
+
+## Amendment (`2026-12-21`, Stage 6e)
+
+Formatting changes in section bodies are reported as part of `edit`; no facet or label is added (`FR-036`, [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §5). `SemanticFacet::Edit` carries `formatting_changed: bool` (`#[serde(default)]`). It is true when a character present at both ends of the window, the same Automerge text element, is shown with other marks or in another block type, level or nesting. A body whose text is unchanged but whose formatting changed gives an `edit` with equal excerpts and no conflict flag; a body touched in $\Delta$ with neither text nor formatting changed is still churn (ambiguity category 4). Operations on block marker objects and their `parents` / `attrs` are traced to the owning node like operations on the body itself, so attribution, `FR-025` exclusion and compound counting are unchanged. The corpus gains Category H (`SC-H01`..`SC-H05`), scored on the same labels with a `formatting_changed` auxiliary oracle ([[Diff-Accuracy-Evaluation]] §2).

@@ -2,7 +2,7 @@
 title: Correctness Evaluation Protocol
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-17
+updated: 2026-12-21
 tags:
   - weft
   - stage-5
@@ -41,7 +41,7 @@ This protocol satisfies `OBJ-3`, `OBJ-5`, `NFR-001`, `NFR-002`, and `NFR-011` (`
 
 ```mermaid
 flowchart TD
-  INIT["Initialize K Replicas (K in 2..=5) from Genesis Document and Seeded RNG"] --> STEP["Execute Next Generated Action (Add, Delete, Rename, RenameDocument, Edit, Move, Reorder, Checkpoint, Sync, InterruptedSync)"]
+  INIT["Initialize K Replicas (K in 2..=5) from Genesis Document and Seeded RNG"] --> STEP["Execute Next Generated Action (Add, Delete, Rename, RenameDocument, Edit, Format, Move, Reorder, Checkpoint, Sync, InterruptedSync)"]
   STEP --> INV["Assert 6 Structural Invariants on Active Replica ProjectedTree"]
   INV -->|"More Actions"| STEP
   INV -->|"Schedule Complete"| FULL["Execute Permuted Full-Mesh Pairwise Sync Rounds to Mutual Quiescence"]
@@ -56,7 +56,7 @@ flowchart TD
 
 ## 2. `proptest 1.12.0` Action Generators
 
-Unlike Stage 3c's 3-replica prototype (`spikes/move-tree-spike/tests/convergence_spike.rs`), production `crates/weft-eval` drives `WeftService` / `WeftDocument` across $K \in \{2, 3, 4, 5\}$ offline replicas using ten symbolic action generators (`RenameDocument` added in Stage 6d):
+Unlike Stage 3c's 3-replica prototype (`spikes/move-tree-spike/tests/convergence_spike.rs`), production `crates/weft-eval` drives `WeftService` / `WeftDocument` across $K \in \{2, 3, 4, 5\}$ offline replicas using eleven symbolic action generators (`RenameDocument` added in Stage 6d, `Format` in Stage 6e):
 
 | Generator Action | Symbolic Parameters & Strategy | Domain Behavior & Edge-Case Exercise | Target Reqs & ADRs |
 |---|---|---|---|
@@ -64,7 +64,8 @@ Unlike Stage 3c's 3-replica prototype (`spikes/move-tree-spike/tests/convergence
 | **`Delete`** | `replica_idx`, `target_slot: usize` | Selects a live node and calls `delete_node_subtree`, cascading `deleted = true` to currently live descendants while leaving unseen concurrent children on peer replicas live. | `FR-008`, `FR-023`, `ADR-0003` |
 | **`Rename`** | `replica_idx`, `target_slot: usize`, `new_title` | Updates `title` on a live node without altering `NodeId`, `body`, or subtree; occasionally collides titles across peers. | `FR-007`, `FR-021` |
 | **`RenameDocument`** (Stage 6d) | `replica_idx`, `title_seed`, `collide_pool: bool` | Calls `WeftDocument::set_title` with a padded unique title or a title from a small shared pool (so concurrent renames collide and some writes are no-ops); asserts the trimmed title is visible and that a write happened only when the title changed. After the final Forward/Mirror full-mesh sync, every replica must report the same document title. | `FR-033`, `FR-021`, `NFR-001` |
-| **`Edit`** | `replica_idx`, `target_slot: usize`, `splice_spec` | Applies overlapping character insertions, deletions, and `\n` multi-line edits to `NodeRecord.body` via Automerge `Text`. | `FR-006`, `FR-021` |
+| **`Edit`** | `replica_idx`, `target_slot: usize`, `splice_spec` | Applies overlapping character insertions, deletions, and `\n` multi-line edits to `NodeRecord.body` via Automerge `Text`. Since Stage 6e a rich body is edited as the editor would, by rewriting its last run through `edit_node_body_blocks` (marks kept), because `edit_node_body` refuses rich bodies. | `FR-006`, `FR-021` |
+| **`Format`** (Stage 6e) | `replica_idx`, `target_slot: usize`, `format_mode`, `seed` | Reads the body as blocks (one paragraph per line for a plain body) and applies one step: toggle bold or italic on part of a run, cycle the block type (paragraph, heading 1–3, bulleted, numbered), indent or outdent (up to 6 parents), link or unlink a run, split off a formatted list item, or join a block into the previous one (or add a hard line break); writes it with `edit_node_body_blocks` and asserts a rich body reads back exactly as written (normalized). Mixed with `Edit` and syncs, it exercises the first formatting of plain bodies, concurrent mark and block changes, and merges after interrupted syncs. | `FR-035`, `FR-021`, `NFR-001`, `ADR-0010` |
 | **`Move`** | `replica_idx`, `node_slot: usize`, `target_parent_slot: Option<usize>`, `after_slot: Option<usize>` | Reparents a live node to root or any non-descendant live node (triggering concurrent move cycles across partitioned replicas); separately samples invalid self/descendant targets expecting `InvalidMoveCycle`. | `FR-009`, `FR-022`, `ADR-0003` |
 | **`Reorder`** | `replica_idx`, `node_slot: usize`, `slot_position` | Calls `reorder_node` to shift a sibling before, between, or after existing siblings—including stress sequences that intentionally create equal-key tie scenarios to exercise `UC-009` `7a` recovery. | `FR-010`, `ADR-0002` |
 | **`Checkpoint`** | `replica_idx`, `note_text` | Flushes pending commits and invokes `add_rationale_checkpoint` spanning the replica's most recent un-annotated edits (`[start_heads..end_heads]`); separately tests whitespace-only notes expecting `EmptyRationaleNote`. | `FR-011`, `FR-026`, `ADR-0004` |
@@ -100,7 +101,7 @@ Across all $K$ replicas in **both** runs, assertions verify:
 
 ### 4.2 Continuous Structural Invariants (`NFR-002`, `AC-034`)
 
-After **every** local mutation, **every** `InterruptedSync` boundary, and final convergence, `assert_valid_projected_tree(&tree)` asserts all six invariants:
+After **every** local mutation, **every** `InterruptedSync` boundary, and final convergence, `assert_valid_projected_tree(&tree)` asserts all seven invariants (the seventh added in Stage 6e):
 
 | Invariant | Exact Verification Condition |
 |---|---|
@@ -110,6 +111,7 @@ After **every** local mutation, **every** `InterruptedSync` boundary, and final 
 | **4. Full Reachability (No Orphans)** | Depth-first traversal from `tree.roots` visits every node in `tree.nodes` exactly once. |
 | **5. Deterministic Sibling Order** | `tree.roots` and every `ProjectedNode::children` vector are strictly increasing under `(order_key.as_str(), id)`, and every `order_key` is non-empty base-62 not ending in `'0'`. |
 | **6. Rescue & Cycle Transparency** | Every live node whose `raw_parent_id` is tombstoned, missing, or self-referential has `rescued == true`, a valid `ChildRescued` record in `tree.anomalies`, and a surviving ancestor or `None`; every cycle edge broken in Phase B has `cycle_broken == true`, `parent_id == None`, and a matching `CycleBroken` record in `tree.anomalies`. |
+| **7. Rich Bodies Well Formed** (Stage 6e) | For every node with `body_blocks`: at least one block; `body` equals the block texts joined with `\n` (the plain projection); only headings have a level, within `1..=3`; at most `6` parents; no empty run, no `U+FFFC` in a run, and adjacent runs differ in marks. Replica equality (§4.1) compares `body_blocks` as part of `ProjectedNode`. |
 
 ---
 

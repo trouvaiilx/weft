@@ -69,10 +69,10 @@
 
 **Files:** `crates/weft-core/src/{types,diff}.rs`, `crates/weft-core/tests/semantic_diff_tests.rs`, `crates/weft-eval/src/{diff_accuracy,invariants,workload}.rs`, `crates/weft-eval/tests/{diff_accuracy_eval,convergence_proptest}.rs`, [[Review-and-Semantic-Diff-Design]], [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]], [[Diff-Accuracy-Evaluation]], [[Correctness-Evaluation]].
 
-- [ ] `SemanticFacet::Edit` gains `formatting_changed: bool` (`#[serde(default)]`): true when some text present both before and after (character diff of the plain projections) has different marks or a different enclosing block.
-- [ ] Ops on block marker objects are traced to their node (actors, `subsequent_body_touched`).
-- [ ] Corpus Category H (`SC-H01`..`SC-H05`): bold a word; turn a paragraph into a heading and indent a list item; text edit plus formatting in one window; concurrent formatting by two peers; first formatting of a plain body. Scored on the unchanged five labels plus a `formatting_changed` auxiliary oracle.
-- [ ] Convergence proptest gains formatting actions; invariants compare `body_blocks` across replicas.
+- [x] `SemanticFacet::Edit` gains `formatting_changed: bool` (`#[serde(default)]`): true when some text present both before and after (character diff of the plain projections) has different marks or a different enclosing block.
+- [x] Ops on block marker objects are traced to their node (actors, `subsequent_body_touched`).
+- [x] Corpus Category H (`SC-H01`..`SC-H05`): bold a word; turn a paragraph into a heading and indent a list item; text edit plus formatting in one window; concurrent formatting by two peers; first formatting of a plain body. Scored on the unchanged five labels plus a `formatting_changed` auxiliary oracle.
+- [x] Convergence proptest gains formatting actions; invariants compare `body_blocks` across replicas.
 
 ### Task 5: Phase C — IPC, rich editor, toolbar and links
 

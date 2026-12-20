@@ -15,6 +15,7 @@ use crate::projection::{
     crdt_err, get_field, normalize_line_endings, project_snapshot, root_map_id, validate_heads,
     NODES_KEY,
 };
+use crate::rich_text::{formatting_changed, read_body};
 use crate::types::{
     CheckpointRecord, DiffDigest, DiffEntry, DocumentId, DocumentRenameEntry, NodeId,
     ProjectedTree, ProjectionAnomaly, RationaleStatus, SemanticFacet,
@@ -137,6 +138,7 @@ pub(crate) fn compute_digest_impl(
         let classification = classify_node_facets(
             doc,
             last_committed_heads,
+            (last_seen_heads, target_heads),
             node_id,
             &t_before,
             &t_after,
@@ -401,6 +403,13 @@ impl ObjIndex {
                         for (body_val, body_exid) in body_entries {
                             if matches!(body_val, Value::Object(ObjType::Text)) {
                                 body_obj_to_id.insert(exid_to_legacy_obj(&body_exid), node_id);
+                                index_body_objects(
+                                    doc,
+                                    &body_exid,
+                                    heads,
+                                    node_id,
+                                    &mut body_obj_to_id,
+                                );
                             }
                         }
 
@@ -427,6 +436,25 @@ impl ObjIndex {
             body_obj_to_id,
             target_conflict_fields,
         })
+    }
+}
+
+/// Registers the objects inside a body `Text` (block markers and their `parents` and `attrs`),
+/// so operations on them count as edits of that node's body (`ADR-0010` §5).
+fn index_body_objects(
+    doc: &AutoCommit,
+    obj: &ObjId,
+    heads: &[ChangeHash],
+    node_id: NodeId,
+    out: &mut HashMap<legacy::ObjectId, NodeId>,
+) {
+    let children: Vec<ObjId> = doc
+        .values_at(obj, heads)
+        .filter_map(|(value, id)| matches!(value, Value::Object(_)).then_some(id))
+        .collect();
+    for child in children {
+        out.insert(exid_to_legacy_obj(&child), node_id);
+        index_body_objects(doc, &child, heads, node_id, out);
     }
 }
 
@@ -637,6 +665,12 @@ fn inspect_delta_changes(delta_changes: &[Change], obj_index: &mut ObjIndex) -> 
             }
 
             if let Some(&node_id) = obj_index.body_obj_to_id.get(&op.obj) {
+                if matches!(op.action, legacy::OpType::Make(_)) {
+                    // A block marker, or its `parents` / `attrs`, created inside the body.
+                    obj_index
+                        .body_obj_to_id
+                        .insert(legacy::ObjectId::Id(op_id), node_id);
+                }
                 let trace = traces.entry(node_id).or_default();
                 NodeDeltaTrace::record_actor(&mut trace.actors, &actor_hex, ts_ms);
                 touched_in_change.insert(node_id);
@@ -924,6 +958,7 @@ struct FacetClassification {
 fn classify_node_facets(
     doc: &AutoCommit,
     last_committed_heads: &[ChangeHash],
+    (last_seen_heads, target_heads): (&[ChangeHash], &[ChangeHash]),
     node_id: NodeId,
     t_before: &ProjectedTree,
     t_after: &ProjectedTree,
@@ -1042,46 +1077,55 @@ fn classify_node_facets(
         }
     }
 
-    // 4. Edit
+    // 4. Edit (text, formatting, or both; `FR-006`, `FR-036`)
     let subsequent_body_touched = trace.is_some_and(|t| t.subsequent_body_touched);
-    if existed_before {
-        let before_body = normalize_line_endings(
-            before_live
-                .map(|n| n.body.as_str())
-                .or_else(|| before_tomb.map(|t| t.body.as_str()))
-                .unwrap_or_default(),
-        );
+    if subsequent_body_touched || existed_before {
+        // Before the window: the body at `last_seen_heads`, or for a node created in the
+        // window, its body as created.
+        let creation_heads = trace.and_then(|t| t.created_in_change).map(|h| vec![h]);
+        let before_heads = if existed_before {
+            Some(last_seen_heads)
+        } else {
+            creation_heads.as_deref()
+        };
+        let before_body = match (existed_before, before_heads) {
+            (true, _) => normalize_line_endings(
+                before_live
+                    .map(|n| n.body.as_str())
+                    .or_else(|| before_tomb.map(|t| t.body.as_str()))
+                    .unwrap_or_default(),
+            ),
+            (false, Some(heads)) => read_node_body_at(doc, node_id, heads)?,
+            (false, None) => String::new(),
+        };
+        let formatting_changed = match before_heads {
+            Some(heads) if subsequent_body_touched => {
+                body_formatting_changed(doc, node_id, heads, target_heads)?
+            }
+            _ => false,
+        };
         if before_body != after_body {
             let (before_excerpt, after_excerpt) = compute_edit_excerpts(&before_body, &after_body);
             facets.push(SemanticFacet::Edit {
                 before_excerpt,
                 after_excerpt,
+                formatting_changed,
+            });
+        } else if formatting_changed {
+            // Same text, formatted differently: an edit, not churn.
+            let excerpt = truncate_chars(&after_body, MAX_EXCERPT_CHARS);
+            facets.push(SemanticFacet::Edit {
+                before_excerpt: excerpt.clone(),
+                after_excerpt: excerpt,
+                formatting_changed: true,
             });
         } else if subsequent_body_touched {
+            // Touched but unchanged: concurrent edits that cancelled out, or an edit reverted.
             let excerpt = truncate_chars(&after_body, MAX_EXCERPT_CHARS);
             facets.push(SemanticFacet::Edit {
                 before_excerpt: excerpt.clone(),
                 after_excerpt: excerpt,
-            });
-            has_lww_or_churn_conflict = true;
-        }
-    } else if subsequent_body_touched {
-        let initial_body = if let Some(ch_hash) = trace.and_then(|t| t.created_in_change) {
-            read_node_body_at_head(doc, node_id, ch_hash)?
-        } else {
-            String::new()
-        };
-        if initial_body != after_body {
-            let (before_excerpt, after_excerpt) = compute_edit_excerpts(&initial_body, &after_body);
-            facets.push(SemanticFacet::Edit {
-                before_excerpt,
-                after_excerpt,
-            });
-        } else {
-            let excerpt = truncate_chars(&after_body, MAX_EXCERPT_CHARS);
-            facets.push(SemanticFacet::Edit {
-                before_excerpt: excerpt.clone(),
-                after_excerpt: excerpt,
+                formatting_changed: false,
             });
             has_lww_or_churn_conflict = true;
         }
@@ -1261,26 +1305,64 @@ fn resolve_ancestor_path(
     titles
 }
 
-fn read_node_body_at_head(
+/// The node's body `Text` object at `heads`, if the node had one then.
+fn body_obj_at(
     doc: &AutoCommit,
     node_id: NodeId,
-    head: ChangeHash,
-) -> Result<String, WeftError> {
-    let heads = [head];
-    let Some(nodes_obj) = root_map_id(doc, NODES_KEY, Some(&heads))? else {
-        return Ok(String::new());
+    heads: &[ChangeHash],
+) -> Result<Option<ObjId>, WeftError> {
+    let Some(nodes_obj) = root_map_id(doc, NODES_KEY, Some(heads))? else {
+        return Ok(None);
     };
     let Some((Value::Object(ObjType::Map), node_obj)) =
-        get_field(doc, &nodes_obj, &node_id.to_string(), Some(&heads))?
+        get_field(doc, &nodes_obj, &node_id.to_string(), Some(heads))?
     else {
-        return Ok(String::new());
+        return Ok(None);
     };
-    match get_field(doc, &node_obj, "body", Some(&heads))? {
-        Some((Value::Object(ObjType::Text), body_obj)) => {
-            let text = doc.text_at(&body_obj, &heads).map_err(crdt_err)?;
-            Ok(normalize_line_endings(&text))
-        }
-        _ => Ok(String::new()),
+    match get_field(doc, &node_obj, "body", Some(heads))? {
+        Some((Value::Object(ObjType::Text), body_obj)) => Ok(Some(body_obj)),
+        _ => Ok(None),
+    }
+}
+
+/// The node's body at `heads` as plain text (for a rich body, its plain projection).
+fn read_node_body_at(
+    doc: &AutoCommit,
+    node_id: NodeId,
+    heads: &[ChangeHash],
+) -> Result<String, WeftError> {
+    match body_obj_at(doc, node_id, heads)? {
+        Some(body_obj) => Ok(normalize_line_endings(
+            &read_body(doc, &body_obj, Some(heads))?.plain,
+        )),
+        None => Ok(String::new()),
+    }
+}
+
+/// Whether some character of the node's body present at both heads is formatted differently
+/// at `after_heads` (`FR-036`, `ADR-0010` §5). Plain on both sides is never a change.
+fn body_formatting_changed(
+    doc: &AutoCommit,
+    node_id: NodeId,
+    before_heads: &[ChangeHash],
+    after_heads: &[ChangeHash],
+) -> Result<bool, WeftError> {
+    let (Some(before_obj), Some(after_obj)) = (
+        body_obj_at(doc, node_id, before_heads)?,
+        body_obj_at(doc, node_id, after_heads)?,
+    ) else {
+        return Ok(false);
+    };
+    let before = read_body(doc, &before_obj, Some(before_heads))?;
+    let after = read_body(doc, &after_obj, Some(after_heads))?;
+    if before.blocks.is_none() && after.blocks.is_none() {
+        return Ok(false);
+    }
+    match formatting_changed(doc, (&before_obj, before_heads), (&after_obj, after_heads))? {
+        Some(changed) => Ok(changed),
+        // Never expected: the elements did not line up with the spans. Compare the blocks
+        // when the text is unchanged.
+        None => Ok(before.plain == after.plain && before.blocks != after.blocks),
     }
 }
 
