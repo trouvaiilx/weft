@@ -2,7 +2,7 @@
 title: Data Model
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-17
+updated: 2026-12-21
 tags:
   - weft
   - stage-3
@@ -19,6 +19,7 @@ related:
   - "[[ADR-0004-Rationale-Batch-Metadata-Schema]]"
   - "[[ADR-0006-Identity-Attribution-and-Automerge-Author]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
+  - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
   - "[[Functional-Requirements]]"
   - "[[Non-Functional-Requirements]]"
   - "[[Acceptance-Criteria]]"
@@ -52,7 +53,7 @@ flowchart TD
   NREC --> NP["parent_id: Null or NodeId UUID Str"]
   NREC --> NO["order_key: Base-62 Str (Non-0 Terminal)"]
   NREC --> NT["title: Str"]
-  NREC --> NB["body: ObjType::Text (Plain Text)"]
+  NREC --> NB["body: ObjType::Text (Plain, or Rich: marks + block markers)"]
   NREC --> ND["deleted: Bool (Tombstone Flag)"]
   NREC --> NMS["move_seq: Uint u64 (Lamport Move Counter)"]
   NREC --> NMA["move_actor: ActorId Hex Str"]
@@ -94,7 +95,7 @@ Each node is represented by a single `ObjType::Map` entry whose UUID key (`NodeI
 | `parent_id` | `ScalarValue::Null` \| `ScalarValue::Str` | `Null` (`None`) or live parent UUID string | `add_node`, `move_node` | Represents raw CRDT parent link before projection cycle-breaking or child rescue (`raw_parent_id`). |
 | `order_key` | `ScalarValue::Str` | Output of `between(prev, next, jitter)` | `add_node`, `move_node`, `reorder_node` | ASCII base-62 fractional string; never empty and final byte is strictly `> b'0'`. |
 | `title` | `ScalarValue::Str` | Trimmed or caller-supplied heading | `add_node`, `rename_node` | Plain-text node heading; preserves `NodeId`, `body`, and children on update (`FR-007`). |
-| `body` | `ObjType::Text` | Empty `Text` spliced with normalized `initial_body` | `add_node`, `edit_node_body` | Collaborative character sequence CRDT (`[SRC-08]`, `[SRC-17]`). Line endings normalized to `\n` before diffing/updating (`NFR-009`). |
+| `body` | `ObjType::Text` | Empty `Text` spliced with normalized `initial_body` | `add_node`, `edit_node_body`, `edit_node_body_blocks` (Stage 6e) | Collaborative character sequence CRDT (`[SRC-08]`, `[SRC-17]`). Line endings normalized to `\n` before diffing/updating (`NFR-009`). Since Stage 6e a body is **plain** (no block marker; `\n` separates paragraphs) until someone first formats it, then **rich**: each block starts with an Automerge block marker `{type, parents, attrs}` at a `U+FFFC` placeholder and inline formats are marks (`bold`, `italic`, `strike`, `code`: `true`, expanding after; `link`: the target, not expanding) ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §2, `[SRC-31]`). |
 | `deleted` | `ScalarValue::Boolean` | `false` | `add_node`, `delete_node_subtree` | Tombstone flag (`FR-008`). Once set to `true`, preserved `parent_id`, `title`, and `body` stay readable in `TombstoneRecord`. |
 | `move_seq` | `ScalarValue::Uint` (`u64`) | `max(nodes[*].move_seq) + 1` (or `1` if empty) | `add_node`, `move_node` | Lamport logical clock governing deterministic cycle breaking (`ADR-0003`). Not updated on sibling-only `reorder_node`. |
 | `move_actor` | `ScalarValue::Str` | Local `actor_id_hex` | `add_node`, `move_node` | Lowercase hex `ActorId` tie-breaker when concurrent `move_seq` values match (`ADR-0003`). |
@@ -202,7 +203,8 @@ Before modifying Automerge state, `WeftDocument` evaluates the current live `Pro
 |---|---|---|
 | `create_document(doc_id, actor, title)` | Non-empty/valid `actor` | Initializes root `title`, `nodes`, `actors`, `checkpoints` and commits genesis state (`AutoCommit::commit()`). |
 | `add_node(parent_id, title, body, after_sibling)` | If `Some(pid)`: `pid` must be live (`NodeNotFound` / `NodeTombstoned`); if `Some(sib)`: `sib` must exist, be live, and share `parent_id` (`NodeNotFound` / `NodeTombstoned` / `InvalidParent`) | Allocates `NodeId = Uuid::new_v4()`, normalizes contiguous tied run in the same transaction if `siblings[pos + 1].order_key == sib.order_key`, computes `order_key` via `fractional_between`, `next_seq = max_move_seq() + 1`, writes all 7 `NodeRecord` fields, splices `\n`-normalized `initial_body`. |
-| `edit_node_body(node_id, new_body)` | `node_id` must be live (`NodeNotFound` / `NodeTombstoned`) | Normalizes CRLF `\r\n` -> `\n` (`Architecture-Overview` §4.3) and applies `AutoCommit::update_text(&body_obj, normalized)`. |
+| `edit_node_body(node_id, new_body)` | `node_id` must be live (`NodeNotFound` / `NodeTombstoned`); since Stage 6e the body must be plain (`InvalidOperation` on a rich body, so a plain write never drops formatting) | Normalizes CRLF `\r\n` -> `\n` (`Architecture-Overview` §4.3) and applies `AutoCommit::update_text(&body_obj, normalized)`. |
+| `edit_node_body_blocks(node_id, blocks)` (Stage 6e) | `node_id` must be live; blocks pass `rich_text::normalize_blocks` (types, heading level `1..=3`, at most `6` parents, `http`/`https`/`mailto` links of at most `2,048` characters; `InvalidOperation` otherwise, writing nothing) | Normalizes (`\r\n` -> `\n`, `U+FFFC` removed, empty runs dropped, equal adjacent runs merged). A plain body given plain content (top-level paragraphs, no marks, no hard breaks) is written with `update_text`, so it stays plain; anything else is written with `update_spans` (default expand `After`, `link` `None`), which on a plain body turns its `\n` characters into block markers. Content equal to the current body writes nothing (`FR-035`, [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §3). |
 | `set_title(new_title)` (Stage 6d) | Trimmed `new_title` must be non-blank (`InvalidOperation("document title cannot be blank")`) | Writes `root.title` only when the trimmed value differs from the current title; returns whether an operation was written. `WeftService::rename_document` commits it as its own change after flushing pending edits and upserting the local actor (`FR-033`, [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] §1). |
 | `rename_node(node_id, new_title)` | `node_id` must be live | Updates `nodes[node_id].title`; leaves `NodeId`, `body`, `parent_id`, `order_key`, and `move_seq` untouched (`AC-007`). |
 | `delete_node_subtree(node_id)` | `node_id` must be live (`NodeNotFound` / `NodeTombstoned`) | BFS over `ProjectedTree` starting at `node_id` collects `node_id` and all currently live descendants (`C_old`, `G_old`); sets `deleted = true` on each inside one transaction while preserving `parent_id`, `title`, `body`, `order_key` (`FR-008`, `AC-008`). |
@@ -243,7 +245,7 @@ function project_tree(doc: &AutoCommit, last_committed_heads: &[ChangeHash], at_
     raw_parents[raw.id] = raw.raw_parent_id
     if raw.deleted:
       tombstones[raw.id] = TombstoneRecord {
-        id: raw.id, last_parent_id: raw.raw_parent_id, title: raw.title, body: raw.body
+        id: raw.id, last_parent_id: raw.raw_parent_id, title: raw.title, body: raw.body  // plain projection
       }
     else:
       live_raw[raw.id] = raw
@@ -311,3 +313,9 @@ Helper logic for `rescue_ancestor` and `forms_cycle`:
 3. **Full Reachability & Valid Parent Links:** Every live node `u` has either `parent_id = None` (and appears in `roots`) or `parent_id = Some(pid)` where `pid` is live (and `u` appears in `nodes[pid].children`). Zero live nodes remain hidden beneath tombstones.
 4. **Canonical Total Sibling Order:** Every sibling vector (`roots` and every `children`) is strictly sorted by `(order_key, NodeId)`. Because `NodeId` is unique, the sibling order is a strict total order.
 5. **Replica & Sync-Order Independence:** All snapshot reads use `ReadDoc::*_at` over converged Automerge state, and Phases A–C iterate deterministic `BTreeMap` / sorted keys; thus all replicas at identical `heads` produce byte-identical `ProjectedTree` structures.
+
+---
+
+## Amendment (2026-12-21, Stage 6e): Reading Rich Bodies
+
+`read_raw_node` reads each body through `rich_text::read_body`. A body is rich only when its text holds `U+FFFC` **and** `spans()` reports a block marker, so a plain body with a literal `U+FFFC` stays plain. For a rich body, text before the first marker reads as a paragraph, an unknown block `type` reads as a paragraph, unknown `parents` entries are dropped and a heading's level is kept within `1..=3`. `ProjectedNode.body` (and `TombstoneRecord.body`) hold the **plain projection**, block texts joined with `\n` (hard breaks stay `\n`); `ProjectedNode.body_blocks` holds the blocks for a rich body and is `None` for a plain one. Historical reads (`at_heads`) use `spans_at`, so a body reads as plain before its first formatting and rich after ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §4).

@@ -10,6 +10,7 @@ pub mod fs_store;
 pub mod memory_store;
 pub mod order_key;
 pub mod projection;
+pub mod rich_text;
 pub mod service;
 pub mod sync_session;
 pub mod traits;
@@ -27,8 +28,9 @@ pub use traits::{
     BoxFuture, DefaultRngJitter, JitterSource, LocalStore, SyncRoundHandler, SyncTransport,
 };
 pub use types::{
-    CheckpointId, CheckpointRecord, ContributorInfo, DiffDigest, DiffEntry, DocumentId,
-    DocumentRenameEntry, DocumentSummary, LocalProfile, LocalUserId, NodeId, PeerAddress,
-    ProjectedNode, ProjectedTree, ProjectionAnomaly, RationaleStatus, ReviewState, SemanticFacet,
-    SharedDocSummary, SyncSessionOutcome, TombstoneRecord,
+    BlockType, BodyBlock, CheckpointId, CheckpointRecord, ContributorInfo, DiffDigest, DiffEntry,
+    DocumentId, DocumentRenameEntry, DocumentSummary, InlineMarks, InlineSpan, LocalProfile,
+    LocalUserId, NodeId, ParentKind, PeerAddress, ProjectedNode, ProjectedTree, ProjectionAnomaly,
+    RationaleStatus, ReviewState, SemanticFacet, SharedDocSummary, SyncSessionOutcome,
+    TombstoneRecord,
 };
