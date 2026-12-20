@@ -2,7 +2,7 @@
 title: Requirements Overview
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-17
+updated: 2026-12-21
 tags:
   - weft
   - stage-2
@@ -26,13 +26,14 @@ related:
   - "[[Requirements-Traceability-Matrix]]"
   - "[[2026-12-09-stage-0-to-2-foundations-research-requirements]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
+  - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
 ---
 
 # Requirements Overview
 
 > **Status:** `Proposed` (Separates `Approved` requirements grounded in confirmed [[Project-Charter]] / [[Project-Outline-Reference]] mandates and `[User decision]` rules—with no `OQ-*`, `[Agent call]`, or `Proposed` dependencies—from `Proposed` requirements relying on `[Agent call]` mechanisms, Stage 3 open questions `OQ-01`..`OQ-08`, or `Proposed` upstream requirements.)
 
-This note establishes the taxonomy, MoSCoW prioritization rules, release tiers, epistemic governance, and explicit exclusions governing Weft's Stage 2 requirements suite (`FR-001`..`FR-034`, `NFR-001`..`NFR-012`, and `AC-001`..`AC-047`; `FR-033`, `FR-034`, `AC-045`..`AC-047` and `UC-037`..`UC-039` added in Stage 6d). Full actor-goal specifications (`UC-001`..`UC-039`) and forward traceability live in the companion Stage 2b/2c deliverables ([[Use-Case-Catalogue]], [[Use-Case-Diagram]], and [[Requirements-Traceability-Matrix]]).
+This note establishes the taxonomy, MoSCoW prioritization rules, release tiers, epistemic governance, and explicit exclusions governing Weft's Stage 2 requirements suite (`FR-001`..`FR-036`, `NFR-001`..`NFR-012`, and `AC-001`..`AC-051`; `FR-033`, `FR-034`, `AC-045`..`AC-047` and `UC-037`..`UC-039` added in Stage 6d; `FR-035`, `FR-036`, `AC-048`..`AC-051` and `UC-040`..`UC-042` added in Stage 6e). Full actor-goal specifications (`UC-001`..`UC-042`) and forward traceability live in the companion Stage 2b/2c deliverables ([[Use-Case-Catalogue]], [[Use-Case-Diagram]], and [[Requirements-Traceability-Matrix]]).
 
 ---
 
@@ -42,16 +43,16 @@ Weft organizes requirements into three linked specifications grounded in [[Relat
 
 | Artifact | ID Range | Count | Scope & Purpose |
 |---|---|---|---|
-| [[Functional-Requirements]] | `FR-001`..`FR-034` | 34 | Atomic, testable behavioral statements (`"The system shall..."`) spanning workspace lifecycle, tree mutations, offline durability, LAN P2P sync, concurrent projection, review/semantic diff, portability/evaluation support, and document rename/local delete. |
+| [[Functional-Requirements]] | `FR-001`..`FR-036` | 36 | Atomic, testable behavioral statements (`"The system shall..."`) spanning workspace lifecycle, tree mutations, offline durability, LAN P2P sync, concurrent projection, review/semantic diff, portability/evaluation support, document rename/local delete, and rich section text. |
 | [[Non-Functional-Requirements]] | `NFR-001`..`NFR-012` | 12 | Cross-cutting quality properties covering CRDT convergence, tree structural invariants, offline availability, persistence durability, graduated scale characterization, diff accuracy, epistemic honesty, core/UI modularity, cross-platform support, local-first privacy, reproducibility, and comparative usability. |
-| [[Acceptance-Criteria]] | `AC-001`..`AC-047` | 47 | Concrete `Given / When / Then` observable pass/fail criteria verifying every functional requirement (`AC-001`..`AC-032`, `AC-045`..`AC-047`) and non-functional requirement (`AC-033`..`AC-044`). |
+| [[Acceptance-Criteria]] | `AC-001`..`AC-051` | 51 | Concrete `Given / When / Then` observable pass/fail criteria verifying every functional requirement (`AC-001`..`AC-032`, `AC-045`..`AC-051`) and non-functional requirement (`AC-033`..`AC-044`). |
 
 ```mermaid
 flowchart LR
-  OBJ["Project Objectives (OBJ-1..OBJ-7)"] --> REQ["Requirements (FR-001..034 / NFR-001..012)"]
+  OBJ["Project Objectives (OBJ-1..OBJ-7)"] --> REQ["Requirements (FR-001..036 / NFR-001..012)"]
   GAP["Stage 1 Problem Gaps (Literature & Systems)"] --> REQ
   ACT["Canonical Actors (ACT-1..ACT-5)"] --> REQ
-  REQ --> AC["Observable Criteria (AC-001..047)"]
+  REQ --> AC["Observable Criteria (AC-001..051)"]
   REQ --> ADR["Stage 3 Architecture & Spike ADRs (OQ-01..08)"]
   AC --> EVAL["Stages 5-7 Verification (proptest / criterion / Diff F1 / Study)"]
 ```
@@ -60,18 +61,19 @@ flowchart LR
 
 ---
 
-## 2. Functional Requirement Groups (`FR-001`..`FR-034`)
+## 2. Functional Requirement Groups (`FR-001`..`FR-036`)
 
 | Group | ID Range | Domain Focus | Primary Objectives |
 |---|---|---|---|
 | **1. Workspace & Document Lifecycle** | `FR-001`..`FR-004` | Create/open local hierarchical documents, navigate projected tree, isolate workspaces by `DocumentId` | `OBJ-2`, `OBJ-3` |
-| **2. Node & Tree Mutations** | `FR-005`..`FR-010` | `add` root/child, `edit` Automerge `Text`, `rename` title, `delete` subtree tombstone, `move` reparent, sibling `order_key` reordering | `OBJ-3` |
+| **2. Node & Tree Mutations** | `FR-005`..`FR-010` | `add` root/child, `edit` Automerge `Text` (TipTap body editor since Stage 6e), `rename` title, `delete` subtree tombstone, `move` reparent, sibling `order_key` reordering | `OBJ-3` |
 | **3. Offline-First Durability & Recovery** | `FR-011`..`FR-014` | Continuous debounced auto-commit, zero-network local persistence, non-blocking offline detection, safe restart reload & storage-error handling | `OBJ-3`, `OBJ-4` |
 | **4. Direct LAN P2P Sync & Convergence** | `FR-015`..`FR-020` | Local `display_name` + `ActorId` identity, manual `IP:port`, optional mDNS discovery, session-shared catalog pull, on-demand `sync::State` exchange, interrupted transfer resume | `OBJ-4` |
 | **5. Concurrent Structural-Op Projection** | `FR-021`..`FR-023` | Deterministic `Text`/title convergence, deterministic move-cycle resolution, concurrent delete + child rescue & conflict flagging | `OBJ-3`, `OBJ-5` |
 | **6. Review Layer, `last_seen` & Semantic Diff** | `FR-024`..`FR-030` | External `last_seen_heads` & first-join initialization, solo edit exclusion, optional rationale checkpointing, hybrid semantic diff (`add`/`delete`/`rename`/`edit`/`move`), honest actor/conflict attribution, jump-to-node/tombstone inspection, snapshot-locked "Mark reviewed" | `OBJ-4`, `OBJ-7` |
 | **7. Evaluation & Portability Support** | `FR-031`..`FR-032` | `.weft` local backup export/import + Silent-Merge Study Mode toggle; headless evaluation & scenario runner API in `weft-core`/`weft-eval` | `OBJ-2`, `OBJ-5`, `OBJ-6` |
 | **8. Document Lifecycle Maintenance (Stage 6d)** | `FR-033`..`FR-034` | Attributed, synced document rename with a document-level review digest entry; local-only document delete with crash-safe removal ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]) | `OBJ-3`, `OBJ-4` |
+| **9. Rich Section Text (Stage 6e)** | `FR-035`..`FR-036` | Native Automerge marks and block markers in the section body (bold, italic, strikethrough, code, links; headings, nested lists, quotes), plain until formatted; formatting changes reported as part of `edit` ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]) | `OBJ-3`, `OBJ-4` |
 
 ---
 
@@ -82,7 +84,7 @@ Every requirement in [[Functional-Requirements]] and [[Non-Functional-Requiremen
 | Priority | Definition in Weft | Current Allocation |
 |---|---|---|
 | **`Must`** | Non-negotiable capability or quality property required for Weft's core offline-first authoring, Automerge convergence, LAN P2P sync, post-merge semantic catch-up review, UI-independent Rust core, or mandatory evaluation deliverables (`OBJ-2`..`OBJ-6`). | 25 FRs, 9 NFRs |
-| **`Should`** | High-value capability strengthening multi-document management, document rename and local delete, transfer resilience, optional author rationale capture, backup portability, controlled usability comparison, cross-platform validation, or diagnostic hygiene; scheduled right after the core slice. | 8 FRs, 3 NFRs |
+| **`Should`** | High-value capability strengthening multi-document management, document rename and local delete, rich section text, transfer resilience, optional author rationale capture, backup portability, controlled usability comparison, cross-platform validation, or diagnostic hygiene; scheduled right after the core slice. | 10 FRs, 3 NFRs |
 | **`Could`** | Optional convenience enhancement whose omission does not degrade core functionality because a mandatory fallback exists (`FR-017` optional mDNS discovery alongside mandatory manual `IP:port`). | 1 FR, 0 NFRs |
 | **`Won't`** | Deliberately excluded capabilities documented in Section 5 (`Out of scope` for BIT304). | See Section 5 |
 
@@ -97,6 +99,7 @@ Requirements map into three delivery tiers aligned with the 5-plan implementatio
    - Local `display_name` + `ActorId` configuration, manual `IP:port` direct LAN sync via `sync::State`, deterministic convergence, move-cycle projection, and concurrent delete-vs-child rescue (`FR-015`, `FR-016`, `FR-019`, `FR-021`..`FR-023`).
    - External `last_seen_heads` (including first-join initialization), solo edit exclusion, hybrid semantic diff, honest actor/conflict digest, node/tombstone navigation, and snapshot-locked "Mark reviewed" (`FR-024`, `FR-025`, `FR-027`..`FR-030`).
    - Attributed, synced document rename and local-only document delete (`FR-033`, `FR-034`, Stage 6d).
+   - Native rich text in section bodies and formatting changes in review (`FR-035`, `FR-036`, Stage 6e).
    - Core correctness, tree invariant, offline availability, diff-accuracy measurement, epistemic honesty, core/UI separation, and reproducibility qualities (`NFR-001`..`NFR-003`, `NFR-006`..`NFR-008`, `NFR-011`).
 2. **`Evaluation / Extended` (Complete Study & Empirical Validation Release):**
    - Multi-document workspace isolation, fractional sibling reordering, optional mDNS discovery, session-shared catalog pull, interrupted sync transfer resume, optional rationale note checkpointing, `.weft` local export/import, Silent-Merge Study Mode toggle, and headless `weft-eval` runner API (`FR-004`, `FR-010`, `FR-017`, `FR-018`, `FR-020`, `FR-026`, `FR-031`, `FR-032`).
@@ -114,7 +117,7 @@ Consistent with [[Scope-and-Boundaries]], [[Stakeholders-and-Actors]], and [[202
 |---|---|---|
 | **Cloud backends & hosted sync relays** | `Out of scope` | Violates local-first ownership and no-paid-cloud constraint ([[Project-Charter]], [[2026-12-09-weft-design]] §2.2). |
 | **User accounts, authentication, roles, or RBAC** | `Out of scope` | Trusted-LAN symmetric collaboration keeps focus on semantic change awareness ([[Stakeholders-and-Actors]] §3, `ASM-02`). |
-| **Real-time cursors, comments, notifications, rich text, binary attachments** | `Out of scope` | Asynchronous titled plain-text tree sufficiently tests all five structural operations (`ASM-03`, [[2026-12-09-weft-design]] §5.1). |
+| **Real-time cursors, comments, notifications, binary attachments** | `Out of scope` | Asynchronous titled text tree sufficiently tests all five structural operations (`ASM-03`, [[2026-12-09-weft-design]] §5.1). **Amendment (`2026-12-21`, Stage 6e):** rich text left this row and is in scope as `FR-035`/`FR-036` ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]); the row originally read *"Real-time cursors, comments, notifications, rich text, binary attachments"*. |
 | **Pre-merge gated review (staging branches / per-op accept-reject)** | `Out of scope` | Approved `[User decision]` favors immediate CRDT convergence paired with post-merge catch-up review ([[2026-12-09-weft-design]] §5.3). |
 | **Automated selective per-change revert** | `Out of scope` | Excluded (`[User decision]`) and deferred to future work due to concurrent structural-op dependency cascades ([[2026-12-09-weft-design]] §5.4). |
 | **Automated intention inference (guessing *why* without rationale notes)** | `Out of scope` | Violates epistemic honesty (`[SRC-11]`, [[2026-12-09-weft-design]] §2.2); system displays explicit notes when supplied and reports absence honestly. |

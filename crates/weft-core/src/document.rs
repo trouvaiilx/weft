@@ -17,8 +17,11 @@ use crate::projection::{
     crdt_err, current_epoch_ms, ensure_root_map, normalize_line_endings, project_snapshot,
     root_map_id, validate_heads, ACTORS_KEY, CHECKPOINTS_KEY, NODES_KEY,
 };
+use crate::rich_text::{normalize_blocks, write_blocks, BodyContent};
 use crate::traits::{DefaultRngJitter, JitterSource};
-use crate::types::{CheckpointId, CheckpointRecord, DiffDigest, DocumentId, NodeId, ProjectedTree};
+use crate::types::{
+    BodyBlock, CheckpointId, CheckpointRecord, DiffDigest, DocumentId, NodeId, ProjectedTree,
+};
 
 const TITLE_KEY: &str = "title";
 
@@ -258,27 +261,52 @@ impl WeftDocument {
     }
 
     /// Replaces or splices plain-text characters in a live node's Automerge `Text` body.
+    ///
+    /// A rich body (one someone has formatted, `ADR-0010`) is refused with `InvalidOperation`,
+    /// so a plain write never drops its formatting; use [`Self::edit_node_body_blocks`].
     pub fn edit_node_body(&mut self, node_id: NodeId, new_body: &str) -> Result<(), WeftError> {
         let tree = self.project_tree(None)?;
         ensure_live_node(&tree, node_id)?;
+        let node = &tree.nodes[&node_id];
+        if node.body_blocks.is_some() {
+            return Err(WeftError::InvalidOperation(
+                "node body has formatting; edit it as blocks".into(),
+            ));
+        }
 
         let normalized = normalize_line_endings(new_body);
-        if tree.nodes[&node_id].body == normalized {
+        if node.body == normalized {
             return Ok(());
         }
 
-        let node_obj = self.node_obj_id(node_id)?;
-        let body_obj = match self.doc.get(&node_obj, "body").map_err(crdt_err)? {
-            Some((Value::Object(ObjType::Text), id)) => id,
-            _ => {
-                return Err(WeftError::CrdtError(format!(
-                    "node {node_id} missing Text body"
-                )));
-            }
-        };
+        let body_obj = self.body_obj_id(node_id)?;
         self.doc
             .update_text(&body_obj, &normalized)
             .map_err(crdt_err)?;
+        Ok(())
+    }
+
+    /// Writes a live node's body as a list of blocks (`FR-035`, `ADR-0010` §3).
+    ///
+    /// The blocks are validated first (types, heading levels, nesting depth, link targets);
+    /// a violation is `InvalidOperation` and writes nothing. A plain body given plain content
+    /// stays plain; the first formatted write turns it into a rich body. Content equal to the
+    /// current body writes nothing.
+    pub fn edit_node_body_blocks(
+        &mut self,
+        node_id: NodeId,
+        blocks: &[BodyBlock],
+    ) -> Result<(), WeftError> {
+        let tree = self.project_tree(None)?;
+        ensure_live_node(&tree, node_id)?;
+        let normalized = normalize_blocks(blocks)?;
+        let node = &tree.nodes[&node_id];
+        let current = BodyContent {
+            plain: node.body.clone(),
+            blocks: node.body_blocks.clone(),
+        };
+        let body_obj = self.body_obj_id(node_id)?;
+        write_blocks(&mut self.doc, &body_obj, &current, &normalized)?;
         Ok(())
     }
 
@@ -693,6 +721,16 @@ impl WeftDocument {
             .map_err(crdt_err)?;
         self.last_committed_heads = self.doc.get_heads();
         Ok(())
+    }
+
+    fn body_obj_id(&self, node_id: NodeId) -> Result<ObjId, WeftError> {
+        let node_obj = self.node_obj_id(node_id)?;
+        match self.doc.get(&node_obj, "body").map_err(crdt_err)? {
+            Some((Value::Object(ObjType::Text), id)) => Ok(id),
+            _ => Err(WeftError::CrdtError(format!(
+                "node {node_id} missing Text body"
+            ))),
+        }
     }
 
     fn node_obj_id(&self, node_id: NodeId) -> Result<ObjId, WeftError> {

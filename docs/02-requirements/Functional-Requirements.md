@@ -2,7 +2,7 @@
 title: Functional Requirements
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-17
+updated: 2026-12-21
 tags:
   - weft
   - stage-2
@@ -23,13 +23,14 @@ related:
   - "[[Acceptance-Criteria]]"
   - "[[Use-Case-Catalogue]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
+  - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
 ---
 
 # Functional Requirements
 
 > **Status:** `Proposed` (Contains `Approved` requirements directly mandated by [[Project-Charter]] / [[Project-Outline-Reference]] and `[User decision]` rules in [[2026-12-09-weft-design]]—with zero `OQ-*`, `[Agent call]`, or `Proposed` dependencies—alongside `Proposed` requirements whose mechanisms or dependencies rely on `[Agent call]` choices, Stage 3 ADRs `OQ-01`..`OQ-08`, or `Proposed` upstream requirements.)
 
-This specification defines 34 atomic, testable functional requirements (`FR-001`..`FR-034`) organized across eight cohesive groups. Detailed actor-goal flows (`UC-001`..`UC-039`) reside in [[Use-Case-Catalogue]], and observable verification steps (`AC-001`..`AC-032`, `AC-045`..`AC-047`) reside in [[Acceptance-Criteria]]. Group 8 (`FR-033`, `FR-034`) was added in Stage 6d (`2026-12-17`) by user decision ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]). Explicit scope exclusions are documented in [[Requirements-Overview]] and [[Scope-and-Boundaries]].
+This specification defines 36 atomic, testable functional requirements (`FR-001`..`FR-036`) organized across nine cohesive groups. Detailed actor-goal flows (`UC-001`..`UC-042`) reside in [[Use-Case-Catalogue]], and observable verification steps (`AC-001`..`AC-032`, `AC-045`..`AC-051`) reside in [[Acceptance-Criteria]]. Group 8 (`FR-033`, `FR-034`) was added in Stage 6d (`2026-12-17`) by user decision ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]); Group 9 (`FR-035`, `FR-036`) and the `FR-006` amendment were added in Stage 6e (`2026-12-21`) by user decision ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]). Explicit scope exclusions are documented in [[Requirements-Overview]] and [[Scope-and-Boundaries]].
 
 ---
 
@@ -84,9 +85,10 @@ This specification defines 34 atomic, testable functional requirements (`FR-001`
 - **Dependencies & Related Use Cases:** Dependencies: `FR-001`, `FR-003` | Related UCs: `UC-004`
 - **Status:** `Approved`
 
-### FR-006: Edit Node Plain-Text Body via Automerge `Text`
+### FR-006: Edit Node Body Text via Automerge `Text`
 
-- **Statement:** The system shall allow the local user (`ACT-1`) to insert, replace, and delete plain-text characters within a live node's `body` backed by an Automerge `Text` CRDT object (`edit` operation).
+- **Statement:** The system shall allow the local user (`ACT-1`) to insert, replace, and delete text characters within a live node's `body` backed by an Automerge `Text` CRDT object (`edit` operation), through the section body editor.
+- **Amendment (`2026-12-21`, Stage 6e, [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]):** The body editor is TipTap on ProseMirror instead of a `<textarea>`. Original statement, superseded: *"…insert, replace, and delete plain-text characters within a live node's `body`…"*. Text editing semantics are unchanged; formatting is the separate `FR-035`.
 - **Rationale / Source:** Implements character-level collaborative text editing without interleaving regressions (`OBJ-3`, [[Literature-Review]] §2–§3, `[SRC-08]`, `[SRC-17]`).
 - **MoSCoW Priority:** `Must` — One of the five core operations in [[Project-Charter]] (Release Tier: `MVP`).
 - **Acceptance Criteria:** `AC-006`
@@ -367,4 +369,26 @@ This specification defines 34 atomic, testable functional requirements (`FR-001`
 - **MoSCoW Priority:** `Should` — Expected desktop affordance completing the document lifecycle; not part of the Stage 7 evaluation surface (Release Tier: `MVP`).
 - **Acceptance Criteria:** `AC-047`
 - **Dependencies & Related Use Cases:** Dependencies: `FR-004`, `FR-012`, `FR-014`, `FR-018`, `FR-019`, `FR-024`, `FR-031` | Related UCs: `UC-039`
+- **Status:** `Proposed`
+
+---
+
+## Group 9: Rich Section Text (`FR-035`..`FR-036`, Stage 6e)
+
+### FR-035: Format a Section Body with Native Automerge Rich Text
+
+- **Statement:** The system shall allow the local user (`ACT-1`) to format a live node's `body` with inline marks (bold, italic, strikethrough, inline code, and links whose targets use `http`, `https`, or `mailto`) and block types (paragraph, headings 1–3, bulleted and numbered list items with nesting, and quotes), stored as native Automerge marks and block markers inside the node's existing `Text` `body`, so that formatting persists, synchronizes, and converges like text edits; a body nobody has formatted shall keep its plain representation, and opening or editing it without formatting shall write no formatting operations; links shall open in the system browser only on an explicit user action.
+- **Rationale / Source:** User decision of `2026-12-21` reversing the rich-text non-goal by dated amendment ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]], [[Scope-and-Boundaries]]); native CRDT formatting keeps convergence and attribution in `weft-core` (`OBJ-3`, `[SRC-31]`, `[SRC-32]`).
+- **MoSCoW Priority:** `Should` — User-requested authoring capability before Stage 7; not part of the Stage 7 evaluation surface (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-048`, `AC-049`, `AC-050`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-006`, `FR-011`, `FR-012`, `FR-019`, `FR-021` | Related UCs: `UC-040`, `UC-041`
+- **Status:** `Proposed`
+
+### FR-036: Report Formatting Changes in the Review Digest as Part of `edit`
+
+- **Statement:** The system shall report a change to a node body's formatting in the catch-up review digest as part of that node's `edit` entry, flagged "Formatting changed" whenever text present both at `last_seen_heads` and at `target_heads` has different marks or a different enclosing block, attributed and filtered with the same rules as text edits (`FR-025`, `FR-028`), with plain-text excerpts and the five semantic categories unchanged.
+- **Rationale / Source:** User decision of `2026-12-21` ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §5): reviewers learn of formatting changes without a sixth category, keeping the diff taxonomy and corpus scoring of [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]] intact (`OBJ-4`).
+- **MoSCoW Priority:** `Should` — Completes the review of `FR-035` changes (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-051`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-025`, `FR-027`, `FR-028`, `FR-030`, `FR-035` | Related UCs: `UC-042`
 - **Status:** `Proposed`

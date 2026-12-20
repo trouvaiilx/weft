@@ -2,7 +2,7 @@
 title: Literature Review
 status: Confirmed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-21
 tags:
   - weft
   - stage-1
@@ -18,6 +18,7 @@ related:
   - "[[Project-Glossary]]"
   - "[[Open-Questions-and-Assumptions]]"
   - "[[2026-12-09-weft-design]]"
+  - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
 ---
 
 # Literature Review
@@ -162,3 +163,21 @@ For performance measurement, **`criterion` (`v0.8.2`, `Apache-2.0 OR MIT`)** (`[
 | Nested CRDT maps lack cross-parent `move` (`[SRC-04]`, `[SRC-17]`, `[SRC-24]`) | Flat `nodes` map with UUID keys + deterministic cycle-free tree projection (`OQ-01`) + fractional `order_key` (`OQ-04`) | Stage 2 structural FRs; Stage 3 Data-Model Spike & ADRs |
 | Asynchronous change awareness requires *what, where, who, when* (`[SRC-13]`, `[SRC-10]`) | Local external `last_seen_heads` + frozen `target_heads` snapshot + semantic diff (`add`/`delete`/`rename`/`edit`/`move`) + Review vs. Silent-Merge evaluation | Stage 2 Review FRs; Stage 5 Usability Protocol |
 | Property-based shrinking + graduated benchmarks (`[SRC-14]`, `[SRC-18]`, `[SRC-20]`, `[SRC-21]`) | Headless `weft-eval` with fixed-seed `proptest`, diff precision/recall/F1, and `criterion` scale sweeps | Stage 2 NFRs (`ACT-5`); Stage 5 Test/Benchmark Plans |
+
+---
+
+## 9. Addendum (2026-12-21, Stage 6e): Rich-Text Editing over a CRDT
+
+Added when the user reversed the rich-text non-goal by dated amendment ([[Scope-and-Boundaries]] §3.1). Sections 1–8 above are unchanged.
+
+### Source Evidence
+
+- **Formatting as marks, not markup.** Peritext shows that inline formatting stored as markup characters or as plain ranges merges badly under concurrency (a bold span can grow over a concurrent insertion, or two overlapping formats can lose one another). It anchors each format to characters and gives each format kind an expand rule: bold grows when text is typed at its end, a link does not (`[SRC-32]`).
+- **Automerge implements this.** Automerge `v0.12.0` stores marks on a `Text` (`mark`, `unmark`, with an expand rule per call) and block markers as maps embedded at placeholder characters (`split_block`, `join_block`, `replace_block`); `update_spans` writes a whole span list by diffing it against the current one (`[SRC-31]`).
+- **Editor model.** ProseMirror models a document against a schema and changes it through transactions made of steps; decorations draw highlights without changing the document (`[SRC-29]`). TipTap packages ProseMirror as extensions with React bindings (`[SRC-30]`).
+
+### Implication for Weft
+
+- **`Proposed`:** Store formatting as Automerge marks and blocks in the existing body `Text`, never as Markdown or HTML in the string, so concurrent formatting merges by character with no Weft-specific merge code ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]).
+- **`Proposed`:** Keep review in the five existing categories: a formatting-only change is an `edit` with a `formatting changed` flag, and every reader that needs a string (find, excerpts, export summaries) reads a plain projection.
+- **`Proposed`:** Use ProseMirror decorations for find highlights and apply remote changes as one minimal replace step, so a peer's edit never moves the local caret or enters the local undo history.

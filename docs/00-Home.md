@@ -2,7 +2,7 @@
 title: Weft Vault Home
 status: Confirmed
 created: 2026-12-09
-updated: 2026-12-20
+updated: 2026-12-21
 tags:
   - weft
   - home
@@ -18,6 +18,7 @@ tags:
   - stage-6b
   - stage-6c
   - stage-6d
+  - stage-6e
 related:
   - "[[Project-Charter]]"
   - "[[Scope-and-Boundaries]]"
@@ -73,6 +74,8 @@ related:
   - "[[2026-12-10-stage-6b-weft-sync]]"
   - "[[2026-12-10-stage-6c-desktop-app]]"
   - "[[2026-12-17-stage-6d-document-lifecycle]]"
+  - "[[2026-12-21-stage-6e-prosemirror-editor]]"
+  - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
   - "[[Development-Log]]"
   - "[[Known-Limitations]]"
 ---
@@ -82,7 +85,7 @@ related:
 **Design and Evaluation of a Review-Oriented, Offline-First Synchronization Layer for Hierarchical Collaborative Documents Using Automerge in Rust**
 
 - **Course / Team:** BIT304 Final Year Project I — `E2400077`, `E2400067`, `E2400072` (`Confirmed`)
-- **Current Stage:** `Tooltip Fixes Merged (PR #7); Review Digest List, Checkpoint Confirmation & Pinned Documents on review-and-pins; Stage 7 Next` (Completed Stages 0–5 specifications, ADRs, spike, planning, and evaluation protocols, Stage 6a `crates/weft-core` and `crates/weft-eval`, Stage 6b `crates/weft-sync`, and Stage 6c `apps/desktop` (merged to `main` via PR #4, `d37079c`) documented in [[Development-Log]] and [[Known-Limitations]]; Stage 6d ([[2026-12-17-stage-6d-document-lifecycle]], `FR-033`, `FR-034`, [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]) is merged into `main` (PR #5, `38b371a`); the UX polish pass (merged into `main` via PR #6, `44e72f3`) re-recorded the frozen Stage 6 code baseline as `dc63a67`, the truncation tooltip fixes (merged via PR #7, `7644fbe`) re-recorded it as `e5eb6a0`, and the review digest list, checkpoint confirmation and pinned documents on `review-and-pins` re-recorded it as `7a6ef26`, replacing `e5eb6a0`, `dc63a67`, Stage 6d's `86b547b` and `d65bdc2` in turn; Stage 7 empirical `--release` & ethics-gated usability evaluation start only after the user says everything is polished, with [[Evaluation-Results]] strictly `Pending Stage 7 Execution`.)
+- **Current Stage:** `Review Digest List & Pinned Documents Merged (PR #8); Stage 6e Rich Section Text Complete on stage-6e-prosemirror-editor (Not Yet Merged)` (Completed Stages 0–5 specifications, ADRs, spike, planning, and evaluation protocols, Stage 6a `crates/weft-core` and `crates/weft-eval`, Stage 6b `crates/weft-sync`, and Stage 6c `apps/desktop` (merged to `main` via PR #4, `d37079c`) documented in [[Development-Log]] and [[Known-Limitations]]; Stage 6d ([[2026-12-17-stage-6d-document-lifecycle]], `FR-033`, `FR-034`, [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]) is merged into `main` (PR #5, `38b371a`); the UX polish pass (merged into `main` via PR #6, `44e72f3`) re-recorded the frozen Stage 6 code baseline as `dc63a67`, the truncation tooltip fixes (merged via PR #7, `7644fbe`) re-recorded it as `e5eb6a0`, and the review digest list, checkpoint confirmation and pinned documents (merged via PR #8, `bf4cb04`) re-recorded it as `7a6ef26`; Stage 6e ([[2026-12-21-stage-6e-prosemirror-editor]], `FR-035`, `FR-036`, [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]) is complete on `stage-6e-prosemirror-editor` (not yet pushed or merged): a ProseMirror/TipTap section body editor and native rich text stored as Automerge marks and blocks, by the user's dated scope amendment of `2026-12-21`, re-recording the baseline as `eea6e52`, replacing `7a6ef26`, `e5eb6a0`, `dc63a67`, Stage 6d's `86b547b` and `d65bdc2` in turn; Stage 7 empirical `--release` & ethics-gated usability evaluation start only after the user says everything is polished, with [[Evaluation-Results]] strictly `Pending Stage 7 Execution`.)
 
 ---
 
@@ -106,8 +109,8 @@ related:
 | Note | Purpose | Status |
 |---|---|---|
 | [[Research-Plan]] | Research questions (`RQ-1`–`RQ-7`) mapped to `OBJ-1`–`OBJ-6`, search protocol, credibility tiers, and epistemic rules | `Confirmed` |
-| [[Source-Register]] | Verified bibliography (`SRC-01`–`SRC-28`) with DOIs, URLs, `2026-12-09` access dates, and verified crate versions/licenses | `Confirmed` |
-| [[Literature-Review]] | Critical synthesis across 7 themes separating `Source Evidence` from `Implication for Weft` | `Confirmed` |
+| [[Source-Register]] | Verified bibliography (`SRC-01`–`SRC-33`; `SRC-29`–`SRC-33` added for Stage 6e) with DOIs, URLs, `2026-12-09` / `2026-12-21` access dates, and verified crate and package versions/licenses | `Confirmed` |
+| [[Literature-Review]] | Critical synthesis across 7 themes separating `Source Evidence` from `Implication for Weft`, plus a Stage 6e rich-text CRDT addendum (§9) | `Confirmed` |
 | [[Related-Systems-Review]] | 6-system comparison matrix (Notion, Google Docs, Obsidian, Yjs, Raw Automerge, Git) and `OBJ-1`–`OBJ-4` Problem-Gap Statement | `Confirmed` |
 
 ---
@@ -117,12 +120,12 @@ related:
 | Note | Purpose | Status |
 |---|---|---|
 | [[Requirements-Overview]] | Taxonomy, MoSCoW rules, release tiers (`MVP` vs. `Evaluation / Extended`), epistemic governance, and `Out of scope` exclusions | `Proposed` |
-| [[Functional-Requirements]] | 34 atomic testable functional requirements (`FR-001`..`FR-034`; 10 `Approved`, 24 `Proposed`; 25 `Must`, 8 `Should`, 1 `Could`; `FR-033`/`FR-034` added in Stage 6d) | `Proposed` |
+| [[Functional-Requirements]] | 36 atomic testable functional requirements (`FR-001`..`FR-036`; 10 `Approved`, 26 `Proposed`; 25 `Must`, 10 `Should`, 1 `Could`; `FR-033`/`FR-034` added in Stage 6d, `FR-035`/`FR-036` in Stage 6e) | `Proposed` |
 | [[Non-Functional-Requirements]] | 12 verifiable quality attributes (`NFR-001`..`NFR-012`; 4 `Approved`, 8 `Proposed`; 9 `Must`, 3 `Should`) | `Proposed` |
-| [[Acceptance-Criteria]] | 47 `Given / When / Then` observable pass/fail criteria (`AC-001`..`AC-047`) verifying `FR-001`..`FR-034` and `NFR-001`..`NFR-012` | `Proposed` |
-| [[Use-Case-Catalogue]] | 39 distinct actor-goal use cases (`UC-001`..`UC-039`; 5 `Approved`, 34 `Proposed`) across 6 domains with all 12 fields | `Proposed` |
-| [[Use-Case-Diagram]] | Obsidian Mermaid system-boundary diagram (`ACT-1`..`ACT-5`, `UC-001`..`UC-039`), `includes`/`extends` graph, and UML limitation note | `Proposed` |
-| [[Requirements-Traceability-Matrix]] | End-to-end `OBJ-1..7 -> ACT-1..5 -> UC-001..039 -> FR/NFR -> AC-001..047 -> ADR-0002..0009 -> TEST-001..053 -> Eval` matrix and Stage 0–5 audit (extended for Stage 6d) | `Proposed` |
+| [[Acceptance-Criteria]] | 51 `Given / When / Then` observable pass/fail criteria (`AC-001`..`AC-051`) verifying `FR-001`..`FR-036` and `NFR-001`..`NFR-012` | `Proposed` |
+| [[Use-Case-Catalogue]] | 42 distinct actor-goal use cases (`UC-001`..`UC-042`; 5 `Approved`, 37 `Proposed`) across 7 domains with all 12 fields | `Proposed` |
+| [[Use-Case-Diagram]] | Obsidian Mermaid system-boundary diagram (`ACT-1`..`ACT-5`, `UC-001`..`UC-042`), `includes`/`extends` graph, and UML limitation note | `Proposed` |
+| [[Requirements-Traceability-Matrix]] | End-to-end `OBJ-1..7 -> ACT-1..5 -> UC-001..042 -> FR/NFR -> AC-001..051 -> ADR-0002..0010 -> TEST-001..059 -> Eval` matrix and Stage 0–5 audit (extended for Stages 6d and 6e) | `Proposed` |
 
 ---
 
@@ -147,6 +150,7 @@ related:
 | [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]] | Resolves `OQ-08`: hybrid semantic diff facets, multi-peer DAG delta filtering, compound conflict flags, and multi-label micro-F1 oracle | `Proposed` |
 | [[ADR-0008-LAN-Transport-and-Frontend-Stack]] | Resolves baseline stack pins (`OQ-06` crates): `tokio-tungstenite 0.30.0`, optional `mdns-sd 0.22.1`, and `tauri 2.13.0` + React/TypeScript/Vite | `Proposed` |
 | [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] | Stage 6d: attributed, synced document rename with a document-level digest entry; local-only delete (unshare, flush, atomic directory rename then removal); re-sync after delete is a fresh join | `Proposed` |
+| [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] | Stage 6e: TipTap `3.35.3` on ProseMirror for the section body; native rich text as Automerge `0.12.0` marks and block markers in the same `Text`, written only once a body is first formatted; plain projection for find, excerpts and review; formatting changes reviewed as part of `edit`; links open in the system browser through the Tauri Opener plugin | `Proposed` |
 
 *(Empirical Stage 3c Throwaway Spike: `spikes/move-tree-spike/` — `cargo test` passed `5/5` including 256-case 3-replica `proptest`, with zero `clippy` warnings.)*
 
@@ -156,9 +160,9 @@ related:
 
 | Note | Purpose | Status |
 |---|---|---|
-| [[Work-Breakdown-Structure]] | Hierarchical `WBS-0`..`WBS-7` and vertical-slice decomposition (`WBS-5.0`..`WBS-5.6`, `WBS-6.1`..`WBS-6.5`, `WBS-7.1`..`WBS-7.2`) | `Proposed` |
-| [[Milestones-and-Roadmap]] | Dependency-gated provisional milestones `M0`..`M7c` plus Stage 6d `M7a.1` (`zero fabricated deadlines`), 5-plan alignment, and `MVP` / `Evaluation / Extended` / `Excluded` tier matrix | `Proposed` |
-| [[Risk-Register]] | Prioritized register (`RISK-01`..`RISK-13`) with probability, impact, mitigation, contingency, owner role, and triggers | `Proposed` |
+| [[Work-Breakdown-Structure]] | Hierarchical `WBS-0`..`WBS-7` and vertical-slice decomposition (`WBS-5.0`..`WBS-5.7`, `WBS-6.1`..`WBS-6.5`, `WBS-7.1`..`WBS-7.2`) | `Proposed` |
+| [[Milestones-and-Roadmap]] | Dependency-gated provisional milestones `M0`..`M7c` plus Stage 6d `M7a.1` and Stage 6e `M7a.2` (`zero fabricated deadlines`), 5-plan alignment, and `MVP` / `Evaluation / Extended` / `Excluded` tier matrix | `Proposed` |
+| [[Risk-Register]] | Prioritized register (`RISK-01`..`RISK-14`) with probability, impact, mitigation, contingency, owner role, and triggers | `Proposed` |
 | [[Definition-of-Done]] | DoR and DoD checklists across vault docs, Rust crates (`cargo fmt`, `clippy -D warnings`, `cargo tree -p weft-core`), Tauri UI, and Stage 7 evaluation | `Proposed` |
 
 ---
@@ -167,7 +171,7 @@ related:
 
 | Note | Purpose | Status |
 |---|---|---|
-| [[Test-Strategy]] | Five-tier verification pyramid, workspace quality gates, and complete `TEST-001`..`TEST-053` matrix covering 100% of `FR-001`..`FR-034`, `NFR-001`..`NFR-012`, and `AC-001`..`AC-047` | `Proposed` |
+| [[Test-Strategy]] | Five-tier verification pyramid, workspace quality gates, and complete `TEST-001`..`TEST-059` matrix covering 100% of `FR-001`..`FR-036`, `NFR-001`..`NFR-012`, and `AC-001`..`AC-051` | `Proposed` |
 | [[Correctness-Evaluation]] | `proptest 1.12.0` 10-action state-machine generators (`Add`..`InterruptedSync`, `RenameDocument` added in Stage 6d), symbolic shrinking, fixed-seed replay, 6 structural invariants, and diff/attribution oracles | `Proposed` |
 | [[Performance-Evaluation]] | `criterion 0.8.2` 3x3 graduated benchmark matrix (`50 / 500 / 2,000` nodes × `100 / 1,000 / 10,000` changes), Track A CPU vs. Track B LAN transport separation, isolated RSS/disk probes, and zero fabricated cutoffs | `Proposed` |
 | [[Diff-Accuracy-Evaluation]] | Authored ground-truth corpus (`Categories A–F`), multi-label `(NodeId, FacetLabel)` precision/recall/F1 matching rules, and explicit ambiguity taxonomy | `Proposed` |
@@ -180,7 +184,7 @@ related:
 
 | Note | Purpose | Status |
 |---|---|---|
-| [[Development-Log]] | Stage 6a (`weft-core` & `weft-eval`), Stage 6b (`weft-sync`), Stage 6c (`apps/desktop`), and Stage 6d (document rename & local delete) implementation history, commit mapping, and verified Rust/frontend/Impeccable gate outputs (`Cargo.lock` & `apps/desktop/pnpm-lock.yaml` pins) | `Active` |
+| [[Development-Log]] | Stage 6a (`weft-core` & `weft-eval`), Stage 6b (`weft-sync`), Stage 6c (`apps/desktop`), Stage 6d (document rename & local delete) and Stage 6e (rich section text, built on its branch) implementation history, commit mapping, and verified Rust/frontend/Impeccable gate outputs (`Cargo.lock` & `apps/desktop/pnpm-lock.yaml` pins) | `Active` |
 | [[Known-Limitations]] | Confirmed Stage 6a–6c implementation boundaries (`automerge 0.12.0` timestamps, `W_2000_*` snapshot lookup, `ASM-02` `ws://`, `ASM-05` mDNS fallback, `inbound:{ip}` keying, Windows-only desktop verification, and `window.__TAURI_INTERNALS__` preview fallback) and pending Stage 7 scope | `Active` |
 
 ---
@@ -195,6 +199,7 @@ related:
 - [[2026-12-10-stage-6b-weft-sync]] — Stage 6b implementation plan for the `crates/weft-sync` LAN WebSocket transport, redacted diagnostics, optional mDNS discovery, and Track B loopback `lan_probe` (`Tasks 1–5`).
 - [[2026-12-10-stage-6c-desktop-app]] — Stage 6c implementation plan for the `apps/desktop` Tauri v2 + React/TypeScript/Vite workspace shell, Impeccable visual audit & root `DESIGN.md` / `PRODUCT.md` / `.impeccable/design.json`, and vault sync (`Tasks 1–6`).
 - [[2026-12-17-stage-6d-document-lifecycle]] — Stage 6d implementation plan for document rename (synced, attributed, reviewed) and local-only delete (`Tasks 1–6`).
+- [[2026-12-21-stage-6e-prosemirror-editor]] — Stage 6e implementation plan for the ProseMirror/TipTap section body editor (Phase A) and native rich text as Automerge marks and blocks (Phase C) (`Tasks 1–6`).
 
 ---
 
@@ -212,7 +217,8 @@ related:
 - **Stage 6d (Completed, merged via PR #5, `38b371a`):** Document rename and local-only delete (`FR-033`, `FR-034`, `WBS-5.6`, `M7a.1`) on `stage-6d-document-lifecycle`, per [[2026-12-17-stage-6d-document-lifecycle]] and [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]: `weft-core` rename/delete with crash-safe local removal, a document-level review digest entry, diff-accuracy Category G (`28` scenarios, micro-F1 `1.0000`) and a `RenameDocument` proptest action, two IPC commands, and sidebar menus, `F2`/`Delete`, inline rename, a delete confirmation and a review card. All gates pass at `86b547b` (`103` Rust tests, `24` Vitest tests, Impeccable `[]`, 21st `check` `0`), recorded in [[Development-Log]] §7.1; `86b547b` became the frozen Stage 6 code baseline (since replaced by `dc63a67`, below).
 - **UX Polish (Completed, merged via PR #6, `44e72f3`):** seven items on `ux-polish` before Stage 7: co-author trailers removed from `main`, a steady zoom indicator, full-title tooltips, a resizable sidebar, exit animations, `Ctrl+F` find and a keyboard Parent picker, and a centred, larger native window. All gates pass at `dc63a67` (`103` Rust tests, `46` Vitest tests, Impeccable `[]`, 21st `check` `0` errors), recorded in [[Development-Log]] §8.1; `dc63a67` became the frozen Stage 6 code baseline (since replaced by `e5eb6a0`, below).
 - **Truncation Tooltip Fixes (Completed, merged via PR #7, `7644fbe`):** titles under an expanded outline row now show the pill, the pill always enters from its own side, and it follows the light theme. All gates pass at `e5eb6a0` (`103` Rust tests, `48` Vitest tests), recorded in [[Development-Log]] §8.3; `e5eb6a0` became the frozen Stage 6 code baseline (since replaced by `7a6ef26`, below).
-- **Review Digest List, Checkpoint Confirmation & Pinned Documents (Completed on `review-and-pins`, `7a6ef26`):** the review digest reads as a list of two-line rows that open in place, the drawer can be resized like the sidebar and collapses from its top-left button, `Checkpoint saved` pops in and fades after `2.6s`, and documents can be pinned into their own group at the top of the sidebar. All gates pass at `7a6ef26` (`103` Rust tests, `52` Vitest tests, Impeccable `[]`, 21st `check` `0`), recorded in [[Development-Log]] §8.4; `7a6ef26` is the new frozen Stage 6 code baseline.
+- **Review Digest List, Checkpoint Confirmation & Pinned Documents (Completed, merged via PR #8, `bf4cb04`):** the review digest reads as a list of two-line rows that open in place, the drawer can be resized like the sidebar and collapses from its top-left button, `Checkpoint saved` pops in and fades after `2.6s`, and documents can be pinned into their own group at the top of the sidebar. All gates pass at `7a6ef26` (`103` Rust tests, `52` Vitest tests, Impeccable `[]`, 21st `check` `0`), recorded in [[Development-Log]] §8.4; `7a6ef26` is the new frozen Stage 6 code baseline.
+- **Stage 6e (Complete on `stage-6e-prosemirror-editor`, not yet merged; baseline `eea6e52`):** Rich section text (`FR-035`, `FR-036`, `WBS-5.7`, `M7a.2`), per [[2026-12-21-stage-6e-prosemirror-editor]] and [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]. By the user's dated decision of `2026-12-21`, the rich-text non-goal is amended ([[Scope-and-Boundaries]] §3.1): Phase A swaps the body `<textarea>` for a TipTap editor over the same plain text; Phase C stores formatting as Automerge marks and blocks, reviewed as part of `edit`. Each task is committed on the branch; nothing is pushed or merged until the user says so.
 - **Next Up:** The user reviews `review-and-pins`, then further polish as the user directs. Stage 7 (empirical `--release` benchmarks, `>= 1,000`-case `proptest` sweeps, cross-OS native desktop/LAN matrix `TEST-041`, and the ethics-gated `OQ-05` usability study, `WBS-6`–`WBS-7`, populating [[Evaluation-Results]]) comes last and starts only when the user says everything is polished.
 
 ### Stage 0 Exit-Criteria Checklist
@@ -302,3 +308,13 @@ related:
 - [x] `Checkpoint saved` pops in with a drawn tick, rings the rationale panel once and fades after `2.6s` (`ba487ff`).
 - [x] Pinned documents: `Pin to top` / `Unpin` in a document's menus, a `Pinned` group above the other documents, kept per installation (`7a6ef26`).
 - [x] Gates re-run and `7a6ef26` recorded as the new frozen Stage 6 code baseline ([[Development-Log]] §8.4).
+
+### Stage 6e Exit-Criteria Checklist (`M7a.2`: rich section text)
+
+- [x] Review digest list and pinned documents merged into `main` by the user (PR #8, `bf4cb04`); `stage-6e-prosemirror-editor` cut from it.
+- [x] Plan, scope amendment, `FR-035`/`FR-036`, `UC-040`..`UC-042`, `AC-048`..`AC-051`, `ADR-0010`, `WBS-5.7`, `M7a.2`, `RISK-14`, planned `TEST-054`..`TEST-059` and `SRC-29`..`SRC-33` recorded (Task 1).
+- [x] Phase A: TipTap body editor over plain text, with find highlights, the text menu and remote edits that keep the caret (Task 2, `b382af0`).
+- [x] Phase C core: rich body model in `weft-core` (marks, blocks, plain projection, validation) (Task 3, `c46e04f`).
+- [x] Review: `formatting changed` on edit entries, diff corpus Category H and formatting actions in the convergence property test (Task 4, `db1603d`).
+- [x] Desktop: rich body IPC, format toolbar, link editor and links opened in the system browser (Task 5, `c13f2fe`).
+- [x] As-built docs, all gates, browser preview check and `eea6e52` recorded as the new frozen Stage 6 code baseline, replacing `7a6ef26` ([[Development-Log]] §8.5) (Task 6).

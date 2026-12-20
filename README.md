@@ -6,7 +6,7 @@ Weft is an offline-first, review-oriented synchronization layer built in Rust on
 
 ## Project Status
 
-- **Current Stage:** Stage 6 implementation is complete (the Rust crates and the desktop app, including document rename and local delete), followed by a UX polish pass. Stage 7, the evaluation, is next. See [docs/00-Home.md](docs/00-Home.md) for details.
+- **Current Stage:** Stage 6 implementation is complete (the Rust crates and the desktop app, including document rename and local delete), followed by a UX polish pass and Stage 6e: section text with basic formatting (headings, lists, quotes, bold, italic, strikethrough, code and links that open in your browser on Ctrl+click), stored and synced as Automerge marks and reviewed as part of an edit. Stage 7, the evaluation, is next. See [docs/00-Home.md](docs/00-Home.md) for details.
 - **Context:** BIT304 Final Year Project I (`E2400077`, `E2400067`, `E2400072`)
 
 ## Repository Layout

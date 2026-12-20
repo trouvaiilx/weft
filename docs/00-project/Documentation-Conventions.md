@@ -2,7 +2,7 @@
 title: Documentation Conventions
 status: Confirmed
 created: 2026-12-09
-updated: 2026-12-17
+updated: 2026-12-21
 tags:
   - weft
   - stage-0
@@ -67,10 +67,10 @@ Traceability across research, requirements, architecture, evaluation, and implem
 | `NFR-001`.. | Measurable non-functional requirements (Stage 2) | [[Non-Functional-Requirements]] |
 | `UC-001`.. | Actor-goal use cases (Stage 2) | [[Use-Case-Catalogue]] |
 | `AC-001`.. | Testable acceptance criteria (Stage 2) | [[Acceptance-Criteria]] |
-| `ADR-0001`..`ADR-0009` | Architecture Decision Records (Stage 3; `ADR-0009` Stage 6d) | [[Architecture-Overview]] ([[ADR-0001-Template]]–[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]) |
-| `WBS-0`..`WBS-7` | Work Breakdown Structure packages (Stage 4; `WBS-5.6` Stage 6d) | [[Work-Breakdown-Structure]] |
-| `M0`..`M7` | Provisional delivery milestones (`M0`..`M7c`, Stage 4; `M7a.1` Stage 6d) | [[Milestones-and-Roadmap]] |
-| `RISK-01`..`RISK-13` | Technical, schedule, and study risks (Stage 4; `RISK-13` Stage 6d) | [[Risk-Register]] |
+| `ADR-0001`..`ADR-0010` | Architecture Decision Records (Stage 3; `ADR-0009` Stage 6d; `ADR-0010` Stage 6e) | [[Architecture-Overview]] ([[ADR-0001-Template]]–[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]) |
+| `WBS-0`..`WBS-7` | Work Breakdown Structure packages (Stage 4; `WBS-5.6` Stage 6d; `WBS-5.7` Stage 6e) | [[Work-Breakdown-Structure]] |
+| `M0`..`M7` | Provisional delivery milestones (`M0`..`M7c`, Stage 4; `M7a.1` Stage 6d; `M7a.2` Stage 6e) | [[Milestones-and-Roadmap]] |
+| `RISK-01`..`RISK-14` | Technical, schedule, and study risks (Stage 4; `RISK-13` Stage 6d; `RISK-14` Stage 6e) | [[Risk-Register]] |
 | `TEST-001`.. | Verification test cases and evaluation suites (Stage 5) | [[Test-Strategy]] |
 
 **Rule:** Never silently renumber or recycle retired IDs. If an item is superseded or removed, mark its status explicitly and record the change in [[Change-Log]].

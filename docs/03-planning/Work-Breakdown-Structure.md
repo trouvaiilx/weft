@@ -2,7 +2,7 @@
 title: Work Breakdown Structure
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-17
+updated: 2026-12-21
 tags:
   - weft
   - stage-4
@@ -28,6 +28,8 @@ related:
   - "[[Definition-of-Done]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[2026-12-17-stage-6d-document-lifecycle]]"
+  - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
+  - "[[2026-12-21-stage-6e-prosemirror-editor]]"
 ---
 
 # Work Breakdown Structure
@@ -59,6 +61,7 @@ flowchart TB
   W5 --> W54["WBS-5.4: last_seen, Semantic Diff, and Rationale (Plans 3-4)"]
   W5 --> W55["WBS-5.5: Tauri Desktop UI via impeccable (Plan 5)"]
   W5 --> W56["WBS-5.6: Document Rename and Local Delete (Stage 6d)"]
+  W5 --> W57["WBS-5.7: Section Body Editor and Rich Text (Stage 6e)"]
 
   W50 --> W51
   W51 --> W52
@@ -67,7 +70,8 @@ flowchart TB
   W53 --> W54
   W54 --> W55
   W55 --> W56
-  W56 --> W6
+  W56 --> W57
+  W57 --> W6
   W6 --> W7
 ```
 
@@ -84,7 +88,7 @@ flowchart TB
 | **WBS-2** | Stage 2 / Plan 1 | Requirements Engineering & Traceability | [[Requirements-Overview]], [[Functional-Requirements]] (`FR-001`..`FR-032`), [[Non-Functional-Requirements]] (`NFR-001`..`NFR-012`), [[Acceptance-Criteria]] (`AC-001`..`AC-044`), [[Use-Case-Catalogue]] (`UC-001`..`UC-036`), [[Use-Case-Diagram]], [[Requirements-Traceability-Matrix]] | `WBS-1` | `OBJ-2`, `FR-001`..`FR-032`, `NFR-001`..`NFR-012` | 36 distinct actor-goal use cases (`>= 30`), 0 orphan IDs, 0 out-of-scope leaks, and 100% valid wikilinks. |
 | **WBS-3** | Stage 3 / Plan 2 | Layered Architecture, ADRs, Spike & Subsystem Specs | [[Architecture-Overview]], [[System-Context]], [[Component-Design]], `ADR-0001`..`ADR-0008` ([[ADR-0001-Template]] through [[ADR-0008-LAN-Transport-and-Frontend-Stack]]), `spikes/move-tree-spike/`, [[Data-Model]], [[Synchronization-Design]], [[Review-and-Semantic-Diff-Design]], [[Identity-and-Attribution]], [[Persistence-and-Transport]] | `WBS-2` | `OBJ-2`, `OBJ-3`, `OQ-01`..`OQ-04`, `OQ-07`, `OQ-08` | Core/UI boundary verified; all Stage 3 `OQ-*` items resolved in ADRs; spike passes deterministic tests + `>= 256` 3-replica `proptest` cases. |
 | **WBS-4** | Stage 4 / Plan 2 | Project Planning & Risk Management | [[Work-Breakdown-Structure]], [[Milestones-and-Roadmap]], [[Risk-Register]] (`RISK-01`..`RISK-12`), [[Definition-of-Done]] | `WBS-3` | `OBJ-2`–`OBJ-7` governance | All Stage 4 docs pass zero-placeholder, zero-fabricated-date, complete `WBS-0..7` / `RISK-01..12`, and wikilink audits. |
-| **WBS-5** | Stages 5a & 6 / Plans 2–5 | Evaluation Protocol Design & Vertical-Slice Implementation | Stage 5 evaluation suite (`WBS-5.0`) plus production Cargo + Tauri implementation (`WBS-5.1`..`WBS-5.5`) | `WBS-4` | `FR-001`..`FR-034`, `NFR-001`..`NFR-012` | All sub-packages (`WBS-5.0`..`WBS-5.6`) satisfy [[Definition-of-Done]] workspace checks and mapped `AC-001`..`AC-047`. |
+| **WBS-5** | Stages 5a & 6 / Plans 2–5 | Evaluation Protocol Design & Vertical-Slice Implementation | Stage 5 evaluation suite (`WBS-5.0`) plus production Cargo + Tauri implementation (`WBS-5.1`..`WBS-5.5`) | `WBS-4` | `FR-001`..`FR-036`, `NFR-001`..`NFR-012` | All sub-packages (`WBS-5.0`..`WBS-5.7`) satisfy [[Definition-of-Done]] workspace checks and mapped `AC-001`..`AC-051`. |
 | **WBS-6** | Stage 7a / Plan 5 | Empirical, Cross-OS & Usability Evaluation Execution | Headless `proptest`, graduated `criterion` benchmarks, diff-accuracy F1 run, Windows/macOS/Linux matrix, and ethics-gated usability study (`WBS-6.1`..`WBS-6.5`) | `WBS-5` (`WBS-6.5` also gated on `OQ-05`) | `OBJ-5`, `OBJ-6`, `NFR-001`, `NFR-005`, `NFR-006`, `NFR-009`, `NFR-012` | Reproducible outputs logged in [[Evaluation-Results]] with zero fabricated data and verified ethics clearance prior to `WBS-6.5`. |
 | **WBS-7** | Stage 7b / Plan 5 | Synthesis, Limitations & BIT304 Final Report | Populated [[Evaluation-Results]], trade-off/limitation synthesis, and final BIT304 report submission package (`OQ-05` template) | `WBS-6` | `OBJ-7` | All `OBJ-1`..`OBJ-7` evidence linked in [[Requirements-Traceability-Matrix]]; honest trust/scope boundaries and study results reported. |
 
@@ -103,6 +107,7 @@ flowchart TB
 | **WBS-5.4** | Plans 3 & 4 | **External `last_seen`, Semantic Diff & Rationale Checkpoints:** Implement external `last_seen.json` per `(DocumentId, LocalUserId)` with first-join initialization (`synced`), solo self-edit exclusion (`FR-025`), in-document `checkpoints` rationale binding ([[ADR-0004-Rationale-Batch-Metadata-Schema]]), hybrid snapshot+DAG `compute_digest` (`add`, `delete`, `rename`, `edit`, `move` + multi-facet/multi-author `Conflict` flags per [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]]), honest actor attribution (`Unknown actor (<short-id>)` & duplicate disambiguation), and snapshot-locked `mark_reviewed(doc_id, target_heads)` ([[Review-and-Semantic-Diff-Design]]). | `FR-024`..`FR-030`, `NFR-006`, `NFR-007`, `AC-024`..`AC-030`, `AC-038`, `AC-039` | Unit, multi-peer DAG, and fault-injection tests confirm solo-edit suppression, mid-review snapshot lock, rationale span attribution, and multi-label diff accuracy on known scenarios. |
 | **WBS-5.5** | Plan 5 | **Desktop Client (`apps/desktop` — Tauri v2 + React/TS/Vite):** Implement thin `apps/desktop/src-tauri` IPC layer (`#[tauri::command]`) delegating to `WeftService` + `FsLocalStore` + `weft-sync`. Design and build the React/TS/Vite UI using the `impeccable` skill (`c:\Users\Yuuji\weft\.agent\skills\impeccable\SKILL.md`) with **explicit user approval** on user-facing UI/UX decisions ([[2026-12-09-weft-design]] §3.3): workspace switcher, tree editor, rationale checkpoint dialog, LAN sync & shared-catalog panel, `.weft` import/export, attributed review digest with node/tombstone navigation, and `Review` vs. `SilentMerge` study mode toggle. | `FR-001`..`FR-031`, `NFR-008`, `NFR-009`, `NFR-012`, `AC-044` | `pnpm` typecheck + build succeed; `cargo test` + `tauri` desktop build succeed; user-facing UI/UX choices explicitly approved; zero CRDT/diff logic inside frontend or `src-tauri`. |
 | **WBS-5.6** | Stage 6d ([[2026-12-17-stage-6d-document-lifecycle]]) | **Document Rename & Local-Only Delete:** `WeftService::rename_document` (attributed, synced `root.title` write, last-writer-wins) with a document-level `DiffDigest::document_rename` review entry and diff-accuracy corpus Category G; `WeftService::delete_document` + `LocalStore::delete_document` (unshare, flush pending edits, atomic directory rename then removal, startup sweep); two `#[tauri::command]`s; `Rename…`/`Delete…` row menus, `F2`/`Delete` keys, inline rename, confirmation dialog with "Export .weft first…" ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]). | `FR-033`, `FR-034`, `NFR-001`, `NFR-004`, `NFR-006`, `NFR-008`, `NFR-010`, `AC-045`..`AC-047` | All Rust, frontend, boundary, Impeccable and 21st `check` gates pass; `TEST-049`..`TEST-053` pass; new frozen Stage 6 code baseline recorded in [[Development-Log]]. |
+| **WBS-5.7** | Stage 6e ([[2026-12-21-stage-6e-prosemirror-editor]]) | **Section Body Editor & Native Rich Text:** Phase A replaces the body `<textarea>` with a TipTap (`3.35.3`) editor on ProseMirror over plain bodies (find decorations, minimal replace steps for remote edits, editor context menu); Phase C adds `BodyBlock` / `InlineSpan` rich bodies to `weft-core` (Automerge block markers and marks via `spans` / `update_spans`, plain until formatted, plain projection), the `formatting_changed` facet on `edit` with diff-accuracy corpus Category H, convergence proptest formatting actions, the `edit_node_body_blocks` command, the format toolbar, and links opened through `tauri-plugin-opener` ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]). | `FR-006`, `FR-035`, `FR-036`, `NFR-001`, `NFR-006`, `NFR-008`, `NFR-010`, `NFR-011`, `AC-006`, `AC-048`..`AC-051` | `TEST-054`..`TEST-059` pass after `WBS-5.6`; workspace, Impeccable and 21st `check` gates green; docs updated in each commit; new frozen Stage 6 code baseline recorded in [[Development-Log]]. |
 
 ### 3.2 `WBS-6` — Stage 7a Technical, Cross-OS & Usability Evaluation
 
@@ -118,5 +123,5 @@ flowchart TB
 
 | Sub-WBS | Plan | Deliverable & Scope | Dependencies | Completion Criterion |
 |---|---|---|---|---|
-| **WBS-7.1** | Plan 5 | **Evaluation Synthesis & Traceability Closure:** Populate [[Evaluation-Results]] with verified Stage 7 runs (`WBS-6.1`–`WBS-6.5`), update [[Requirements-Traceability-Matrix]] verification statuses, and retire/resolve remaining `Open question` / `Assumption` entries in [[Open-Questions-and-Assumptions]]. | `WBS-6` | 100% of `OBJ-1`..`OBJ-7`, `FR-001`..`FR-034`, and `NFR-001`..`NFR-012` linked to observed verification evidence. |
+| **WBS-7.1** | Plan 5 | **Evaluation Synthesis & Traceability Closure:** Populate [[Evaluation-Results]] with verified Stage 7 runs (`WBS-6.1`–`WBS-6.5`), update [[Requirements-Traceability-Matrix]] verification statuses, and retire/resolve remaining `Open question` / `Assumption` entries in [[Open-Questions-and-Assumptions]]. | `WBS-6` | 100% of `OBJ-1`..`OBJ-7`, `FR-001`..`FR-036`, and `NFR-001`..`NFR-012` linked to observed verification evidence. |
 | **WBS-7.2** | Plan 5 | **Findings, Limitations & BIT304 Final Report:** Synthesize architectural trade-offs (Approach 1 flat map vs. nested CRDTs, post-merge review vs. pre-merge staging, unauthenticated LAN trust boundary `ASM-02`, absence of selective revert) and format the final report per the university BIT304 template (`OQ-05`). | `WBS-7.1`, `OQ-05` report template | Final report deliverables completed with zero fabricated evidence and verified alignment with [[Project-Charter]] (`OBJ-7`). |

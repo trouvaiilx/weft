@@ -2,25 +2,24 @@ import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode, type RefOb
 import { findOccurrences } from "../find";
 
 /**
- * Find highlights for a text field. Text inside an input or textarea cannot be
- * marked up, so this paints the same text, transparent, in a layer behind the
- * field (same box, font and wrapping) with each match in a `<mark>`; the field
- * is transparent, so the tints show through under its text. The layer follows
- * the field's scroll, and the current match is scrolled into view.
+ * Find highlights for the section title. Text inside an input cannot be marked
+ * up, so this paints the same text, transparent, in a layer behind the field
+ * (same box, font and wrapping) with each match in a `<mark>`; the field is
+ * transparent, so the tints show through under its text. The layer follows
+ * the field's scroll, and the current match is scrolled into view. The body
+ * editor tints its matches with ProseMirror decorations instead (`BodyEditor`).
  */
 export function FieldHighlights({
   fieldRef,
   text,
   query,
   current,
-  kind,
 }: {
-  fieldRef: RefObject<HTMLInputElement | HTMLTextAreaElement | null>;
+  fieldRef: RefObject<HTMLInputElement | null>;
   text: string;
   query: string;
   /** Index of the current match in this field, or null. */
   current: number | null;
-  kind: "title" | "body";
 }) {
   const mirrorRef = useRef<HTMLDivElement>(null);
   const ranges = useMemo(() => findOccurrences(text, query), [text, query]);
@@ -45,10 +44,10 @@ export function FieldHighlights({
     const mark = mirror?.querySelector<HTMLElement>("mark[data-current]");
     if (!mirror || !field || !mark) return;
     // Scrolling the mark moves the layer (and the editor column); the field follows the layer.
-    mark.scrollIntoView?.({ block: kind === "body" ? "center" : "nearest", inline: "nearest" });
+    mark.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     field.scrollTop = mirror.scrollTop;
     field.scrollLeft = mirror.scrollLeft;
-  }, [current, query, kind, fieldRef]);
+  }, [current, query, fieldRef]);
 
   const segments: ReactNode[] = [];
   let at = 0;
@@ -68,7 +67,7 @@ export function FieldHighlights({
   if (at < text.length) segments.push(text.slice(at));
 
   return (
-    <div ref={mirrorRef} className={`find-mirror find-mirror--${kind}`} aria-hidden="true">
+    <div ref={mirrorRef} className="find-mirror find-mirror--title" aria-hidden="true">
       {segments}
     </div>
   );

@@ -2,7 +2,7 @@
 title: Project Glossary
 status: Confirmed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-21
 tags:
   - weft
   - stage-0
@@ -13,6 +13,7 @@ related:
   - "[[Documentation-Conventions]]"
   - "[[Stakeholders-and-Actors]]"
   - "[[2026-12-09-weft-design]]"
+  - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
 ---
 
 # Project Glossary
@@ -40,3 +41,10 @@ Canonical definitions for technical, CRDT, and review-layer terms used across th
 | **Post-Merge Catch-Up Review** | `Proposed` | Weft's synchronization-and-review workflow in which incoming peer changes converge immediately into the local CRDT replica while remaining flagged as unreviewed relative to `last_seen_heads` until inspected and marked reviewed. |
 | **Local-First** | `Confirmed` | Software architecture where primary data lives durably on the user's own device, full editing works offline, and network synchronization enhances collaboration without requiring cloud ownership. |
 | **Tauri** | `Confirmed` | A cross-platform desktop application framework combining a Rust backend process with a native OS webview frontend, used in Weft to isolate `weft-core` from the UI layer (`OBJ-2`). |
+| **ProseMirror** | `Confirmed` | An open-source (MIT) toolkit for rich-text editors in the browser: a schema-checked document model, transactions as steps, decorations and plugins over a `contenteditable` view (`SRC-29`). Weft's section body editor is built on it from Stage 6e ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]). |
+| **TipTap** | `Confirmed` | An open-source (MIT) framework of extensions and React bindings over ProseMirror (`SRC-30`). Weft uses its core, React, StarterKit and Link extensions for the section body; it never stores the document itself. |
+| **Mark** | `Proposed` | An inline format over a character range, such as bold, italic, strikethrough, inline code or a link with its `href`. In Weft's rich body, marks are Automerge text marks with a fixed expand rule, so concurrent formatting merges by character (`SRC-31`, `SRC-32`). |
+| **Block marker** | `Proposed` | A placeholder character (`U+FFFC`) in an Automerge `Text` that carries a small map `{type, parents, attrs}` and starts a new block (paragraph, heading, list item, or a quoted block). Weft's rich body uses Automerge's own block convention (`SRC-31`). |
+| **Span** | `Proposed` | One run of a rich `Text` as Automerge reports it: either text with one set of marks, or a block marker. A rich body is read and written as a list of spans. |
+| **Plain projection** | `Proposed` | The plain string of a section body: its block texts joined with line breaks, without markers or marks. Find, search, excerpts, export summaries and the review digest's before/after text all read this string, so they behave the same for plain and rich bodies. |
+| **Plain-until-formatted** | `Proposed` | Weft's write rule for section bodies: a body stays a plain `Text` with no markers until someone first applies a format or a non-paragraph block, so older documents, the sample file and the Stage 5 corpus are unchanged ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]). |

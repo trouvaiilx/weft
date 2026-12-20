@@ -2,7 +2,7 @@
 title: Component Design
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-20
+updated: 2026-12-21
 tags:
   - weft
   - stage-3
@@ -22,6 +22,7 @@ related:
   - "[[Architecture-Overview]]"
   - "[[System-Context]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
+  - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
 ---
 
 # Component Design
@@ -161,13 +162,28 @@ pub struct ProjectedNode {
     pub raw_parent_id: Option<NodeId>,
     pub order_key: String,
     pub title: String,
+    /// Plain text; for a rich body, its block texts joined with `\n` (Stage 6e).
     pub body: String,
+    /// The body's blocks when it is rich; `None` for a plain body (Stage 6e, `FR-035`).
+    #[serde(default)]
+    pub body_blocks: Option<Vec<BodyBlock>>,
     /// Deterministically sorted child `NodeId`s (`(order_key, NodeId)`).
     pub children: Vec<NodeId>,
     /// True if projected upward because a CRDT ancestor was tombstoned (`FR-023`).
     pub rescued: bool,
     /// True if a concurrent move cycle forced deterministic edge breaking (`FR-022`).
     pub cycle_broken: bool,
+}
+
+/// One block of a rich section body (Stage 6e, `ADR-0010` §2). Serialized as
+/// `{ "type": "heading", "level": 2, "parents": [...], "spans": [{ "text", "marks" }] }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BodyBlock {
+    #[serde(rename = "type")]
+    pub block_type: BlockType, // paragraph | heading | unordered-list-item | ordered-list-item
+    pub level: Option<u8>,     // 1..=3 for a heading, None otherwise
+    pub parents: Vec<ParentKind>, // unordered-list-item | ordered-list-item | blockquote, outermost first, <= 6
+    pub spans: Vec<InlineSpan>,   // { text, marks: InlineMarks { bold, italic, strike, code, link } }
 }
 
 /// Preserved metadata for a tombstoned (`deleted = true`) node (`FR-008`, `FR-029`).
@@ -213,7 +229,8 @@ pub enum SemanticFacet {
     Add,
     Delete,
     Rename { old_title: String, new_title: String },
-    Edit { before_excerpt: String, after_excerpt: String },
+    /// `formatting_changed`: text present before and after is formatted differently (Stage 6e, `FR-036`; `#[serde(default)]`).
+    Edit { before_excerpt: String, after_excerpt: String, formatting_changed: bool },
     Move {
         old_path: Vec<String>,
         new_path: Vec<String>,
@@ -504,7 +521,11 @@ impl WeftDocument {
     ) -> Result<NodeId, WeftError>;
 
     /// Replaces or splices plain-text characters in a live node's Automerge `Text` body (`FR-006`).
+    /// Since Stage 6e a rich body is refused with `InvalidOperation`.
     pub fn edit_node_body(&mut self, node_id: NodeId, new_body: &str) -> Result<(), WeftError>;
+
+    /// Writes a live node's body as validated blocks; plain until first formatted (Stage 6e, `FR-035`).
+    pub fn edit_node_body_blocks(&mut self, node_id: NodeId, blocks: &[BodyBlock]) -> Result<(), WeftError>;
 
     /// Updates a live node's `title` while preserving its immutable `NodeId`, `body`, and subtree (`FR-007`).
     pub fn rename_node(&mut self, node_id: NodeId, new_title: String) -> Result<(), WeftError>;
@@ -678,6 +699,9 @@ impl<S: LocalStore> WeftService<S> {
 
     /// Updates a node's plain-text `body` (`FR-006`).
     pub fn edit_node_body(&mut self, doc_id: DocumentId, node_id: NodeId, new_body: &str) -> Result<(), WeftError>;
+
+    /// Writes a node's body as blocks with formatting, through the same debounce and commit path (Stage 6e, `FR-035`).
+    pub fn edit_node_body_blocks(&mut self, doc_id: DocumentId, node_id: NodeId, blocks: &[BodyBlock]) -> Result<(), WeftError>;
 
     /// Renames a live node's `title` (`FR-007`).
     pub fn rename_node(&mut self, doc_id: DocumentId, node_id: NodeId, new_title: String) -> Result<(), WeftError>;
@@ -989,7 +1013,8 @@ pub struct AppState {
 | `delete_document(doc_id: DocumentId, state)` | `AppState::cancel_debounce` + `WeftService::delete_document` | Removes the document from this computer only: unshares it, deletes its stored files and clears `active_doc_id` when it was open; peers keep their copies (`FR-034`, `ADR-0009`, Stage 6d) |
 | `open_document(doc_id: DocumentId, state: State<'_, AppState>)` | `WeftService::open_document` | Loads persisted Automerge document, sets `active_doc_id`, and restores `last_seen_heads` (`FR-002`) |
 | `add_node(doc_id, parent_id, title, body, after_sibling, state)` | `WeftService::add_node` | Adds root or child node (`FR-005`) |
-| `edit_node_body(doc_id, node_id, body, state)` | `WeftService::edit_node_body` | Updates Automerge `Text` `body` and schedules debounced auto-commit (`FR-006`, `FR-011`) |
+| `edit_node_body(doc_id, node_id, body, state)` | `WeftService::edit_node_body` | Updates Automerge `Text` `body` and schedules debounced auto-commit (`FR-006`, `FR-011`). Since Stage 6e a rich body returns `InvalidOperation` ("This section has formatting; edit it in the section editor."), so a plain write never drops formatting |
+| `edit_node_body_blocks(doc_id, node_id, blocks: Vec<BodyBlock>, state)` | `WeftService::edit_node_body_blocks` | Stage 6e (`FR-035`, [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §3): writes the whole body as blocks and schedules the same debounced auto-commit. Plain content on a plain body stays plain; the first formatted write converts it. A bad heading level, nesting deeper than 6 or a link that is not `http`/`https`/`mailto` returns `InvalidOperation` with a fixed message that quotes no text or link (`NFR-010`). The desktop app sends every body edit through this command |
 | `rename_node(doc_id, node_id, title, state)` | `WeftService::rename_node` | Updates node `title` (`FR-007`) |
 | `delete_node_subtree(doc_id, node_id, state)` | `WeftService::delete_node_subtree` | Sets `deleted = true` tombstone (`FR-008`) |
 | `move_node(doc_id, node_id, new_parent, after_sibling, state)` | `WeftService::move_node` | Reparents node (`FR-009`) |
@@ -1016,4 +1041,6 @@ The React + TypeScript + Vite frontend strictly consumes `WorkspaceSnapshot`, `P
 - **`LanSyncModal`:** Manual `IP:port` target input (`FR-016`), optional mDNS peer picker (`FR-017`), peer shared-catalog browser (`FR-018`), and non-blocking unreachable/interrupted sync status banner (`FR-013`, `FR-020`).
 - **`ReviewDigestPanel`:** Conditionally mounted **only when `study_mode === "Review"`** (`FR-031`, `NFR-012`). A `DiffDigest::document_rename` renders as a first `Document title` row (Stage 6d, `FR-033`). Displays each `DiffEntry` as a two-line disclosure row (title, then `SemanticFacet` words and a contributor summary; a `Conflict` marker for compound or multi-author changes). Opening a row shows move path diffs, plain-text excerpts, honest `ContributorInfo` labels, `RationaleStatus` (`"No rationale note provided"` fallback) and the rescue flag, and selects a live section (or offers tombstone modal inspection per `FR-029`); `"Mark reviewed"` stays snapshot-locked (`FR-030`). The layout changed before Stage 7; the DTOs it reads did not.
 - **Shell chrome (UX polish before Stage 7):** `ZoomIndicator`, `TruncationTooltip`, `PanelResizer` and `Presence` are presentation-only. `Presence` keeps a closing menu or dialog mounted, inert, until its exit keyframes end; dialogs read `usePresence()` to release Escape and return focus as closing starts. They read no DTOs beyond what is already rendered, add no IPC commands, and keep their state in the webview: zoom in `weft.displayPreferences` (applied natively with Tauri's `Webview::setZoom`, CSS `zoom` on `#root` in the browser preview), the left sidebar width in `weft.sidebarWidth`, the review digest width in `weft.drawerWidth`. `PanelResizer` is a WAI-ARIA window splitter (`role="separator"`, `aria-orientation="vertical"`, `aria-valuenow`/`min`/`max`), used on the sidebar's right edge (`200`–`480px`) and on the open review digest's left edge (`280`–`560px`): drag, arrow keys (`Shift` for larger steps; on the digest `←` widens), `Home`/`End`, double-click to reset, and CSS keeps the editor at least `400px` wide in narrow windows.
-- **Find in document and the Parent picker (UX polish before Stage 7):** `FindBar` (`Ctrl+F` / `⌘F`) searches the already-projected `ProjectedTree` in the webview (`find.ts`: plain, case-insensitive matches over titles and bodies in depth-first outline order); it selects each match's section and expands its ancestors through the same handler the review digest uses, and paints highlights in a layer behind the editor's fields (`FindHighlights`). `ParentPicker` replaces the native `<select>` for `Parent` with a WAI-ARIA select-only combobox and still calls the existing `move_node` command, only for a real change. Neither adds IPC commands or stores anything.
+- **Find in document and the Parent picker (UX polish before Stage 7):** `FindBar` (`Ctrl+F` / `⌘F`) searches the already-projected `ProjectedTree` in the webview (`find.ts`: plain, case-insensitive matches over titles and bodies in depth-first outline order); it selects each match's section and expands its ancestors through the same handler the review digest uses, and paints highlights in a layer behind the title input (`FindHighlights`) and, since Stage 6e, as ProseMirror decorations on the body's text. `ParentPicker` replaces the native `<select>` for `Parent` with a WAI-ARIA select-only combobox and still calls the existing `move_node` command, only for a real change. Neither adds IPC commands or stores anything.
+- **Rich section text (Stage 6e Phase C, `FR-035`, `FR-036`, [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]):** the body editor's schema (`bodySchema.ts`) is TipTap StarterKit without code blocks, horizontal rules, underline, gap cursor or trailing node: paragraphs, headings 1–3, bulleted and numbered lists that nest, quotes and hard line breaks (Shift+Enter); bold, italic, strikethrough, inline code and links (`autolink`, `linkOnPaste` and `openOnClick` off; `isAllowedUri` is `links.isAllowedLink`, so pasted or inserted HTML keeps a link only when it is `http`, `https` or `mailto`). `richText.ts` maps a body's `BodyBlock` list to the ProseMirror document and back (a list item block opens its own list item; a block's `parents` open or continue lists and quotes, outermost first; neighbouring lists of one kind and neighbouring quotes merge) and mirrors `weft_core::rich_text` exactly: normalisation, the plain projection, the plain-content rule and `projectWrite` (what a write leaves stored). A plain body reads as one paragraph per line. `App.tsx`'s per-node edit queue now carries block lists to `weftClient.editNodeBodyBlocks` and updates the snapshot in flight with `projectWrite`; `NodeEditor` keeps its draft as blocks (`bodyBlocksOf`). A change from outside is still one minimal replace step out of the undo history; when only formatting or a block's type changed, the selection is kept exactly. `FormatToolbar` sits above the text (sticky while it scrolls): Paragraph, Heading 1–3, Bold, Italic, Strikethrough, Code, Link, Bulleted list, Numbered list, Quote, Outdent and Indent, as icon buttons with `aria-pressed`, the standard TipTap shortcuts in their tooltips and `aria-keyshortcuts`, one tab stop with arrow, Home and End movement (WAI-ARIA toolbar), acting on mouse down so the editor keeps its selection. Indent and Outdent are enabled only in a list; Quote is disabled where a quote cannot go (the first line of a list item). `LinkEditor` (`Mod+K` or the Link button) is a small non-modal dialog: it refuses any address `links.linkProblem` rejects with an inline message, links the selection (or inserts the address as linked text when nothing is selected), and for an existing link offers Open and Remove link; Escape returns to the text. A plain click on a link places the caret; Ctrl+click (Cmd+click on macOS) or Open calls `links.openLink`, which uses `openUrl` from `@tauri-apps/plugin-opener` `2.7.3` in the app (capability `opener:allow-open-url` scoped to `http://*`, `https://*` and `mailto:*`) and `window.open(url, "_blank", "noopener,noreferrer")` in the browser preview; the app window never navigates. `ReviewDigestPanel` shows "Formatting changed" on an `Edit` facet with `formatting_changed`, and the text once when only the formatting changed. `previewMock` stores blocks the same way, refuses invalid blocks with the app's messages, and its section 1.1 is formatted.
+- **`BodyEditor` (Stage 6e Phase A, [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]):** the section body is a TipTap `3.35.3` editor on ProseMirror in place of the `<textarea>`, still editing the plain `body` string through the unchanged `edit_node_body` command and the per-node edit queue in `App.tsx`. Each line is one paragraph (the string splits on `\n` and joins back losslessly; `plainBody.ts`). Local edits send the whole plain body; a body that changes outside the editor (a merged peer edit, a refresh) is applied as one minimal ProseMirror replace step (`Fragment.findDiffStart` / `findDiffEnd`) kept out of the undo history, so the caret stays and Undo only takes back the user's own typing. Paste inserts plain text, one paragraph per line, blank lines kept; copy writes one line break between lines. Find tints matches as decorations, and seeds its query from, and selects its match in, the editor through `bodyEditorRegistry.ts`; the right-click Edit menu runs the editor's own Undo, Redo, Cut, Copy, Paste and Select all (`buildBodyEditMenu`). The editable element keeps `id="node-body-editor"` with `role="textbox"`, `aria-multiline` and the `Node content` label. TipTap's injected stylesheet is off; the ProseMirror rules it needs are in `app.css`. TipTap and ProseMirror build as their own `editor` chunk. No IPC, `weft-core` or `src-tauri` change.

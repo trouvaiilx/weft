@@ -2,7 +2,7 @@
 title: Test Strategy
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-17
+updated: 2026-12-21
 tags:
   - weft
   - stage-5
@@ -33,11 +33,12 @@ related:
   - "[[Usability-Study-Plan]]"
   - "[[Evaluation-Results]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
+  - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
 ---
 
 # Test Strategy
 
-> **Status:** `Proposed` (Defines Weft's five-tier verification pyramid, workspace quality gates, and exhaustive `TEST-001`..`TEST-053` traceability matrix covering 100% of `FR-001`..`FR-034`, `NFR-001`..`NFR-012`, and `AC-001`..`AC-047` ahead of Stage 6 implementation `WBS-5.1`–`WBS-5.6` and Stage 7 execution `WBS-6.1`–`WBS-6.5`.)
+> **Status:** `Proposed` (Defines Weft's five-tier verification pyramid, workspace quality gates, and exhaustive `TEST-001`..`TEST-059` traceability matrix covering 100% of `FR-001`..`FR-036`, `NFR-001`..`NFR-012`, and `AC-001`..`AC-051` ahead of Stage 6 implementation `WBS-5.1`–`WBS-5.7` and Stage 7 execution `WBS-6.1`–`WBS-6.5`.)
 
 Weft's test architecture leverages the strict core/UI separation established in [[Architecture-Overview]] and [[Component-Design]]: all domain, CRDT, projection, diff, attribution, and local-store logic is verifiable headlessly in `crates/weft-core` and `crates/weft-eval` without instantiating Tauri, while network framing (`crates/weft-sync`), desktop IPC (`apps/desktop`), and human evaluation (`OQ-05`) occupy isolated outer verification tiers.
 
@@ -83,9 +84,9 @@ Every Stage 6 pull request / task commit and Stage 7 release freeze enforces the
 
 ---
 
-## 3. Master Verification & Test Traceability Matrix (`TEST-001`..`TEST-053`)
+## 3. Master Verification & Test Traceability Matrix (`TEST-001`..`TEST-059`)
 
-`TEST-001`..`TEST-032` map 1:1 to `FR-001`..`FR-032` (`AC-001`..`AC-032`), `TEST-033`..`TEST-044` map 1:1 to `NFR-001`..`NFR-012` (`AC-033`..`AC-044`), and `TEST-045`..`TEST-048` bind cross-cutting Stage 3 ADR edge cases (`H_A || H_C` multi-peer DAGs, `ServiceSyncSession` lock-free concurrency, `SyncTurnIdle` mutual-quiescence wire protocol, and equal-key/`Author` corner cases). `TEST-049`..`TEST-053` (Stage 6d) verify `FR-033` and `FR-034` (`AC-045`..`AC-047`).
+`TEST-001`..`TEST-032` map 1:1 to `FR-001`..`FR-032` (`AC-001`..`AC-032`), `TEST-033`..`TEST-044` map 1:1 to `NFR-001`..`NFR-012` (`AC-033`..`AC-044`), and `TEST-045`..`TEST-048` bind cross-cutting Stage 3 ADR edge cases (`H_A || H_C` multi-peer DAGs, `ServiceSyncSession` lock-free concurrency, `SyncTurnIdle` mutual-quiescence wire protocol, and equal-key/`Author` corner cases). `TEST-049`..`TEST-053` (Stage 6d) verify `FR-033` and `FR-034` (`AC-045`..`AC-047`). `TEST-054`..`TEST-059` (Stage 6e) verify the amended `FR-006` (`AC-006`), `FR-035` and `FR-036` (`AC-048`..`AC-051`).
 
 | Test ID | Test Suite / Target Path | Tier & Method | Mapped Reqs & ACs | WBS / Milestone | Observable Oracle / Pass Condition |
 |---|---|---|---|---|---|
@@ -142,10 +143,16 @@ Every Stage 6 pull request / task commit and Stage 7 release freeze enforces the
 | **TEST-051** | `crates/weft-core/tests/semantic_diff_tests.rs` (document rename) + `weft-eval` diff-accuracy corpus Category G | Unit + Oracle | `FR-033`, `FR-025`, `FR-028`, `FR-030`, `NFR-006`, `AC-046`, `AC-038` | `WBS-5.6` (`M7a.1`) | `DiffDigest::document_rename` reports old/new title, contributors, conflict flag on concurrent or churned renames, rationale or `NotProvided`; own renames produce no entry; `Unreviewed` counts the entry; "Mark reviewed" clears it; Category G scenarios score at the document target. |
 | **TEST-052** | `document_lifecycle_tests.rs` (delete & crash ordering) | Integration + Fault Injection | `FR-034`, `NFR-004`, `AC-047`, `AC-036` | `WBS-5.6` (`M7a.1`) | `delete_document` removes `doc.automerge`, `last_seen.json` and every `sync_states/*.bin` (`FsLocalStore` and `InMemoryStore`), unshares first (inbound refused), flushes pending edits, leaves other documents untouched; a leftover `*.deleting.*` directory is never listed and is swept on restart; a failed store delete keeps the document loadable; a later outbound sync re-downloads it as `Synced`. |
 | **TEST-053** | `apps/desktop/src-tauri/tests/ipc_smoke_tests.rs` + `apps/desktop/src/__tests__/workspace.test.tsx` | Desktop Integration | `FR-033`, `FR-034`, `NFR-010`, `AC-045`, `AC-047`, `AC-042` | `WBS-5.6` (`M7a.1`) | IPC rename/delete round-trip with redacted errors; `Rename…`/`Delete…` in row right-click and `⋯` menus; `F2` and `Delete` keys; inline rename (`Enter` saves, `Escape` cancels, blank refused); dialog wording and "Export .weft first…"; deleting the open document opens the next one or the empty state; renamed title shown in the title bar and LAN Sync list. |
+| **TEST-054** | `apps/desktop/src/__tests__/body_editor.test.tsx` + updated `workspace.test.tsx` / `review_and_sync.test.tsx` | Desktop Integration (Vitest + jsdom shims) | `FR-006`, `NFR-003`, `AC-006` | `WBS-5.7` (`M7a.2`) | Typing, deleting and multi-line paste in the TipTap body editor reach `edit_node_body` as the same `\n`-joined string; one editor paragraph per line, lossless for empty lines and spaces; a remote body change applied while the editor is focused keeps the caret and the undo history; find matches render as decorations and closing find selects the match; Undo/Redo/Cut/Copy/Paste/Select all in the right-click menu act on the editor. |
+| **TEST-055** | `crates/weft-core/tests/rich_text_tests.rs` | Unit + Integration | `FR-035`, `NFR-001`, `NFR-010`, `AC-048`, `AC-049` | `WBS-5.7` (`M7a.2`) | Block lists round-trip through Automerge `spans()` (types, levels, nesting, marks, hard breaks); unformatted writes to a plain body produce only text operations and `body_blocks = None`; the first formatted write converts in one change by the local actor; invalid types, levels, depth, marks and link schemes are rejected with nothing written; `U+FFFC` and `\r\n` are normalized; `body` equals the plain projection; `edit_node_body` on a rich body is `InvalidOperation`; formatting survives save and reload; concurrent formatting and text edits converge in both sync orders. |
+| **TEST-056** | `weft-eval` `convergence_proptest` (formatting actions) + `invariants.rs` | Property-Based | `FR-035`, `FR-021`, `NFR-001`, `AC-049`, `AC-033` | `WBS-5.7` (`M7a.2`) | Randomized schedules mixing text edits, mark toggles, block type changes and list nesting keep byte-identical heads and identical `body` and `body_blocks` across replicas in every sync order. |
+| **TEST-057** | `crates/weft-core/tests/semantic_diff_tests.rs` (formatting) + `weft-eval` diff-accuracy corpus Category H (`SC-H01`..`SC-H05`) | Unit + Oracle | `FR-036`, `FR-025`, `FR-027`, `FR-028`, `NFR-006`, `AC-051`, `AC-038` | `WBS-5.7` (`M7a.2`) | Bolding, block type changes and list indents set `formatting_changed`; new formatted text and deleted formatted text do not; formatting-only entries have equal plain excerpts; own formatting is excluded; Category H scores on the unchanged five labels with a `formatting_changed` auxiliary oracle and leaves Categories A–G unchanged. |
+| **TEST-058** | `apps/desktop/src/__tests__/rich_text.test.ts` + `rich_body_editor.test.tsx` + `review_and_sync.test.tsx` + `apps/desktop/src-tauri/tests/ipc_smoke_tests.rs` + `crates/weft-core/tests/rich_text_tests.rs` (shared fixtures) | Unit + Desktop Integration | `FR-035`, `FR-036`, `NFR-008`, `AC-048`, `AC-051` | `WBS-5.7` (`M7a.2`) | `richText.ts` blocks ↔ ProseMirror JSON round-trips every fixture (nested lists, quotes, headings, marks, hard breaks) and its plain projection and offsets match the shared `weft-core` fixtures; toolbar buttons and shortcuts apply and report formats (`aria-pressed`); edits reach `edit_node_body_blocks`; the review card shows "Formatting changed"; the IPC command round-trips with redacted errors. |
+| **TEST-059** | `rich_text_tests.rs` (link validation) + `apps/desktop/src/__tests__/links.test.tsx` + `capabilities/default.json` inspection | Unit + Desktop Integration + Static | `FR-035`, `NFR-010`, `AC-050` | `WBS-5.7` (`M7a.2`) | Only `http`, `https` and `mailto` targets are accepted by the link field and by `weft-core`; a plain click on a link does not call the opener; Ctrl/Cmd+click calls `openUrl` with the stored target; the browser preview uses `window.open` with `noopener`; the capability scopes `opener:allow-open-url` to `http://*`, `https://*` and `mailto:*`. |
 
 ---
 
-## 4. Risk-to-Test Coverage Mapping (`RISK-01`..`RISK-13`)
+## 4. Risk-to-Test Coverage Mapping (`RISK-01`..`RISK-14`)
 
 | Risk ID ([[Risk-Register]]) | Primary Mitigating Tests (`TEST-*`) | Stage Gate |
 |---|---|---|
@@ -162,3 +169,4 @@ Every Stage 6 pull request / task commit and Stage 7 release freeze enforces the
 | `RISK-11` (`order_key` length growth) | `TEST-010`, `TEST-034`, `TEST-037`, `TEST-048` | `M5`, `M7b` |
 | `RISK-12` (Log privacy / identity trust limits) | `TEST-015`, `TEST-028`, `TEST-039`, `TEST-042`, `TEST-048` | `M5`–`M7c` |
 | `RISK-13` (Accidental local document deletion) | `TEST-052`, `TEST-053` | `M7a.1` |
+| `RISK-14` (Rich-text scope growth before Stage 7) | `TEST-054`..`TEST-059`, `TEST-040` | `M7a.2` |

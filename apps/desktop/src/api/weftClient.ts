@@ -3,6 +3,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
+  BodyBlock,
   CheckpointId,
   DiffDigest,
   DiscoveredPeer,
@@ -138,6 +139,13 @@ export const weftClient = {
   editNodeBody(docId: DocumentId, nodeId: NodeId, body: string): Promise<void> {
     return callCommand("edit_node_body", { docId, nodeId, body }, () =>
       previewMock.editNodeBody(docId, nodeId, body)
+    );
+  },
+
+  /** Writes a section body as blocks (Stage 6e, `FR-035`); plain stays plain until formatted. */
+  editNodeBodyBlocks(docId: DocumentId, nodeId: NodeId, blocks: BodyBlock[]): Promise<void> {
+    return callCommand("edit_node_body_blocks", { docId, nodeId, blocks }, () =>
+      previewMock.editNodeBodyBlocks(docId, nodeId, blocks)
     );
   },
 

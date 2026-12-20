@@ -13,8 +13,8 @@ use crate::projection::current_epoch_ms;
 use crate::sync_session::{lock_service, ServiceSyncSession};
 use crate::traits::{LocalStore, SyncRoundHandler, SyncTransport};
 use crate::types::{
-    CheckpointId, DiffDigest, DocumentId, DocumentSummary, LocalProfile, LocalUserId, NodeId,
-    PeerAddress, ProjectedTree, ReviewState, SharedDocSummary, SyncSessionOutcome,
+    BodyBlock, CheckpointId, DiffDigest, DocumentId, DocumentSummary, LocalProfile, LocalUserId,
+    NodeId, PeerAddress, ProjectedTree, ReviewState, SharedDocSummary, SyncSessionOutcome,
 };
 
 /// Stateful application service orchestrating `WeftDocument` operations, `LocalStore`
@@ -338,6 +338,17 @@ impl<S: LocalStore> WeftService<S> {
         new_body: &str,
     ) -> Result<(), WeftError> {
         self.mutate_doc(doc_id, |doc| doc.edit_node_body(node_id, new_body))
+    }
+
+    /// Writes a node's body as blocks with formatting (`FR-035`, `ADR-0010`), through the same
+    /// debounce and commit path as [`Self::edit_node_body`].
+    pub fn edit_node_body_blocks(
+        &mut self,
+        doc_id: DocumentId,
+        node_id: NodeId,
+        blocks: &[BodyBlock],
+    ) -> Result<(), WeftError> {
+        self.mutate_doc(doc_id, |doc| doc.edit_node_body_blocks(node_id, blocks))
     }
 
     /// Renames a live node's `title` (`FR-007`).

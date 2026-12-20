@@ -2,7 +2,7 @@
 title: Acceptance Criteria
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-17
+updated: 2026-12-21
 tags:
   - weft
   - stage-2
@@ -19,13 +19,14 @@ related:
   - "[[Functional-Requirements]]"
   - "[[Non-Functional-Requirements]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
+  - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
 ---
 
 # Acceptance Criteria
 
-> **Status:** `Proposed` (Defines concrete `Given / When / Then` observable criteria `AC-001`..`AC-047` covering every requirement in [[Functional-Requirements]] and [[Non-Functional-Requirements]]; specific test cases and evaluation runs bind to these IDs in Stages 5–7.)
+> **Status:** `Proposed` (Defines concrete `Given / When / Then` observable criteria `AC-001`..`AC-051` covering every requirement in [[Functional-Requirements]] and [[Non-Functional-Requirements]]; specific test cases and evaluation runs bind to these IDs in Stages 5–7.)
 
-`AC-001`..`AC-032` verify `FR-001`..`FR-032` respectively; `AC-033`..`AC-044` verify `NFR-001`..`NFR-012` respectively. Stage 6d added `AC-045` and `AC-046` (verifying `FR-033`) and `AC-047` (verifying `FR-034`).
+`AC-001`..`AC-032` verify `FR-001`..`FR-032` respectively; `AC-033`..`AC-044` verify `NFR-001`..`NFR-012` respectively. Stage 6d added `AC-045` and `AC-046` (verifying `FR-033`) and `AC-047` (verifying `FR-034`). Stage 6e amended `AC-006` and added `AC-048`..`AC-050` (verifying `FR-035`) and `AC-051` (verifying `FR-036`).
 
 ---
 
@@ -71,13 +72,14 @@ related:
 - **Then:** Both `R1` (`parent_id = None`) and `C1` (`parent_id = Some(ParentA.id)`) receive distinct immutable UUID `NodeId` values, initialized Automerge `Text` `body` containers, `deleted = false`, and valid sibling positions, appearing immediately in the live tree.
 - **Verification Mode:** Automated `weft-core` mutation test.
 
-### AC-006: Edit Node Plain-Text Body via Automerge `Text`
+### AC-006: Edit Node Body Text via Automerge `Text`
 
 - **Verifies:** `FR-006` (`UC-005`)
-- **Given:** An open document containing live node `N1` with plain-text `body`.
-- **When:** The user (`ACT-1`) inserts, modifies, and deletes characters in `N1`'s `body`.
-- **Then:** Every character edit updates `N1`'s Automerge `Text` object while preserving `N1.id`, `N1.title`, and `N1`'s parent/sibling placement.
-- **Verification Mode:** Automated `weft-core` `Text` mutation test.
+- **Given:** An open document containing live node `N1` with a plain `body` of several lines.
+- **When:** The user (`ACT-1`) inserts, modifies, and deletes characters in `N1`'s `body` in the body editor, pastes multi-line text, and a peer's edit to `N1` arrives after `ACT-1`'s pending edit is saved.
+- **Then:** Every character edit updates `N1`'s Automerge `Text` object while preserving `N1.id`, `N1.title`, and `N1`'s parent/sibling placement; each line of the body is one editor paragraph and the stored text keeps `\n` between lines; the peer's edit appears without moving `ACT-1`'s caret or clearing their undo history.
+- **Verification Mode:** Automated `weft-core` `Text` mutation test + `apps/desktop` Vitest (`TEST-006`, `TEST-054`).
+- **Amendment (`2026-12-21`, Stage 6e):** Given/When/Then extended for the TipTap body editor ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]); the original criterion (character edits on a plain-text body preserving id, title and placement) still holds.
 
 ### AC-007: Rename Node Title
 
@@ -414,3 +416,39 @@ related:
 - **When:** `ACT-1` confirms Delete on Doc1.
 - **Then:** Doc1 is unshared (an inbound `SyncStart` is refused), its pending edit is flushed before removal, `docs/<doc_id>/` no longer exists, the document list omits it, and Doc2 is untouched; peers' copies are unchanged; an interruption after the commit-point directory rename leaves no listable Doc1 and the leftover is swept on the next start, while a failure before it leaves Doc1 fully loadable with the flushed edit; choosing Sync on Doc1 from a peer's catalog later re-downloads it as `Synced`.
 - **Verification Mode:** `weft-core` integration and fault-injection tests + `apps/desktop` Vitest.
+
+---
+
+## Stage 6e Rich Section Text Criteria (`AC-048`..`AC-051`)
+
+### AC-048: Formatting Stored as Native Automerge Marks and Block Markers
+
+- **Verifies:** `FR-035` (`UC-040`)
+- **Given:** Live node `N1` whose `body` is the plain text `"Intro\nFirst\nSecond"`.
+- **When:** `ACT-1` turns `Intro` into a level-2 heading, bolds `First`, makes `First` and `Second` a bulleted list, indents `Second` under `First`, and the document is saved, closed and reopened.
+- **Then:** `N1.body_blocks` reads back `heading(level 2) "Intro"`, `unordered-list-item "First"` with `bold` over `First`, and `unordered-list-item "Second"` with `parents = ["unordered-list-item"]`; `N1.body` (the plain projection) is still `"Intro\nFirst\nSecond"`; the formatting is held as Automerge block markers and marks in `N1`'s existing `Text` object, attributed to `ACT-1`; a block list with a heading level of `4`, more than `6` parents or an unknown mark is rejected with `InvalidOperation` and writes nothing.
+- **Verification Mode:** `weft-core` integration tests (`TEST-055`) + `apps/desktop` Vitest (`TEST-058`).
+
+### AC-049: Plain Until Formatted, and Concurrent Formatting Converges
+
+- **Verifies:** `FR-035` (`UC-040`); `NFR-001`
+- **Given:** A document created before Stage 6e with plain bodies, open on Peers A and B.
+- **When:** Peer A opens every section and types in `N1` without formatting; then, offline, Peer A bolds a word in `N2` while Peer B inserts a sentence in the same paragraph of `N2` and turns another paragraph of `N2` into a quote; the peers sync in either order.
+- **Then:** Opening sections writes no operation, and Peer A's typing in `N1` writes only text operations (`N1.body_blocks` stays `None`); after sync both peers hold identical `N2.body` and `N2.body_blocks`, containing Peer A's bold word, Peer B's sentence and Peer B's quote; `edit_node_body` with a plain string on `N2` is rejected with `InvalidOperation`.
+- **Verification Mode:** `weft-core` integration tests (`TEST-055`) + `weft-eval` convergence proptest with formatting actions (`TEST-056`).
+
+### AC-050: Links Accept Only Web and Mail Addresses and Open Outside the App
+
+- **Verifies:** `FR-035` (`UC-041`)
+- **Given:** Live node `N1` open in the body editor.
+- **When:** `ACT-1` links a word to `https://example.org`, tries `javascript:alert(1)`, `file:///C:/` and `example org`, plain-clicks the link, then Ctrl+clicks it (Cmd+click on macOS).
+- **Then:** The `https` link is stored as a `link` mark; the other three are refused in the link field with a message and, if sent directly, by `weft-core` with `InvalidOperation`; the plain click only places the caret; the Ctrl+click calls the opener with `https://example.org` and the app window does not navigate; the desktop capability allows the opener only for `http://*`, `https://*` and `mailto:*`.
+- **Verification Mode:** `weft-core` unit tests + `apps/desktop` Vitest + capability file inspection (`TEST-059`).
+
+### AC-051: Formatting Changes in Peers' Review Digest
+
+- **Verifies:** `FR-036` (`UC-042`)
+- **Given:** Peer B in `Review` mode has reviewed Doc1 at `H0`.
+- **When:** Peer A (a) bolds a word in `N1`, (b) turns a paragraph of `N2` into a heading and edits a word in it, (c) types a new bold sentence in `N3`, (d) deletes a bold word in `N4`, and Peer B syncs; separately, Peer B formats `N5` themself.
+- **Then:** Peer B's digest has `edit` entries for `N1`..`N4` attributed to Peer A; `N1` and `N2` carry `formatting_changed = true` (shown as "Formatting changed"), `N3` and `N4` carry `false`; `N1`'s before and after excerpts are equal plain text; there is no entry for `N5`; no new category appears and "Mark reviewed" clears the entries.
+- **Verification Mode:** `weft-core` semantic-diff unit tests + `weft-eval` diff-accuracy corpus Category H (`TEST-057`) + `apps/desktop` Vitest (`TEST-058`).
