@@ -1719,11 +1719,19 @@ kbd {
   background: var(--editor-bg);
 }
 
+/*
+ * Each group leads with the 9px hairline divider (1px line, 4px either side).
+ * The toolbar is pulled 9px left and its left 6px clipped, so the divider that
+ * starts a line (the first group's, or a group that wrapped) is hidden while
+ * a focus ring at the line start still shows.
+ */
 .format-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 2px;
+  margin-left: -9px;
+  clip-path: inset(-6px -6px -6px 6px);
 }
 
 .format-toolbar-group {

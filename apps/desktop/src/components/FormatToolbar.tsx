@@ -192,9 +192,10 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
       aria-controls="node-body-editor"
       onKeyDown={moveFocus}
     >
-      {groups.map((group, index) => (
+      {groups.map((group) => (
         <div key={group[0].id} className="format-toolbar-group">
-          {index > 0 && <span className="editor-toolbar-divider" aria-hidden="true" />}
+          {/* Every group leads with a divider; the one at the start of each line is clipped away. */}
+          <span className="editor-toolbar-divider" aria-hidden="true" />
           {group.map((button) => {
             const Icon = button.icon;
             const shortcut = formatShortcut(button.keys);
