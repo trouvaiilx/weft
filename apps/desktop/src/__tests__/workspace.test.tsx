@@ -1757,6 +1757,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       .getAllByRole("menuitem")
       .map((item) => item.textContent);
     expect(labels).toEqual([
+      "Pin to top",
       "Rename…F2",
       "Share over LAN…",
       "Export .weft…",
@@ -2017,6 +2018,63 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     // Double-click puts the default back.
     fireEvent.doubleClick(screen.getByRole("separator", { name: /resize review digest/i }));
     expect(localStorage.getItem("weft.drawerWidth")).toBeNull();
+  });
+
+  it("pins documents into their own group at the top, keeps pins, and unpins a deleted document", async () => {
+    const fixture = buildFixtureState();
+    const first = render(<App />);
+    const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
+    const fieldButton = await within(sidebar).findByRole("button", { name: /field notes/i });
+    expect(within(sidebar).getByRole("list", { name: /document list/i })).toBeInTheDocument();
+    expect(within(sidebar).queryByRole("list", { name: /pinned/i })).toBeNull();
+
+    // Pin from the row's ⋯ menu.
+    fireEvent.click(
+      within(fieldButton.closest("li") as HTMLElement).getByRole("button", {
+        name: /document options/i,
+      })
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: /pin to top/i }));
+    const pinned = await within(sidebar).findByRole("list", { name: /pinned/i });
+    const others = within(sidebar).getByRole("list", { name: /other documents/i });
+    expect(within(pinned).getByRole("button", { name: /field notes/i })).toBeInTheDocument();
+    expect(within(others).getByRole("button", { name: /architecture spec/i })).toBeInTheDocument();
+    expect(within(others).queryByRole("button", { name: /field notes/i })).toBeNull();
+    expect(
+      pinned.compareDocumentPosition(others) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem("weft.pinnedDocuments") ?? "[]")).toEqual([
+      fixture.doc2,
+    ]);
+
+    // Pins are kept for the next launch; the menu now offers Unpin.
+    first.unmount();
+    render(<App />);
+    const sidebarAgain = await screen.findByRole("complementary", { name: /workspace/i });
+    const pinnedAgain = await within(sidebarAgain).findByRole("list", { name: /pinned/i });
+    const fieldAgain = within(pinnedAgain).getByRole("button", { name: /field notes/i });
+    fireEvent.contextMenu(fieldAgain);
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^unpin$/i }));
+    await waitFor(() =>
+      expect(within(sidebarAgain).queryByRole("list", { name: /pinned/i })).toBeNull()
+    );
+    expect(localStorage.getItem("weft.pinnedDocuments")).toBeNull();
+
+    // Deleting a pinned document forgets its pin.
+    const archButton = within(sidebarAgain).getByRole("button", { name: /architecture spec/i });
+    fireEvent.contextMenu(archButton);
+    fireEvent.click(await screen.findByRole("menuitem", { name: /pin to top/i }));
+    const pinnedArch = await within(sidebarAgain).findByRole("list", { name: /pinned/i });
+    const archPinned = within(pinnedArch).getByRole("button", { name: /architecture spec/i });
+    archPinned.focus();
+    fireEvent.keyDown(archPinned, { key: "Delete" });
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /delete from this computer/i }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("delete_document", { docId: fixture.doc1 });
+      expect(within(sidebarAgain).queryByRole("list", { name: /pinned/i })).toBeNull();
+    });
+    expect(localStorage.getItem("weft.pinnedDocuments")).toBeNull();
   });
 
   it("confirms a saved checkpoint, then lets the confirmation fade after a few seconds", async () => {
