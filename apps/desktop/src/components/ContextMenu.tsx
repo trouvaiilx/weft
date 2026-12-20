@@ -14,7 +14,13 @@ import {
 import { createPortal } from "react-dom";
 import { Check, type LucideIcon } from "lucide-react";
 import { Presence } from "./Presence";
-import { buildSelectionCopyMenu, buildTextEditMenu, isTextEditable } from "./textEditMenu";
+import { bodyEditorFor } from "../bodyEditorRegistry";
+import {
+  buildBodyEditMenu,
+  buildSelectionCopyMenu,
+  buildTextEditMenu,
+  isTextEditable,
+} from "./textEditMenu";
 
 export interface MenuItemEntry {
   kind?: "item";
@@ -456,10 +462,24 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
       event.preventDefault();
 
       const target = event.target instanceof Element ? event.target : null;
+      // Shift+F10 / the Menu key report no pointer: anchor to the field instead.
+      const fromKeyboard = event.button !== 2 && event.clientX === 0 && event.clientY === 0;
+      const bodyEditor = bodyEditorFor(target);
+      if (bodyEditor) {
+        const dom = bodyEditor.view.dom;
+        openMenu({
+          label: "Edit",
+          ...(fromKeyboard
+            ? { anchor: dom, align: "start" as const }
+            : { at: { x: event.clientX, y: event.clientY } }),
+          items: buildBodyEditMenu(bodyEditor),
+          returnFocus: dom,
+        });
+        return;
+      }
+
       const field = target?.closest("input, textarea");
       if (field && isTextEditable(field)) {
-        // Shift+F10 / the Menu key report no pointer: anchor to the field instead.
-        const fromKeyboard = event.button !== 2 && event.clientX === 0 && event.clientY === 0;
         openMenu({
           label: "Edit",
           ...(fromKeyboard

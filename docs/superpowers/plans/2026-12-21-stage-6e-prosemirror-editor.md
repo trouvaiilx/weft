@@ -47,14 +47,14 @@
 
 **Files:** `apps/desktop/package.json`, `apps/desktop/pnpm-lock.yaml`, `apps/desktop/src/components/{BodyEditor.tsx,NodeEditor.tsx,FindBar.tsx,ContextMenu.tsx,textEditMenu.ts}`, `apps/desktop/src/{bodyEditorRegistry.ts,plainBody.ts}`, `apps/desktop/src/styles/app.css`, `apps/desktop/src/__tests__/*`, `apps/desktop/vitest.config.ts` (jsdom shims), [[Component-Design]] §5, `DESIGN.md`, `.impeccable/design.json`.
 
-- [ ] Add the TipTap packages at `3.35.3`; `pnpm install` updates the lockfile.
-- [ ] `BodyEditor`: TipTap with a plain schema (`doc > paragraph+`, no marks), undo/redo history, placeholder, `id="node-body-editor"`, `role="textbox"`, `aria-multiline`, `aria-label`. One paragraph per line: the body string splits on `\n` into paragraphs and joins back with `\n`, lossless for every string.
-- [ ] Remote body changes apply as one minimal ProseMirror replace step (`Fragment.findDiffStart` / `findDiffEnd`), not added to undo history, so the caret survives; local edits still flow through `onEditBody` and the per-node serialized queue.
-- [ ] Paste inserts plain text (one paragraph per line).
-- [ ] Find: highlights become ProseMirror decorations; a single-line editor selection seeds the query; closing find selects the match in the editor. `FindHighlights` mirror stays for the title input only.
-- [ ] Right-click menu: Undo, Redo, Cut, Copy, Paste and Select all work on the editor through its commands.
-- [ ] Styles: the editor keeps the body typography (reading font, size, relaxed spacing, grows with content, focus ring).
-- [ ] Vitest: jsdom shims for ProseMirror layout calls; body tests drive the editor; new tests for remote updates keeping the caret, find decorations and the context menu (`TEST-054`).
+- [x] Add the TipTap packages at `3.35.3`; `pnpm install` updates the lockfile.
+- [x] `BodyEditor`: TipTap with a plain schema (`doc > paragraph+`, no marks), undo/redo history, placeholder, `id="node-body-editor"`, `role="textbox"`, `aria-multiline`, `aria-label`. One paragraph per line: the body string splits on `\n` into paragraphs and joins back with `\n`, lossless for every string.
+- [x] Remote body changes apply as one minimal ProseMirror replace step (`Fragment.findDiffStart` / `findDiffEnd`), not added to undo history, so the caret survives; local edits still flow through `onEditBody` and the per-node serialized queue.
+- [x] Paste inserts plain text (one paragraph per line).
+- [x] Find: highlights become ProseMirror decorations; a single-line editor selection seeds the query; closing find selects the match in the editor. `FindHighlights` mirror stays for the title input only.
+- [x] Right-click menu: Undo, Redo, Cut, Copy, Paste and Select all work on the editor through its commands.
+- [x] Styles: the editor keeps the body typography (reading font, size, relaxed spacing, grows with content, focus ring).
+- [x] Vitest: jsdom shims for ProseMirror layout calls; body tests drive the editor; new tests for remote updates keeping the caret, find decorations and the context menu (`TEST-054`).
 
 ### Task 3: Phase C — rich body model in `weft-core`
 

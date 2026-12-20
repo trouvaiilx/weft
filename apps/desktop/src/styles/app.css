@@ -1705,13 +1705,19 @@ kbd {
   width: 100%;
 }
 
-.editor-body-textarea {
+/*
+ * The section body: a TipTap/ProseMirror editor (ADR-0010) that reads like the
+ * page it replaced, one paragraph per line, growing with its text. TipTap's
+ * injected stylesheet is off (`injectCSS: false`); the ProseMirror rules it
+ * needs follow.
+ */
+.editor-body-prose {
+  position: relative;
   display: block;
   width: calc(100% + 16px);
   min-height: clamp(240px, 40vh, 520px);
   margin: 0 -8px;
   padding: 8px;
-  border: none;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--ink-primary);
@@ -1720,29 +1726,56 @@ kbd {
   line-height: var(--document-line-height);
   letter-spacing: var(--document-letter-spacing);
   word-spacing: var(--document-word-spacing);
-  resize: none;
+  white-space: pre-wrap;
+  white-space: break-spaces;
+  overflow-wrap: break-word;
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0;
+  cursor: text;
 }
 
-/* Where supported, the body grows with its text like a page, not a box. */
-@supports (field-sizing: content) {
-  .editor-body-textarea {
-    field-sizing: content;
-  }
-}
-
-.editor-body-textarea::placeholder {
-  color: var(--ink-muted);
-}
-
-.editor-body-textarea:focus,
-.editor-body-textarea:focus-visible {
+.editor-body-prose:focus,
+.editor-body-prose:focus-visible {
   outline: none;
 }
 
+.editor-body-prose p {
+  margin: 0;
+}
+
+/* Placeholder while the body is empty (TipTap Placeholder). */
+.editor-body-prose p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+
+/* ProseMirror's own markers: keep them out of the layout and the selection. */
+.editor-body-prose img.ProseMirror-separator {
+  display: inline !important;
+  border: none !important;
+  margin: 0 !important;
+}
+
+.editor-body-prose.ProseMirror-hideselection *::selection {
+  background: transparent;
+}
+
+.editor-body-prose.ProseMirror-hideselection {
+  caret-color: transparent;
+}
+
+.editor-body-prose [draggable][contenteditable="false"] {
+  user-select: text;
+}
+
 /*
- * Find in document. Fields cannot hold markup, so FindHighlights paints the
- * same text, transparent, in a layer behind each field with the matches
- * tinted; the field above it stays transparent so the tints show through.
+ * Find in document. The title input cannot hold markup, so FindHighlights
+ * paints the same text, transparent, in a layer behind it with the matches
+ * tinted; the input above it stays transparent so the tints show through.
+ * The body editor tints its matches in place, as decorations.
  */
 .editor-title-field {
   position: relative;
@@ -1751,12 +1784,7 @@ kbd {
   min-width: 0;
 }
 
-.editor-body-wrap[data-find] {
-  position: relative;
-}
-
-.editor-title-field[data-find] .editor-title-input,
-.editor-body-wrap[data-find] .editor-body-textarea {
+.editor-title-field[data-find] .editor-title-input {
   position: relative;
 }
 
@@ -1793,18 +1821,6 @@ kbd {
   white-space: pre;
 }
 
-.find-mirror--body {
-  inset: 0 -8px;
-  padding: 8px;
-  font-family: var(--font-document);
-  font-size: var(--document-font-size);
-  line-height: var(--document-line-height);
-  letter-spacing: var(--document-letter-spacing);
-  word-spacing: var(--document-word-spacing);
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
-}
-
 .find-hit {
   color: transparent;
   background: var(--find-hit);
@@ -1814,6 +1830,11 @@ kbd {
 .find-hit[data-current="true"] {
   background: var(--find-current);
   box-shadow: 0 0 0 1px var(--find-current-edge);
+}
+
+/* In the body editor the tint sits on the text itself, which stays visible. */
+.find-hit--inline {
+  color: inherit;
 }
 
 .find-bar {
@@ -3450,7 +3471,7 @@ kbd {
     margin-top: 4px;
   }
 
-  .editor-body-textarea {
+  .editor-body-prose {
     min-height: clamp(180px, 32vh, 300px);
   }
 
