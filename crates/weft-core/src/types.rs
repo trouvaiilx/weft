@@ -176,14 +176,114 @@ pub struct ProjectedNode {
     pub order_key: String,
     /// Plain-text node heading.
     pub title: String,
-    /// Plain-text node body.
+    /// Plain text of the node body. For a rich body (Stage 6e, `ADR-0010`), its block texts
+    /// joined with `\n`, so find, excerpts and evaluation read every body the same way.
     pub body: String,
+    /// The body's blocks when it is a rich body; `None` for a plain body (`FR-035`).
+    #[serde(default)]
+    pub body_blocks: Option<Vec<BodyBlock>>,
     /// Deterministically sorted child `NodeId`s (`(order_key, NodeId)`).
     pub children: Vec<NodeId>,
     /// True if projected upward because a CRDT ancestor was tombstoned (`FR-023`).
     pub rescued: bool,
     /// True if a concurrent move cycle forced deterministic edge breaking (`FR-022`).
     pub cycle_broken: bool,
+}
+
+/// Block types of a rich section body, named as Automerge's block markers name them (`ADR-0010` §2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum BlockType {
+    /// A paragraph.
+    #[serde(rename = "paragraph")]
+    Paragraph,
+    /// A heading; `BodyBlock::level` holds `1..=3`.
+    #[serde(rename = "heading")]
+    Heading,
+    /// An item of a bulleted list.
+    #[serde(rename = "unordered-list-item")]
+    UnorderedListItem,
+    /// An item of a numbered list.
+    #[serde(rename = "ordered-list-item")]
+    OrderedListItem,
+}
+
+/// A container enclosing a block: a list item it continues or nests in, or a quote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ParentKind {
+    /// Inside an item of a bulleted list.
+    #[serde(rename = "unordered-list-item")]
+    UnorderedListItem,
+    /// Inside an item of a numbered list.
+    #[serde(rename = "ordered-list-item")]
+    OrderedListItem,
+    /// Inside a quote.
+    #[serde(rename = "blockquote")]
+    Blockquote,
+}
+
+/// Inline formats on a run of text in a rich body.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct InlineMarks {
+    /// Bold.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub bold: bool,
+    /// Italic.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub italic: bool,
+    /// Strikethrough.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub strike: bool,
+    /// Inline code.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub code: bool,
+    /// Link target (`http`, `https` or `mailto`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+}
+
+impl InlineMarks {
+    /// True when the run carries no format.
+    pub fn is_empty(&self) -> bool {
+        !self.bold && !self.italic && !self.strike && !self.code && self.link.is_none()
+    }
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// A run of text with one set of inline formats. `\n` inside it is a hard line break.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InlineSpan {
+    /// The text of the run.
+    pub text: String,
+    /// Its formats.
+    #[serde(default)]
+    pub marks: InlineMarks,
+}
+
+/// One block of a rich section body (`FR-035`, `ADR-0010` §2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BodyBlock {
+    /// What kind of block this is.
+    #[serde(rename = "type")]
+    pub block_type: BlockType,
+    /// Heading level `1..=3`; `None` for every other type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<u8>,
+    /// Enclosing containers, outermost first (at most six).
+    #[serde(default)]
+    pub parents: Vec<ParentKind>,
+    /// Inline content, in order.
+    #[serde(default)]
+    pub spans: Vec<InlineSpan>,
+}
+
+impl BodyBlock {
+    /// The block's plain text: its runs, concatenated.
+    pub fn text(&self) -> String {
+        self.spans.iter().map(|span| span.text.as_str()).collect()
+    }
 }
 
 /// Preserved metadata for a tombstoned (`deleted = true`) node (`FR-008`, `FR-029`).

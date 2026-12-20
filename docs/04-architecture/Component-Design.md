@@ -162,13 +162,28 @@ pub struct ProjectedNode {
     pub raw_parent_id: Option<NodeId>,
     pub order_key: String,
     pub title: String,
+    /// Plain text; for a rich body, its block texts joined with `\n` (Stage 6e).
     pub body: String,
+    /// The body's blocks when it is rich; `None` for a plain body (Stage 6e, `FR-035`).
+    #[serde(default)]
+    pub body_blocks: Option<Vec<BodyBlock>>,
     /// Deterministically sorted child `NodeId`s (`(order_key, NodeId)`).
     pub children: Vec<NodeId>,
     /// True if projected upward because a CRDT ancestor was tombstoned (`FR-023`).
     pub rescued: bool,
     /// True if a concurrent move cycle forced deterministic edge breaking (`FR-022`).
     pub cycle_broken: bool,
+}
+
+/// One block of a rich section body (Stage 6e, `ADR-0010` §2). Serialized as
+/// `{ "type": "heading", "level": 2, "parents": [...], "spans": [{ "text", "marks" }] }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BodyBlock {
+    #[serde(rename = "type")]
+    pub block_type: BlockType, // paragraph | heading | unordered-list-item | ordered-list-item
+    pub level: Option<u8>,     // 1..=3 for a heading, None otherwise
+    pub parents: Vec<ParentKind>, // unordered-list-item | ordered-list-item | blockquote, outermost first, <= 6
+    pub spans: Vec<InlineSpan>,   // { text, marks: InlineMarks { bold, italic, strike, code, link } }
 }
 
 /// Preserved metadata for a tombstoned (`deleted = true`) node (`FR-008`, `FR-029`).
@@ -505,7 +520,11 @@ impl WeftDocument {
     ) -> Result<NodeId, WeftError>;
 
     /// Replaces or splices plain-text characters in a live node's Automerge `Text` body (`FR-006`).
+    /// Since Stage 6e a rich body is refused with `InvalidOperation`.
     pub fn edit_node_body(&mut self, node_id: NodeId, new_body: &str) -> Result<(), WeftError>;
+
+    /// Writes a live node's body as validated blocks; plain until first formatted (Stage 6e, `FR-035`).
+    pub fn edit_node_body_blocks(&mut self, node_id: NodeId, blocks: &[BodyBlock]) -> Result<(), WeftError>;
 
     /// Updates a live node's `title` while preserving its immutable `NodeId`, `body`, and subtree (`FR-007`).
     pub fn rename_node(&mut self, node_id: NodeId, new_title: String) -> Result<(), WeftError>;
@@ -679,6 +698,9 @@ impl<S: LocalStore> WeftService<S> {
 
     /// Updates a node's plain-text `body` (`FR-006`).
     pub fn edit_node_body(&mut self, doc_id: DocumentId, node_id: NodeId, new_body: &str) -> Result<(), WeftError>;
+
+    /// Writes a node's body as blocks with formatting, through the same debounce and commit path (Stage 6e, `FR-035`).
+    pub fn edit_node_body_blocks(&mut self, doc_id: DocumentId, node_id: NodeId, blocks: &[BodyBlock]) -> Result<(), WeftError>;
 
     /// Renames a live node's `title` (`FR-007`).
     pub fn rename_node(&mut self, doc_id: DocumentId, node_id: NodeId, new_title: String) -> Result<(), WeftError>;

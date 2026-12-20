@@ -60,10 +60,10 @@
 
 **Files:** `crates/weft-core/src/{types,rich_text,document,service,projection,lib}.rs`, `crates/weft-core/tests/rich_text_tests.rs`, [[Data-Model]], [[Component-Design]] §2, [[ADR-0002-Flat-Node-Map-and-Fractional-Indexing]].
 
-- [ ] Failing tests first: blocks round trip through `spans()`; plain stays plain for unformatted writes; first formatted write converts; validation (types, heading level, parents depth, link schemes, `U+FFFC` stripped, `\r\n`); plain projection; `edit_node_body` refuses a rich body; reload from bytes; concurrent formatting and text edits converge.
-- [ ] `BodyBlock`, `BlockKind`, `ParentKind`, `InlineSpan`, `InlineMarks` in `types.rs`; `ProjectedNode.body_blocks: Option<Vec<BodyBlock>>`.
-- [ ] `rich_text.rs`: read (spans → blocks, implicit first paragraph, `\n` as hard break), plain projection, validation, write (`update_text` for plain-only content on a plain body, else `update_spans` with `bold`/`italic`/`strike`/`code` expanding after and `link` not expanding).
-- [ ] `WeftDocument::edit_node_body_blocks`, `WeftService::edit_node_body_blocks` (same debounce/commit path as `edit_node_body`).
+- [x] Failing tests first: blocks round trip through `spans()`; plain stays plain for unformatted writes; first formatted write converts; validation (types, heading level, parents depth, link schemes, `U+FFFC` stripped, `\r\n`); plain projection; `edit_node_body` refuses a rich body; reload from bytes; concurrent formatting and text edits converge.
+- [x] `BodyBlock`, `BlockType`, `ParentKind`, `InlineSpan`, `InlineMarks` in `types.rs`; `ProjectedNode.body_blocks: Option<Vec<BodyBlock>>`.
+- [x] `rich_text.rs`: read (spans → blocks, implicit first paragraph, `\n` as hard break), plain projection, validation, write (`update_text` for plain-only content on a plain body, else `update_spans` with `bold`/`italic`/`strike`/`code` expanding after and `link` not expanding).
+- [x] `WeftDocument::edit_node_body_blocks`, `WeftService::edit_node_body_blocks` (same debounce/commit path as `edit_node_body`).
 
 ### Task 4: Phase C — formatting in the review digest and evaluation
 

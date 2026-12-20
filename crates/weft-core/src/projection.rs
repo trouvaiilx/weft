@@ -7,7 +7,10 @@ use automerge::{AutoCommit, ChangeHash, ObjId, ObjType, ReadDoc, Value, ROOT};
 use uuid::Uuid;
 
 use crate::error::WeftError;
-use crate::types::{NodeId, ProjectedNode, ProjectedTree, ProjectionAnomaly, TombstoneRecord};
+use crate::rich_text::read_body;
+use crate::types::{
+    BodyBlock, NodeId, ProjectedNode, ProjectedTree, ProjectionAnomaly, TombstoneRecord,
+};
 
 pub(crate) const NODES_KEY: &str = "nodes";
 pub(crate) const ACTORS_KEY: &str = "actors";
@@ -20,6 +23,7 @@ struct RawNode {
     order_key: String,
     title: String,
     body: String,
+    body_blocks: Option<Vec<BodyBlock>>,
     deleted: bool,
     move_seq: u64,
     move_actor: String,
@@ -237,6 +241,7 @@ pub(crate) fn project_snapshot(
                 order_key: raw.order_key,
                 title: raw.title,
                 body: raw.body,
+                body_blocks: raw.body_blocks,
                 children,
                 rescued: rescued_flag[&id],
                 cycle_broken: cycle_broken_flag[&id],
@@ -385,10 +390,7 @@ fn read_raw_node(
     let move_actor = read_req_str(doc, node_obj, "move_actor", heads)?;
 
     let body = match get_field(doc, node_obj, "body", heads)? {
-        Some((Value::Object(ObjType::Text), body_obj)) => match heads {
-            Some(h) => doc.text_at(&body_obj, h).map_err(crdt_err)?,
-            None => doc.text(&body_obj).map_err(crdt_err)?,
-        },
+        Some((Value::Object(ObjType::Text), body_obj)) => read_body(doc, &body_obj, heads)?,
         _ => {
             return Err(WeftError::CrdtError(format!("node {id} missing Text body")));
         }
@@ -399,7 +401,8 @@ fn read_raw_node(
         raw_parent_id,
         order_key,
         title,
-        body,
+        body: body.plain,
+        body_blocks: body.blocks,
         deleted,
         move_seq,
         move_actor,
