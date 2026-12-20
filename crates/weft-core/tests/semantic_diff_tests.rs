@@ -1,7 +1,11 @@
 use std::collections::BTreeSet;
 
 use automerge::ActorId;
-use weft_core::{DocumentId, NodeId, RationaleStatus, SemanticFacet, WeftDocument};
+use weft_core::rich_text::plain_blocks;
+use weft_core::{
+    BlockType, BodyBlock, DocumentId, InlineMarks, InlineSpan, NodeId, ParentKind, RationaleStatus,
+    SemanticFacet, WeftDocument,
+};
 
 fn actor(byte: u8) -> ActorId {
     ActorId::from([byte; 16])
@@ -277,7 +281,12 @@ fn isolated_facets_and_solo_local_exclusion() {
         SemanticFacet::Edit {
             before_excerpt,
             after_excerpt,
+            formatting_changed,
         } => {
+            assert!(
+                !formatting_changed,
+                "a plain text edit is not a formatting change"
+            );
             assert!(before_excerpt.contains("Line 15: stable contextual"));
             assert!(after_excerpt.contains("REVISED middle paragraph"));
             assert!(
@@ -1288,4 +1297,339 @@ fn rationale_attaches_to_a_document_rename_only_when_it_covers_the_title_write()
         digest_2.entries[0].rationales.as_slice(),
         [RationaleStatus::Provided { .. }]
     ));
+}
+
+// --- Stage 6e: formatting in the review digest (`FR-036`, `AC-051`, `TEST-057`) ---
+
+fn run(text: &str, bold: bool) -> InlineSpan {
+    InlineSpan {
+        text: text.into(),
+        marks: InlineMarks {
+            bold,
+            ..InlineMarks::default()
+        },
+    }
+}
+
+fn rich_block(
+    block_type: BlockType,
+    level: Option<u8>,
+    parents: Vec<ParentKind>,
+    spans: Vec<InlineSpan>,
+) -> BodyBlock {
+    BodyBlock {
+        block_type,
+        level,
+        parents,
+        spans,
+    }
+}
+
+fn para(spans: Vec<InlineSpan>) -> BodyBlock {
+    rich_block(BlockType::Paragraph, None, vec![], spans)
+}
+
+/// The `formatting_changed` flag of the node's `Edit` facet, or `None` without one.
+fn formatting_flag(digest: &weft_core::DiffDigest, node: NodeId) -> Option<(bool, String, String)> {
+    digest
+        .entries
+        .iter()
+        .find(|e| e.node_id == node)?
+        .facets
+        .iter()
+        .find_map(|f| match f {
+            SemanticFacet::Edit {
+                before_excerpt,
+                after_excerpt,
+                formatting_changed,
+            } => Some((
+                *formatting_changed,
+                before_excerpt.clone(),
+                after_excerpt.clone(),
+            )),
+            _ => None,
+        })
+}
+
+#[test]
+fn formatting_changes_are_edits_with_the_formatting_flag() {
+    let doc_id = DocumentId::new();
+    let mut a = WeftDocument::create_document(doc_id, actor(0x0A), "Formats").expect("create");
+    a.upsert_actor("Peer A", 100).expect("upsert A");
+    let heading = rich_block(
+        BlockType::Heading,
+        Some(1),
+        vec![],
+        vec![run("Notes", false)],
+    );
+    let n1 = a
+        .add_node(None, "N1".into(), "make this word bold".into(), None)
+        .expect("n1");
+    let n2 = a
+        .add_node(None, "N2".into(), "Title line\nbody text".into(), Some(n1))
+        .expect("n2");
+    let n3 = a
+        .add_node(None, "N3".into(), String::new(), Some(n2))
+        .expect("n3");
+    let n4 = a
+        .add_node(None, "N4".into(), String::new(), Some(n3))
+        .expect("n4");
+    let n5 = a
+        .add_node(None, "N5".into(), "mine".into(), Some(n4))
+        .expect("n5");
+    let n6 = a
+        .add_node(None, "N6".into(), String::new(), Some(n5))
+        .expect("n6");
+    a.flush_commit().expect("flush");
+    // N3, N4 and N6 start rich, so their changes below are pure text or pure nesting.
+    a.edit_node_body_blocks(n3, &[heading.clone(), para(vec![run("first.", false)])])
+        .expect("n3 rich");
+    a.edit_node_body_blocks(
+        n4,
+        &[
+            heading.clone(),
+            para(vec![
+                run("keep ", false),
+                run("drop", true),
+                run(" end", false),
+            ]),
+        ],
+    )
+    .expect("n4 rich");
+    a.edit_node_body_blocks(
+        n6,
+        &[
+            rich_block(
+                BlockType::UnorderedListItem,
+                None,
+                vec![],
+                vec![run("one", false)],
+            ),
+            rich_block(
+                BlockType::UnorderedListItem,
+                None,
+                vec![],
+                vec![run("two", false)],
+            ),
+        ],
+    )
+    .expect("n6 rich");
+    a.flush_commit().expect("flush rich");
+
+    let mut b = WeftDocument::empty_for_sync(doc_id, actor(0x0B));
+    sync_docs(&mut a, &mut b);
+    b.upsert_actor("Peer B", 200).expect("upsert B");
+    b.flush_commit().expect("flush B");
+    sync_docs(&mut a, &mut b);
+    let h0 = b.heads();
+
+    // (a) bold a word in N1 (its first formatting).
+    a.edit_node_body_blocks(
+        n1,
+        &[para(vec![run("make this word ", false), run("bold", true)])],
+    )
+    .expect("a");
+    // (b) N2's first line becomes a heading and a word changes.
+    a.edit_node_body_blocks(
+        n2,
+        &[
+            rich_block(
+                BlockType::Heading,
+                Some(2),
+                vec![],
+                vec![run("Title line", false)],
+            ),
+            para(vec![run("body words", false)]),
+        ],
+    )
+    .expect("b");
+    // (c) a new bold sentence in N3.
+    a.edit_node_body_blocks(
+        n3,
+        &[
+            heading.clone(),
+            para(vec![run("first. ", false), run("Second, bold.", true)]),
+        ],
+    )
+    .expect("c");
+    // (d) the bold word in N4 is deleted.
+    a.edit_node_body_blocks(n4, &[heading.clone(), para(vec![run("keep  end", false)])])
+        .expect("d");
+    // An indent: N6's second item moves into the first.
+    a.edit_node_body_blocks(
+        n6,
+        &[
+            rich_block(
+                BlockType::UnorderedListItem,
+                None,
+                vec![],
+                vec![run("one", false)],
+            ),
+            rich_block(
+                BlockType::UnorderedListItem,
+                None,
+                vec![ParentKind::UnorderedListItem],
+                vec![run("two", false)],
+            ),
+        ],
+    )
+    .expect("indent");
+    a.flush_commit().expect("flush A edits");
+    // Peer B formats N5 themself.
+    b.edit_node_body_blocks(n5, &[para(vec![run("mine", true)])])
+        .expect("b formats n5");
+    b.flush_commit().expect("flush B edit");
+    sync_docs(&mut a, &mut b);
+
+    let target = b.heads();
+    let digest = b
+        .compute_digest(&h0, &target, &[actor(0x0B)])
+        .expect("digest");
+
+    let (f1, before1, after1) = formatting_flag(&digest, n1).expect("N1 edit");
+    assert!(f1, "bolding a word is a formatting change");
+    assert_eq!(before1, after1, "formatting only: equal plain excerpts");
+    assert_eq!(before1, "make this word bold");
+    let (f2, before2, after2) = formatting_flag(&digest, n2).expect("N2 edit");
+    assert!(f2, "a paragraph turned heading is a formatting change");
+    assert_ne!(before2, after2, "N2 also has a text edit");
+    assert_eq!(
+        formatting_flag(&digest, n3).map(|f| f.0),
+        Some(false),
+        "new bold text is a text edit"
+    );
+    assert_eq!(
+        formatting_flag(&digest, n4).map(|f| f.0),
+        Some(false),
+        "deleting bold text is a text edit"
+    );
+    assert_eq!(
+        formatting_flag(&digest, n6).map(|f| f.0),
+        Some(true),
+        "indenting a list item is a formatting change"
+    );
+    assert!(
+        digest.entries.iter().all(|e| e.node_id != n5),
+        "own formatting is excluded"
+    );
+    for id in [n1, n2, n3, n4, n6] {
+        let entry = digest
+            .entries
+            .iter()
+            .find(|e| e.node_id == id)
+            .expect("entry");
+        assert_eq!(tags(&entry.facets), BTreeSet::from([FacetTag::Edit]));
+        assert!(
+            !entry.is_compound_or_conflict,
+            "one remote author, one facet"
+        );
+        assert_eq!(entry.contributors.len(), 1);
+        assert_eq!(entry.contributors[0].display_label, "Peer A");
+    }
+}
+
+#[test]
+fn formatting_then_unformatting_in_one_window_is_churn() {
+    let doc_id = DocumentId::new();
+    let mut a = WeftDocument::create_document(doc_id, actor(0x0A), "Churn").expect("create");
+    let n = a
+        .add_node(None, "N".into(), String::new(), None)
+        .expect("n");
+    a.edit_node_body_blocks(
+        n,
+        &[
+            rich_block(BlockType::Heading, Some(1), vec![], vec![run("H", false)]),
+            para(vec![run("word", false)]),
+        ],
+    )
+    .expect("rich");
+    a.flush_commit().expect("flush");
+    let mut b = WeftDocument::empty_for_sync(doc_id, actor(0x0B));
+    sync_docs(&mut a, &mut b);
+    let h0 = b.heads();
+
+    let heading = rich_block(BlockType::Heading, Some(1), vec![], vec![run("H", false)]);
+    a.edit_node_body_blocks(n, &[heading.clone(), para(vec![run("word", true)])])
+        .expect("bold");
+    a.flush_commit().expect("flush bold");
+    a.edit_node_body_blocks(n, &[heading, para(vec![run("word", false)])])
+        .expect("unbold");
+    a.flush_commit().expect("flush unbold");
+    sync_docs(&mut a, &mut b);
+
+    let target = b.heads();
+    let digest = b
+        .compute_digest(&h0, &target, &[actor(0x0B)])
+        .expect("digest");
+    let entry = digest
+        .entries
+        .iter()
+        .find(|e| e.node_id == n)
+        .expect("entry");
+    assert_eq!(formatting_flag(&digest, n).map(|f| f.0), Some(false));
+    assert!(
+        entry.is_compound_or_conflict,
+        "touched but unchanged is churn"
+    );
+}
+
+#[test]
+fn a_new_section_formatted_in_the_window_reports_formatting() {
+    let doc_id = DocumentId::new();
+    let mut a = WeftDocument::create_document(doc_id, actor(0x0A), "New").expect("create");
+    a.flush_commit().expect("flush");
+    let mut b = WeftDocument::empty_for_sync(doc_id, actor(0x0B));
+    sync_docs(&mut a, &mut b);
+    let h0 = b.heads();
+
+    let n = a
+        .add_node(None, "N".into(), "plain words".into(), None)
+        .expect("n");
+    a.flush_commit().expect("flush add");
+    a.edit_node_body_blocks(n, &[para(vec![run("plain ", false), run("words", true)])])
+        .expect("format");
+    a.flush_commit().expect("flush format");
+    sync_docs(&mut a, &mut b);
+
+    let target = b.heads();
+    let digest = b
+        .compute_digest(&h0, &target, &[actor(0x0B)])
+        .expect("digest");
+    let entry = digest
+        .entries
+        .iter()
+        .find(|e| e.node_id == n)
+        .expect("entry");
+    assert_eq!(
+        tags(&entry.facets),
+        BTreeSet::from([FacetTag::Add, FacetTag::Edit])
+    );
+    assert_eq!(formatting_flag(&digest, n).map(|f| f.0), Some(true));
+}
+
+#[test]
+fn unformatted_block_writes_to_a_plain_section_are_plain_edits() {
+    let doc_id = DocumentId::new();
+    let mut a = WeftDocument::create_document(doc_id, actor(0x0A), "Plain").expect("create");
+    let n = a
+        .add_node(None, "N".into(), "one\ntwo".into(), None)
+        .expect("n");
+    a.flush_commit().expect("flush");
+    let mut b = WeftDocument::empty_for_sync(doc_id, actor(0x0B));
+    sync_docs(&mut a, &mut b);
+    let h0 = b.heads();
+
+    a.edit_node_body_blocks(n, &plain_blocks("one\ntwo, three"))
+        .expect("plain write");
+    a.flush_commit().expect("flush edit");
+    sync_docs(&mut a, &mut b);
+
+    let target = b.heads();
+    let digest = b
+        .compute_digest(&h0, &target, &[actor(0x0B)])
+        .expect("digest");
+    assert_eq!(
+        formatting_flag(&digest, n),
+        Some((false, "one\ntwo".into(), "one\ntwo, three".into()))
+    );
 }

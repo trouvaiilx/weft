@@ -359,6 +359,10 @@ pub enum SemanticFacet {
         before_excerpt: String,
         /// Excerpt of body after the diff window.
         after_excerpt: String,
+        /// True when text present before and after the window is formatted differently
+        /// (other marks, or another block type, level or nesting) (`FR-036`, Stage 6e).
+        #[serde(default)]
+        formatting_changed: bool,
     },
     /// Node parent or sibling position changed in the diff window.
     Move {

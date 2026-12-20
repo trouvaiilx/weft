@@ -229,7 +229,8 @@ pub enum SemanticFacet {
     Add,
     Delete,
     Rename { old_title: String, new_title: String },
-    Edit { before_excerpt: String, after_excerpt: String },
+    /// `formatting_changed`: text present before and after is formatted differently (Stage 6e, `FR-036`; `#[serde(default)]`).
+    Edit { before_excerpt: String, after_excerpt: String, formatting_changed: bool },
     Move {
         old_path: Vec<String>,
         new_path: Vec<String>,

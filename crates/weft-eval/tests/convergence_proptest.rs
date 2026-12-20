@@ -4,9 +4,11 @@ use automerge::sync::{State as SyncState, SyncDoc};
 use automerge::transaction::{CommitOptions, Transactable};
 use automerge::{ActorId, Author, AutoCommit, ChangeHash, ObjType, ReadDoc, ROOT};
 use proptest::prelude::*;
+use weft_core::rich_text::plain_blocks;
 use weft_core::{
-    DocumentId, InMemoryStore, NodeId, ProjectedTree, ProjectionAnomaly, RationaleStatus,
-    ReviewState, SemanticFacet, SyncRoundHandler, WeftDocument, WeftError, WeftService,
+    BlockType, BodyBlock, DocumentId, InMemoryStore, InlineMarks, InlineSpan, NodeId, ParentKind,
+    ProjectedTree, ProjectionAnomaly, RationaleStatus, ReviewState, SemanticFacet,
+    SyncRoundHandler, WeftDocument, WeftError, WeftService,
 };
 use weft_eval::{
     assert_deterministic_projection, assert_forward_mirror_converged, assert_replicas_converged,
@@ -120,6 +122,13 @@ enum SymbolicAction {
         edit_mode: u8,
         text_seed: u8,
     },
+    /// Stage 6e: format a section body (`FR-035`): marks, block types, nesting, links.
+    Format {
+        replica_slot: usize,
+        target_slot: usize,
+        format_mode: u8,
+        seed: u8,
+    },
     Move {
         replica_slot: usize,
         node_slot: usize,
@@ -198,6 +207,13 @@ fn arb_symbolic_action() -> impl Strategy<Value = SymbolicAction> {
                 target_slot,
                 edit_mode,
                 text_seed,
+            }),
+        3 => (0usize..5, 0usize..24, any::<u8>(), any::<u8>())
+            .prop_map(|(replica_slot, target_slot, format_mode, seed)| SymbolicAction::Format {
+                replica_slot,
+                target_slot,
+                format_mode,
+                seed,
             }),
         4 => (
             0usize..5,
@@ -350,6 +366,152 @@ fn apply_edit_mode(existing: &str, mode: u8, step_idx: usize, seed: u8) -> Strin
     }
 }
 
+/// The node's body as blocks: its rich blocks, or one paragraph per line of a plain body.
+fn current_blocks(tree: &ProjectedTree, id: NodeId) -> Vec<BodyBlock> {
+    let node = &tree.nodes[&id];
+    node.body_blocks
+        .clone()
+        .unwrap_or_else(|| plain_blocks(&node.body))
+}
+
+/// Edits a body's text the way the editor would: a plain body as a string; a rich body by
+/// rewriting the text of its last run, keeping the marks (`edit_node_body` refuses rich bodies).
+fn edit_body_text(
+    doc: &mut WeftDocument,
+    tree: &ProjectedTree,
+    id: NodeId,
+    f: impl FnOnce(&str) -> String,
+) {
+    let node = &tree.nodes[&id];
+    match node.body_blocks.clone() {
+        None => doc
+            .edit_node_body(id, &f(&node.body))
+            .expect("edit_node_body must succeed on a plain body"),
+        Some(mut blocks) => {
+            let block = blocks.last_mut().expect("a rich body has a block");
+            match block.spans.last_mut() {
+                Some(span) => span.text = f(&span.text),
+                None => block.spans.push(InlineSpan {
+                    text: f(""),
+                    marks: InlineMarks::default(),
+                }),
+            }
+            doc.edit_node_body_blocks(id, &blocks)
+                .expect("edit_node_body_blocks must succeed on a rich body");
+        }
+    }
+}
+
+/// One formatting step, chosen by `mode`, on the block and run picked by `seed`.
+fn apply_format_mode(
+    mut blocks: Vec<BodyBlock>,
+    mode: u8,
+    step_idx: usize,
+    seed: u8,
+) -> Vec<BodyBlock> {
+    let bi = seed as usize % blocks.len();
+    let block = &mut blocks[bi];
+    match mode % 7 {
+        // Toggle bold (or italic) on the first run, splitting off its first half.
+        0 | 1 => {
+            if block.spans.is_empty() {
+                block.spans.push(InlineSpan {
+                    text: format!("Fmt-{step_idx}"),
+                    marks: InlineMarks::default(),
+                });
+            }
+            let first = block.spans.remove(0);
+            let cut = first
+                .text
+                .char_indices()
+                .nth(first.text.chars().count() / 2)
+                .map_or(first.text.len(), |(i, _)| i);
+            let mut toggled = first.marks.clone();
+            if mode.is_multiple_of(7) {
+                toggled.bold = !toggled.bold;
+            } else {
+                toggled.italic = !toggled.italic;
+            }
+            block.spans.insert(
+                0,
+                InlineSpan {
+                    text: first.text[cut..].to_string(),
+                    marks: first.marks,
+                },
+            );
+            block.spans.insert(
+                0,
+                InlineSpan {
+                    text: first.text[..cut].to_string(),
+                    marks: toggled,
+                },
+            );
+        }
+        // Cycle the block type: paragraph -> heading 1..3 -> bullet -> numbered -> paragraph.
+        2 => {
+            let (next, level) = match (block.block_type, block.level) {
+                (BlockType::Paragraph, _) => (BlockType::Heading, Some(1)),
+                (BlockType::Heading, Some(l)) if l < 3 => (BlockType::Heading, Some(l + 1)),
+                (BlockType::Heading, _) => (BlockType::UnorderedListItem, None),
+                (BlockType::UnorderedListItem, _) => (BlockType::OrderedListItem, None),
+                (BlockType::OrderedListItem, _) => (BlockType::Paragraph, None),
+            };
+            block.block_type = next;
+            block.level = level;
+        }
+        // Indent (push a parent) or, at the depth limit, outdent.
+        3 => {
+            if block.parents.len() >= 6 || seed.is_multiple_of(3) {
+                block.parents.pop();
+            } else {
+                block.parents.push(match seed % 3 {
+                    1 => ParentKind::UnorderedListItem,
+                    _ => ParentKind::Blockquote,
+                });
+            }
+        }
+        // Link (or unlink) the last run.
+        4 => {
+            if let Some(span) = block.spans.last_mut() {
+                span.marks.link = match span.marks.link {
+                    Some(_) => None,
+                    None => Some(format!("https://example.org/{step_idx}")),
+                };
+            }
+        }
+        // Split: a new formatted block after this one.
+        5 => {
+            let new_block = BodyBlock {
+                block_type: BlockType::UnorderedListItem,
+                level: None,
+                parents: block.parents.clone(),
+                spans: vec![InlineSpan {
+                    text: format!("Item-{step_idx}-{seed}"),
+                    marks: InlineMarks {
+                        code: seed.is_multiple_of(2),
+                        strike: seed % 2 == 1,
+                        ..InlineMarks::default()
+                    },
+                }],
+            };
+            blocks.insert(bi + 1, new_block);
+        }
+        // Join: merge this block's runs into the previous block.
+        _ => {
+            if bi > 0 {
+                let removed = blocks.remove(bi);
+                blocks[bi - 1].spans.extend(removed.spans);
+            } else {
+                block.spans.push(InlineSpan {
+                    text: "\nbreak".into(),
+                    marks: InlineMarks::default(),
+                });
+            }
+        }
+    }
+    blocks
+}
+
 fn execute_schedule(k: usize, actions: &[SymbolicAction], jitter_seed: u64, sync_perm_seed: u64) {
     let ReplicaCluster {
         doc_id,
@@ -457,12 +619,36 @@ fn execute_schedule(k: usize, actions: &[SymbolicAction], jitter_seed: u64, sync
                 let r = replica_slot % k;
                 let tree = assert_deterministic_projection(&replicas[r], None);
                 if let Some(target_id) = nth_live_id(&tree, *target_slot) {
-                    let existing = tree.nodes[&target_id].body.as_str();
-                    let next_body = apply_edit_mode(existing, *edit_mode, step_idx, *text_seed);
-                    replicas[r]
-                        .edit_node_body(target_id, &next_body)
-                        .expect("edit_node_body must succeed");
+                    edit_body_text(&mut replicas[r], &tree, target_id, |existing| {
+                        apply_edit_mode(existing, *edit_mode, step_idx, *text_seed)
+                    });
                     assert_deterministic_projection(&replicas[r], None);
+                }
+            }
+            SymbolicAction::Format {
+                replica_slot,
+                target_slot,
+                format_mode,
+                seed,
+            } => {
+                let r = replica_slot % k;
+                let tree = assert_deterministic_projection(&replicas[r], None);
+                if let Some(target_id) = nth_live_id(&tree, *target_slot) {
+                    let blocks = apply_format_mode(
+                        current_blocks(&tree, target_id),
+                        *format_mode,
+                        step_idx,
+                        *seed,
+                    );
+                    replicas[r]
+                        .edit_node_body_blocks(target_id, &blocks)
+                        .expect("edit_node_body_blocks must succeed");
+                    let after = assert_deterministic_projection(&replicas[r], None);
+                    if let Some(written) = &after.nodes[&target_id].body_blocks {
+                        let expected =
+                            weft_core::rich_text::normalize_blocks(&blocks).expect("valid blocks");
+                        assert_eq!(written, &expected, "a local write reads back exactly");
+                    }
                 }
             }
             SymbolicAction::Move {
@@ -697,9 +883,9 @@ fn execute_schedule(k: usize, actions: &[SymbolicAction], jitter_seed: u64, sync
                 // Exercise local authoring immediately after interrupted sync before resumption.
                 if post_edit_seed & 1 == 1 {
                     if let Some(target_id) = nth_live_id(&tree_a, *post_edit_seed as usize) {
-                        replicas[a]
-                            .edit_node_body(target_id, &format!("PostDrop-{step_idx}"))
-                            .expect("post-interrupt edit on a");
+                        edit_body_text(&mut replicas[a], &tree_a, target_id, |_| {
+                            format!("PostDrop-{step_idx}")
+                        });
                     } else {
                         replicas[a]
                             .add_node_with_jitter(

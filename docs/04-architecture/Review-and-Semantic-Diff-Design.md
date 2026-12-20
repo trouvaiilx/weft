@@ -2,7 +2,7 @@
 title: Review and Semantic Diff Design
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-17
+updated: 2026-12-21
 tags:
   - weft
   - stage-3
@@ -19,6 +19,7 @@ related:
   - "[[ADR-0006-Identity-Attribution-and-Automerge-Author]]"
   - "[[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
+  - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
   - "[[Functional-Requirements]]"
   - "[[Non-Functional-Requirements]]"
   - "[[Acceptance-Criteria]]"
@@ -106,7 +107,7 @@ sequenceDiagram
 | `SemanticFacet::Add` | `node_id` absent from `nodes` at $H_{\text{seen}}$ and present in `nodes` at $H_{\text{target}}$ (including if also subsequently deleted within $\Delta$). | `Add` badge; navigates to node (or tombstone context if subsequently deleted). |
 | `SemanticFacet::Delete` | `node_id` live (`deleted == false`) at $H_{\text{seen}}$ (or created live inside $\Delta$) and `deleted == true` at $H_{\text{target}}$. | `Delete` badge; `is_tombstoned = true`, preserving `title`, `body`, and prior path (`FR-029`). |
 | `SemanticFacet::Rename` | (i) `node_id` existed at $H_{\text{seen}}$ with `B.title != A.title`, OR (ii) `node_id` was `Add`ed in $\Delta$ with initial title $T_0$ and a later commit in $\Delta$ changed `title` to $T_1 \ne T_0$, OR (iii) remote commit in $\Delta$ wrote `title` even if LWW tied/lost (`is_compound_or_conflict = true`). | `{ old_title, new_title }` (`FR-007`, `FR-027`). |
-| `SemanticFacet::Edit` | (i) `node_id` existed at $H_{\text{seen}}$ with `\n`-normalized `B.body != A.body`, OR (ii) `node_id` was `Add`ed in $\Delta$ and a later commit in $\Delta$ edited `body`, OR (iii) remote commit in $\Delta$ spliced `body` with zero net difference. | `{ before_excerpt, after_excerpt }` bounded plain-text diff excerpt (`FR-027`). |
+| `SemanticFacet::Edit` | (i) `node_id` existed at $H_{\text{seen}}$ with `\n`-normalized `B.body != A.body`, OR (ii) `node_id` was `Add`ed in $\Delta$ and a later commit in $\Delta$ edited `body`, OR (iii) remote commit in $\Delta$ spliced `body` with zero net difference, OR (iv, Stage 6e) the text is unchanged but its formatting changed (§2.5). | `{ before_excerpt, after_excerpt, formatting_changed }`: bounded plain-text diff excerpt (`FR-027`) and whether formatting changed (`FR-036`, shown as "Formatting changed"). |
 | `SemanticFacet::Move` | (i) `node_id` live in both `T_before` and `T_after` AND (`B.parent_id != A.parent_id` OR `B.order_key != A.order_key`) due to user `move_node` / `reorder_node` (excluding pure automatic rescue/cycle shifts when `raw_parent_id` and `order_key` were unchanged unless `move`/`reorder` occurred in $\Delta$), OR (ii) `node_id` was live at $H_{\text{seen}}$ (or added live in $\Delta$) and received a `move_node` / `reorder_node` (`parent_id` or `order_key`) patch in $\Delta$ before or concurrently with tombstoning in `T_after` (such as `SC-E03` concurrent delete-subtree vs. move of pre-existing `C_old`), OR (iii) remote commit wrote `parent_id`/`order_key` overridden by LWW. | `{ old_path, new_path, old_parent, new_parent }` resolved from ancestor `title` chains in `T_before` and `T_after`; for tombstoned nodes in case (ii), `new_parent = TombstoneRecord.last_parent_id` and `new_path` resolves upward from `last_parent_id` through `T_after` (`UC-027`, [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]]). |
 | `SemanticFacet::Rescued` | `T_after.anomalies` contains `ChildRescued` for `node_id` (not identically present in `T_before.anomalies`). | `{ deleted_parent_id, rescued_parent_id }` (`FR-023`, `AC-023`). |
 | `SemanticFacet::CycleResolved` | `T_after.anomalies` contains `CycleBroken` for `node_id` (not identically present in `T_before.anomalies`). | `{ broken_parent_id, reassigned_parent_id }` (`FR-022`, `AC-022`). |
@@ -229,6 +230,17 @@ pub struct DocumentRenameEntry {
 - **Counting and review:** `DiffDigest::review_item_count()` is `entries.len()` plus one for a document rename, and `ReviewState::Unreviewed { unreviewed_change_count }` uses it. `mark_reviewed(target_heads)` advances `last_seen_heads` past the title writes, so the next digest no longer contains the entry. In `SilentMerge` the review panel is unmounted, so the entry is never shown.
 
 Verified by `crates/weft-core/tests/semantic_diff_tests.rs`, `document_lifecycle_tests.rs` and diff-accuracy corpus Category G (`SC-G01`..`SC-G04`, `TEST-051`).
+
+### 2.5 Formatting Changes (`FR-036`, Stage 6e)
+
+Formatting in a section body ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]) is reviewed as part of `edit`; the five review categories are unchanged.
+
+- **Tracing:** `ObjIndex` registers, at both heads, every object inside a body `Text`: block markers and their `parents` list and `attrs` map. Operations in $\Delta$ that create such objects register them too. Operations on them, and mark boundaries spliced into the `Text`, count as edits of the owning node's body (actors, `subsequent_body_touched`, `FR-025` exclusion, compound counting).
+- **`formatting_changed`:** computed only when the body was touched in $\Delta$ and is rich on at least one side. `rich_text::char_formats` reads, at each side (`last_seen_heads`, or the creation change for a node added in $\Delta$; and `target_heads`), the format of every character keyed by its Automerge element id: block type, level and parents, marks, and whether a `\n` is a plain body's paragraph break. The flag is true when some element present on both sides has a different format. New or deleted text, formatted or not, does not set it; an empty block whose type changes has no element and is not detected ([[Known-Limitations]] §17). If the elements cannot be lined up with the spans (never expected), the flag falls back to "text unchanged and blocks differ".
+- **Facet rules:** text changed gives `Edit` with the plain excerpts and the flag; text unchanged with formatting changed gives `Edit` with equal excerpts, `formatting_changed = true` and no conflict flag; touched with neither changed stays churn (`is_compound_or_conflict = true`, ambiguity category 4), which includes formatting applied and removed in one window.
+- **Excerpts** are computed on the plain projection, so they never contain `U+FFFC`.
+
+Verified by `crates/weft-core/tests/semantic_diff_tests.rs` (`AC-051`: bold, heading, new bold text, deleted bold text, list indent, own formatting excluded; formatting churn; a new section formatted in the window; unformatted block writes) and diff-accuracy corpus Category H (`SC-H01`..`SC-H05`, `TEST-057`).
 
 ---
 

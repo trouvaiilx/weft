@@ -1,8 +1,9 @@
-//! Ground-truth semantic diff accuracy corpus (`Categories A–G`, `SC-A01..SC-G04`),
+//! Ground-truth semantic diff accuracy corpus (`Categories A–H`, `SC-A01..SC-H05`),
 //! multi-label `(target, FacetLabel)` micro-F1 scoring where the target is a section
 //! (`NodeId`) or, for Category G, the document itself (`DiffDigest::document_rename`),
 //! conflict-flag F1, ambiguity taxonomy (`1..=4`), and auxiliary payload oracles
-//! (`Diff-Accuracy-Evaluation.md`, `TEST-038`, `TEST-051`).
+//! (`Diff-Accuracy-Evaluation.md`, `TEST-038`, `TEST-051`, `TEST-057`). Category H (Stage 6e)
+//! scores formatting changes on the same labels, with a `formatting_changed` oracle.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -13,8 +14,9 @@ use automerge::transaction::{CommitOptions, Transactable};
 use automerge::{ActorId, Author, AutoCommit, ChangeHash, ObjType, ReadDoc, ROOT};
 use serde::{Deserialize, Serialize};
 use weft_core::{
-    CheckpointId, DiffDigest, DiffEntry, DocumentId, InMemoryStore, NodeId, RationaleStatus,
-    SemanticFacet, SyncRoundHandler, WeftDocument, WeftService,
+    BlockType, BodyBlock, CheckpointId, DiffDigest, DiffEntry, DocumentId, InMemoryStore,
+    InlineMarks, InlineSpan, NodeId, ParentKind, RationaleStatus, SemanticFacet, SyncRoundHandler,
+    WeftDocument, WeftService,
 };
 
 use crate::{sync_pair_fresh, SeededJitter};
@@ -81,6 +83,8 @@ pub enum ScenarioCategory {
     F,
     /// Stage 6d document-level renames (`FR-033`).
     G,
+    /// Stage 6e formatting changes in section bodies (`FR-036`).
+    H,
 }
 
 /// Inherent semantic ambiguity category (`Diff-Accuracy-Evaluation.md` §4).
@@ -136,6 +140,8 @@ pub enum AuxOracleKind {
     SoloLocalExclusion,
     TombstoneContext,
     DagBoundaryIsolation,
+    /// `SemanticFacet::Edit::formatting_changed` (Stage 6e, `FR-036`).
+    FormattingChanged,
 }
 
 /// Result of a single auxiliary payload or exclusion assertion inside a scenario.
@@ -257,7 +263,7 @@ impl DiffAccuracyReport {
         let mut out = String::new();
         let _ = writeln!(
             out,
-            "=== Weft Diff Accuracy Corpus Report (SC-A01..SC-G04) ==="
+            "=== Weft Diff Accuracy Corpus Report (SC-A01..SC-H05) ==="
         );
         let _ = writeln!(
             out,
@@ -355,7 +361,7 @@ impl DiffAccuracyReport {
     }
 }
 
-/// Executes all 28 ground-truth scenarios (`SC-A01..SC-G04`) against `weft-core` and computes
+/// Executes all 33 ground-truth scenarios (`SC-A01..SC-H05`) against `weft-core` and computes
 /// honest `(target, FacetLabel)` precision, recall, F1, conflict-flag F1, ambiguity breakdown,
 /// and auxiliary payload oracle results.
 pub fn run_diff_accuracy_corpus() -> DiffAccuracyReport {
@@ -385,6 +391,13 @@ pub fn run_diff_accuracy_corpus() -> DiffAccuracyReport {
         scenario_f03_unmapped_actor_with_opaque_author(),
         scenario_f04_duplicate_sam_disambiguation(),
     ];
+    let formatting_specs = vec![
+        scenario_h01_bold_a_word(),
+        scenario_h02_heading_and_list_indent(),
+        scenario_h03_text_and_formatting_in_one_window(),
+        scenario_h04_concurrent_formatting_by_two_peers(),
+        scenario_h05_first_formatting_of_a_plain_body(),
+    ];
     let mut specs: Vec<CorpusSpec> = node_specs.into_iter().map(CorpusSpec::from).collect();
     specs.extend([
         scenario_g01_isolated_remote_document_rename(),
@@ -392,6 +405,7 @@ pub fn run_diff_accuracy_corpus() -> DiffAccuracyReport {
         scenario_g03_document_rename_and_revert(),
         scenario_g04_document_rename_with_rationale_and_section_edit(),
     ]);
+    specs.extend(formatting_specs.into_iter().map(CorpusSpec::from));
 
     evaluate_corpus(specs)
 }
@@ -1066,6 +1080,7 @@ where
             SemanticFacet::Edit {
                 before_excerpt,
                 after_excerpt,
+                ..
             } => Some((before_excerpt.as_str(), after_excerpt.as_str())),
             _ => None,
         })
@@ -3589,6 +3604,427 @@ fn scenario_g04_document_rename_with_rationale_and_section_edit() -> CorpusSpec 
         doc_ground_truth: BTreeSet::from([FacetLabel::Rename]),
         expected_doc_conflict: Some(false),
     }
+}
+
+// ---------------------------------------------------------------------------
+// Category H: Formatting Changes (SC-H01..SC-H05, Stage 6e, `FR-036`)
+// ---------------------------------------------------------------------------
+
+fn h_run(text: &str, marks: InlineMarks) -> InlineSpan {
+    InlineSpan {
+        text: text.into(),
+        marks,
+    }
+}
+
+fn h_plain(text: &str) -> InlineSpan {
+    h_run(text, InlineMarks::default())
+}
+
+fn h_bold(text: &str) -> InlineSpan {
+    h_run(
+        text,
+        InlineMarks {
+            bold: true,
+            ..InlineMarks::default()
+        },
+    )
+}
+
+fn h_italic(text: &str) -> InlineSpan {
+    h_run(
+        text,
+        InlineMarks {
+            italic: true,
+            ..InlineMarks::default()
+        },
+    )
+}
+
+fn h_block(block_type: BlockType, parents: Vec<ParentKind>, spans: Vec<InlineSpan>) -> BodyBlock {
+    BodyBlock {
+        level: (block_type == BlockType::Heading).then_some(1),
+        block_type,
+        parents,
+        spans,
+    }
+}
+
+fn h_para(spans: Vec<InlineSpan>) -> BodyBlock {
+    h_block(BlockType::Paragraph, Vec::new(), spans)
+}
+
+fn h_heading(text: &str) -> BodyBlock {
+    h_block(BlockType::Heading, Vec::new(), vec![h_plain(text)])
+}
+
+fn check_formatting_changed(
+    digest: &DiffDigest,
+    node_id: NodeId,
+    expected: bool,
+    label: &str,
+) -> AuxOracleCheck {
+    let found = entry_for(digest, node_id).and_then(|e| {
+        e.facets.iter().find_map(|f| match f {
+            SemanticFacet::Edit {
+                formatting_changed, ..
+            } => Some(*formatting_changed),
+            _ => None,
+        })
+    });
+    bool_check(
+        AuxOracleKind::FormattingChanged,
+        format!("{label} formatting_changed = {expected}"),
+        found == Some(expected),
+        Some(format!("got {found:?}")),
+    )
+}
+
+/// A rich section on both peers, `h0` at the shared state.
+fn h_setup(
+    title: &str,
+    bodies: &[Vec<BodyBlock>],
+) -> (
+    ActorId,
+    WeftDocument,
+    WeftDocument,
+    Vec<NodeId>,
+    Vec<ChangeHash>,
+) {
+    let (_doc_id, local_actor, _remote_actor, mut local_doc, mut remote_doc, mut jitter) =
+        init_two_peers(title, "Reviewer", "Alice");
+    let mut after = None;
+    let mut ids = Vec::new();
+    for (i, blocks) in bodies.iter().enumerate() {
+        let id = local_doc
+            .add_node_with_jitter(
+                None,
+                format!("Section {}", i + 1),
+                String::new(),
+                after,
+                &mut jitter,
+            )
+            .expect("add section");
+        local_doc
+            .edit_node_body_blocks(id, blocks)
+            .expect("rich body");
+        after = Some(id);
+        ids.push(id);
+    }
+    local_doc.flush_commit().expect("flush");
+    sync_pair_fresh(&mut local_doc, &mut remote_doc).expect("sync");
+    let h0 = local_doc.heads();
+    (local_actor, local_doc, remote_doc, ids, h0)
+}
+
+fn h_digest(
+    local_actor: ActorId,
+    local_doc: &mut WeftDocument,
+    remote_doc: &mut WeftDocument,
+    h0: &[ChangeHash],
+) -> DiffDigest {
+    remote_doc.flush_commit().expect("flush remote");
+    sync_pair_fresh(local_doc, remote_doc).expect("sync back");
+    let target = local_doc.heads();
+    local_doc
+        .compute_digest(h0, &target, &[local_actor])
+        .expect("digest")
+}
+
+fn h_eval(
+    id: &'static str,
+    name: &'static str,
+    digest: DiffDigest,
+    edited: &[(NodeId, bool)],
+    aux_checks: Vec<AuxOracleCheck>,
+) -> ScenarioEvaluation {
+    ScenarioEvaluation {
+        id,
+        category: ScenarioCategory::H,
+        name,
+        ambiguity_categories: Vec::new(),
+        digest,
+        ground_truth: edited.iter().map(|&(n, _)| (n, FacetLabel::Edit)).collect(),
+        expected_conflicts: edited.iter().copied().collect(),
+        expected_solo_excluded: 0,
+        solo_node_ids: Vec::new(),
+        aux_checks,
+    }
+}
+
+/// SC-H01: a remote peer bolds a word in one section and types a new bold sentence in another.
+fn scenario_h01_bold_a_word() -> ScenarioEvaluation {
+    let (local_actor, mut local_doc, mut remote_doc, ids, h0) = h_setup(
+        "SC-H01 Bold",
+        &[
+            vec![
+                h_heading("Goals"),
+                h_para(vec![h_plain("ship the sync layer")]),
+            ],
+            vec![h_heading("Notes"), h_para(vec![h_plain("first.")])],
+        ],
+    );
+    let (n_bold, n_typed) = (ids[0], ids[1]);
+    remote_doc
+        .edit_node_body_blocks(
+            n_bold,
+            &[
+                h_heading("Goals"),
+                h_para(vec![
+                    h_plain("ship the "),
+                    h_bold("sync"),
+                    h_plain(" layer"),
+                ]),
+            ],
+        )
+        .expect("bold");
+    remote_doc
+        .edit_node_body_blocks(
+            n_typed,
+            &[
+                h_heading("Notes"),
+                h_para(vec![h_plain("first. "), h_bold("Second, bold.")]),
+            ],
+        )
+        .expect("typed");
+    let digest = h_digest(local_actor, &mut local_doc, &mut remote_doc, &h0);
+    let aux_checks = vec![
+        check_formatting_changed(&digest, n_bold, true, "SC-H01 bolded word"),
+        check_edit_payload(&digest, n_bold, "SC-H01", |b, a| {
+            if b == a && a == "Goals\nship the sync layer" {
+                Ok(())
+            } else {
+                Err(format!("got before={b:?}, after={a:?}"))
+            }
+        }),
+        check_formatting_changed(&digest, n_typed, false, "SC-H01 new bold text"),
+        check_contributor_labels(&digest, n_bold, &["Alice"], "SC-H01"),
+    ];
+    h_eval(
+        "SC-H01",
+        "Bold a Word; Type New Bold Text",
+        digest,
+        &[(n_bold, false), (n_typed, false)],
+        aux_checks,
+    )
+}
+
+/// SC-H02: a paragraph becomes a heading in one section; a list item is indented in another.
+fn scenario_h02_heading_and_list_indent() -> ScenarioEvaluation {
+    let item = |text: &str, parents: Vec<ParentKind>| {
+        h_block(BlockType::UnorderedListItem, parents, vec![h_plain(text)])
+    };
+    let (local_actor, mut local_doc, mut remote_doc, ids, h0) = h_setup(
+        "SC-H02 Blocks",
+        &[
+            vec![
+                h_heading("Plan"),
+                h_para(vec![h_plain("Milestones")]),
+                h_para(vec![h_plain("M1 in May")]),
+            ],
+            vec![item("design", vec![]), item("review", vec![])],
+        ],
+    );
+    let (n_heading, n_list) = (ids[0], ids[1]);
+    remote_doc
+        .edit_node_body_blocks(
+            n_heading,
+            &[
+                h_heading("Plan"),
+                h_heading("Milestones"),
+                h_para(vec![h_plain("M1 in May")]),
+            ],
+        )
+        .expect("heading");
+    remote_doc
+        .edit_node_body_blocks(
+            n_list,
+            &[
+                item("design", vec![]),
+                item("review", vec![ParentKind::UnorderedListItem]),
+            ],
+        )
+        .expect("indent");
+    let digest = h_digest(local_actor, &mut local_doc, &mut remote_doc, &h0);
+    let aux_checks = vec![
+        check_formatting_changed(&digest, n_heading, true, "SC-H02 paragraph to heading"),
+        check_formatting_changed(&digest, n_list, true, "SC-H02 list indent"),
+        check_contributor_labels(&digest, n_list, &["Alice"], "SC-H02"),
+    ];
+    h_eval(
+        "SC-H02",
+        "Paragraph to Heading; List Item Indent",
+        digest,
+        &[(n_heading, false), (n_list, false)],
+        aux_checks,
+    )
+}
+
+/// SC-H03: one window holds a text edit and a formatting change in the same section.
+fn scenario_h03_text_and_formatting_in_one_window() -> ScenarioEvaluation {
+    let (local_actor, mut local_doc, mut remote_doc, ids, h0) = h_setup(
+        "SC-H03 Mixed",
+        &[vec![
+            h_heading("Risks"),
+            h_para(vec![h_plain("latency under load")]),
+        ]],
+    );
+    let n = ids[0];
+    remote_doc
+        .edit_node_body_blocks(
+            n,
+            &[
+                h_heading("Risks"),
+                h_para(vec![h_italic("latency"), h_plain(" under heavy load")]),
+            ],
+        )
+        .expect("edit and format");
+    let digest = h_digest(local_actor, &mut local_doc, &mut remote_doc, &h0);
+    let aux_checks = vec![
+        check_formatting_changed(&digest, n, true, "SC-H03"),
+        check_edit_payload(&digest, n, "SC-H03", |b, a| {
+            if b.contains("under load") && a.contains("under heavy load") {
+                Ok(())
+            } else {
+                Err(format!("got before={b:?}, after={a:?}"))
+            }
+        }),
+    ];
+    h_eval(
+        "SC-H03",
+        "Text Edit + Formatting in One Window",
+        digest,
+        &[(n, false)],
+        aux_checks,
+    )
+}
+
+/// SC-H04: two remote peers format different words of one section concurrently.
+fn scenario_h04_concurrent_formatting_by_two_peers() -> ScenarioEvaluation {
+    let doc_id = DocumentId::new();
+    let mut jitter = SeededJitter::new(0x5EED_0008);
+    let (actor_a, actor_b, viewer) = (actor(0x11), actor(0x22), actor(0x99));
+    let mut peer_a =
+        WeftDocument::create_document(doc_id, actor_a, "SC-H04 Concurrent").expect("create");
+    peer_a.upsert_actor("Peer A", 100).expect("up A");
+    let n = peer_a
+        .add_node_with_jitter(None, "Target".into(), String::new(), None, &mut jitter)
+        .expect("n");
+    let base = vec![h_heading("Plan"), h_para(vec![h_plain("alpha beta gamma")])];
+    peer_a.edit_node_body_blocks(n, &base).expect("rich");
+    peer_a.flush_commit().expect("flush A");
+    let mut peer_b = WeftDocument::empty_for_sync(doc_id, actor_b);
+    sync_pair_fresh(&mut peer_a, &mut peer_b).expect("sync A->B");
+    peer_b.upsert_actor("Peer B", 200).expect("up B");
+    peer_b.flush_commit().expect("flush B");
+    sync_pair_fresh(&mut peer_a, &mut peer_b).expect("sync B->A");
+    let mut doc_v = WeftDocument::empty_for_sync(doc_id, viewer.clone());
+    sync_pair_fresh(&mut peer_a, &mut doc_v).expect("sync V");
+    let h0 = doc_v.heads();
+
+    peer_a
+        .edit_node_body_blocks(
+            n,
+            &[
+                h_heading("Plan"),
+                h_para(vec![h_bold("alpha"), h_plain(" beta gamma")]),
+            ],
+        )
+        .expect("A bolds");
+    peer_a.flush_commit().expect("flush A edit");
+    peer_b
+        .edit_node_body_blocks(
+            n,
+            &[
+                h_heading("Plan"),
+                h_para(vec![h_plain("alpha beta "), h_italic("gamma")]),
+            ],
+        )
+        .expect("B italicizes");
+    peer_b.flush_commit().expect("flush B edit");
+    sync_pair_fresh(&mut peer_a, &mut doc_v).expect("sync A->V");
+    sync_pair_fresh(&mut peer_b, &mut doc_v).expect("sync B->V");
+    let target = doc_v.heads();
+    let digest = doc_v
+        .compute_digest(&h0, &target, &[viewer])
+        .expect("digest");
+
+    let merged_ok = doc_v
+        .project_tree(None)
+        .ok()
+        .and_then(|t| t.nodes.get(&n).and_then(|node| node.body_blocks.clone()))
+        == Some(vec![
+            h_heading("Plan"),
+            h_para(vec![h_bold("alpha"), h_plain(" beta "), h_italic("gamma")]),
+        ]);
+    let aux_checks = vec![
+        check_formatting_changed(&digest, n, true, "SC-H04"),
+        check_contributor_labels(&digest, n, &["Peer A", "Peer B"], "SC-H04"),
+        bool_check(
+            AuxOracleKind::FormattingChanged,
+            "SC-H04 both formats survive the merge",
+            merged_ok,
+            None,
+        ),
+    ];
+    h_eval(
+        "SC-H04",
+        "Concurrent Formatting by Two Peers",
+        digest,
+        &[(n, true)],
+        aux_checks,
+    )
+}
+
+/// SC-H05: a remote peer formats a plain section for the first time.
+fn scenario_h05_first_formatting_of_a_plain_body() -> ScenarioEvaluation {
+    let (_doc_id, local_actor, _remote_actor, mut local_doc, mut remote_doc, mut jitter) =
+        init_two_peers("SC-H05 First Format", "Reviewer", "Alice");
+    let n = local_doc
+        .add_node_with_jitter(
+            None,
+            "Summary".into(),
+            "Weft keeps sections apart.\nEach has its own history.".into(),
+            None,
+            &mut jitter,
+        )
+        .expect("n");
+    local_doc.flush_commit().expect("flush");
+    sync_pair_fresh(&mut local_doc, &mut remote_doc).expect("sync");
+    let h0 = local_doc.heads();
+
+    remote_doc
+        .edit_node_body_blocks(
+            n,
+            &[
+                h_para(vec![
+                    h_plain("Weft keeps sections "),
+                    h_bold("apart"),
+                    h_plain("."),
+                ]),
+                h_para(vec![h_plain("Each has its own history.")]),
+            ],
+        )
+        .expect("first format");
+    let digest = h_digest(local_actor, &mut local_doc, &mut remote_doc, &h0);
+    let aux_checks = vec![
+        check_formatting_changed(&digest, n, true, "SC-H05"),
+        check_edit_payload(&digest, n, "SC-H05", |b, a| {
+            if b == a && a == "Weft keeps sections apart.\nEach has its own history." {
+                Ok(())
+            } else {
+                Err(format!("got before={b:?}, after={a:?}"))
+            }
+        }),
+        check_contributor_labels(&digest, n, &["Alice"], "SC-H05"),
+    ];
+    h_eval(
+        "SC-H05",
+        "First Formatting of a Plain Section",
+        digest,
+        &[(n, false)],
+        aux_checks,
+    )
 }
 
 #[cfg(test)]

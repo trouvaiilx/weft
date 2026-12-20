@@ -4,7 +4,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use automerge::{ActorId, ChangeHash};
-use weft_core::{is_valid_order_key, NodeId, ProjectedTree, ProjectionAnomaly, WeftDocument};
+use weft_core::rich_text::{plain_text, BLOCK_PLACEHOLDER, MAX_PARENTS};
+use weft_core::{
+    is_valid_order_key, BlockType, NodeId, ProjectedTree, ProjectionAnomaly, WeftDocument,
+};
 
 /// Enforces all six continuous structural invariants (`NFR-002`, `AC-034`) on a `ProjectedTree`:
 /// 1. Disjoint live `nodes` and `tombstones`, plus key-value and sibling-list uniqueness.
@@ -13,6 +16,9 @@ use weft_core::{is_valid_order_key, NodeId, ProjectedTree, ProjectionAnomaly, We
 /// 4. Full reachability (every live node reachable exactly once from `roots`, zero orphans).
 /// 5. Deterministic sibling ordering by `(order_key, NodeId)` and valid non-`'0'`-terminated base-62 `order_key`s.
 /// 6. Bidirectional consistency of `rescued` / `cycle_broken` flags with `anomalies`.
+///
+/// Stage 6e adds a seventh check on rich bodies (`FR-035`): `body` is the plain projection of
+/// `body_blocks`, and the blocks are well formed (see `assert_rich_bodies_well_formed`).
 pub fn assert_valid_projected_tree(tree: &ProjectedTree) {
     assert_disjoint_and_unique_sets(tree);
     assert_strict_acyclicity(tree);
@@ -20,6 +26,52 @@ pub fn assert_valid_projected_tree(tree: &ProjectedTree) {
     assert_full_reachability(tree);
     assert_sibling_order_and_keys(tree);
     assert_anomaly_consistency(tree);
+    assert_rich_bodies_well_formed(tree);
+}
+
+/// For every rich body: `body` equals the block texts joined with `\n`; there is at least one
+/// block; only headings have a level, within `1..=3`; nesting is at most `MAX_PARENTS`; runs
+/// are non-empty, hold no placeholder, and adjacent runs differ in marks.
+fn assert_rich_bodies_well_formed(tree: &ProjectedTree) {
+    for (id, node) in &tree.nodes {
+        let Some(blocks) = &node.body_blocks else {
+            continue;
+        };
+        assert!(!blocks.is_empty(), "rich body of {id} has no block");
+        assert_eq!(
+            node.body,
+            plain_text(blocks),
+            "body of {id} is not the plain projection of its blocks"
+        );
+        for block in blocks {
+            match block.block_type {
+                BlockType::Heading => assert!(
+                    matches!(block.level, Some(1..=3)),
+                    "heading in {id} has level {:?}",
+                    block.level
+                ),
+                _ => assert_eq!(block.level, None, "non-heading in {id} has a level"),
+            }
+            assert!(
+                block.parents.len() <= MAX_PARENTS,
+                "block in {id} nested too deep"
+            );
+            for (i, span) in block.spans.iter().enumerate() {
+                assert!(!span.text.is_empty(), "empty run in {id}");
+                assert!(
+                    !span.text.contains(BLOCK_PLACEHOLDER),
+                    "placeholder in a run of {id}"
+                );
+                if i > 0 {
+                    assert_ne!(
+                        block.spans[i - 1].marks,
+                        span.marks,
+                        "adjacent runs in {id} share marks"
+                    );
+                }
+            }
+        }
+    }
 }
 
 fn assert_disjoint_and_unique_sets(tree: &ProjectedTree) {
