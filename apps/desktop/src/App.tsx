@@ -18,7 +18,12 @@ import { NodeEditor } from "./components/NodeEditor";
 import { Presence } from "./components/Presence";
 import { ReviewDigestPanel } from "./components/ReviewDigestPanel";
 import { SettingsDialog } from "./components/SettingsDialog";
-import { SidebarResizer, useSidebarWidth } from "./components/SidebarResizer";
+import {
+  DRAWER_PANEL,
+  PanelResizer,
+  SIDEBAR_PANEL,
+  usePanelWidth,
+} from "./components/PanelResizer";
 import { TitleBar } from "./components/TitleBar";
 import { TombstoneModal } from "./components/TombstoneModal";
 import { TruncationTooltip } from "./components/TruncationTooltip";
@@ -112,7 +117,8 @@ export function App() {
     returnFocus: HTMLElement | null;
   } | null>(null);
   const [drawerCollapsed, setDrawerCollapsed] = useState(false);
-  const [sidebarWidth, setSidebarWidth] = useSidebarWidth();
+  const [sidebarWidth, setSidebarWidth] = usePanelWidth(SIDEBAR_PANEL);
+  const [drawerWidth, setDrawerWidth] = usePanelWidth(DRAWER_PANEL);
   const [isMaximized, setIsMaximized] = useState(false);
   const [errorBanner, setErrorBanner] = useState<IpcError | null>(null);
   const [editorCommand, setEditorCommand] = useState<EditorCommand | null>(null);
@@ -1061,9 +1067,10 @@ export function App() {
         className={gridClassName}
         inert={workspaceInert}
         style={
-          sidebarWidth === null
-            ? undefined
-            : ({ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties)
+          {
+            ...(sidebarWidth === null ? {} : { "--sidebar-width": `${sidebarWidth}px` }),
+            ...(drawerWidth === null ? {} : { "--drawer-width": `${drawerWidth}px` }),
+          } as CSSProperties
         }
       >
         <WorkspaceSidebar
@@ -1090,7 +1097,8 @@ export function App() {
           mdnsEnabled={snapshot?.mdns_enabled ?? false}
         />
 
-        <SidebarResizer
+        <PanelResizer
+          config={SIDEBAR_PANEL}
           width={sidebarWidth}
           onChange={setSidebarWidth}
           controls="workspace-sidebar"
@@ -1135,6 +1143,15 @@ export function App() {
             onInspectTombstone={handleInspectTombstone}
             onMarkReviewed={handleMarkReviewed}
             onRefreshDigest={handleRefreshDigest}
+          />
+        )}
+
+        {showRightDrawer && !drawerCollapsed && (
+          <PanelResizer
+            config={DRAWER_PANEL}
+            width={drawerWidth}
+            onChange={setDrawerWidth}
+            controls="review-drawer"
           />
         )}
       </div>

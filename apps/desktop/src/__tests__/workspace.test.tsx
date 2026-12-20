@@ -1352,14 +1352,14 @@ describe("Weft Desktop 3-pane authoring shell", () => {
 
     // Drag: the grid follows the pointer at once; the width is kept on release.
     fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 200 });
-    expect(document.documentElement).toHaveAttribute("data-sidebar-resizing");
+    expect(document.documentElement).toHaveAttribute("data-panel-resizing");
     fireEvent.pointerMove(handle, { pointerId: 1, clientX: 300 });
     expect(grid.style.getPropertyValue("--sidebar-width")).toBe("300px");
     expect(localStorage.getItem("weft.sidebarWidth")).toBe("200");
     fireEvent.pointerMove(handle, { pointerId: 1, clientX: 900 });
     expect(grid.style.getPropertyValue("--sidebar-width")).toBe("480px");
     fireEvent.pointerUp(handle, { pointerId: 1, clientX: 900 });
-    expect(document.documentElement).not.toHaveAttribute("data-sidebar-resizing");
+    expect(document.documentElement).not.toHaveAttribute("data-panel-resizing");
     expect(handle).toHaveAttribute("aria-valuenow", "480");
     expect(localStorage.getItem("weft.sidebarWidth")).toBe("480");
 
@@ -1931,7 +1931,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
-  it("shows a peer's document rename as its own card in the review digest", async () => {
+  it("shows a peer's document rename as its own row in the review digest", async () => {
     buildFixtureState({ documentRename: true });
     render(<App />);
 
@@ -1941,7 +1941,10 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       expect(found).not.toBeNull();
       return found as HTMLElement;
     });
-    expect(within(card).getByRole("heading", { name: /document title/i })).toBeInTheDocument();
+    const head = within(card).getByRole("button", { name: /document title/i });
+    expect(head).toHaveTextContent(/renamed\s*by bob/i);
+    fireEvent.click(head);
+    expect(head).toHaveAttribute("aria-expanded", "true");
     expect(within(card).getByText("Architecture Draft")).toBeInTheDocument();
     expect(within(card).getByText("Architecture Spec")).toBeInTheDocument();
     expect(within(card).getByText("Bob")).toBeInTheDocument();
@@ -1954,5 +1957,65 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     fireEvent.click(within(digestPanel).getByRole("button", { name: /^edit/i }));
     expect(digestPanel.querySelector('[data-digest-document="true"]')).toBeNull();
     expect(within(digestPanel).getByRole("button", { name: /mark reviewed/i })).toBeEnabled();
+  });
+
+  it("resizes the review digest from its left edge by drag or keyboard and keeps the width", async () => {
+    buildFixtureState({ studyMode: "Review" });
+    localStorage.setItem("weft.drawerWidth", "400");
+    const first = render(<App />);
+    const handle = await screen.findByRole("separator", { name: /resize review digest/i });
+    const grid = first.container.querySelector<HTMLElement>(".workspace-grid");
+    if (!grid) throw new Error("workspace grid missing");
+    expect(handle).toHaveAttribute("aria-controls", "review-drawer");
+    expect(document.getElementById("review-drawer")).toHaveAttribute("aria-label", "Review digest");
+    expect(handle).toHaveAttribute("aria-valuemin", "280");
+    expect(handle).toHaveAttribute("aria-valuemax", "560");
+    expect(handle).toHaveAttribute("aria-valuenow", "400");
+    expect(grid.style.getPropertyValue("--drawer-width")).toBe("400px");
+
+    // The handle is on the drawer's left edge: ← widens it, → narrows it.
+    fireEvent.keyDown(handle, { key: "ArrowLeft" });
+    expect(handle).toHaveAttribute("aria-valuenow", "416");
+    fireEvent.keyDown(handle, { key: "ArrowRight", shiftKey: true });
+    expect(handle).toHaveAttribute("aria-valuenow", "352");
+    fireEvent.keyDown(handle, { key: "Home" });
+    expect(handle).toHaveAttribute("aria-valuenow", "280");
+    fireEvent.keyDown(handle, { key: "End" });
+    expect(handle).toHaveAttribute("aria-valuenow", "560");
+    expect(localStorage.getItem("weft.drawerWidth")).toBe("560");
+
+    // Dragging left widens it; the width is kept on release.
+    fireEvent.keyDown(handle, { key: "Home" });
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 900 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 800 });
+    expect(grid.style.getPropertyValue("--drawer-width")).toBe("380px");
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 100 });
+    expect(grid.style.getPropertyValue("--drawer-width")).toBe("560px");
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 860 });
+    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 860 });
+    expect(handle).toHaveAttribute("aria-valuenow", "320");
+    expect(localStorage.getItem("weft.drawerWidth")).toBe("320");
+
+    // The sidebar keeps its own width and handle.
+    expect(screen.getByRole("separator", { name: /resize sidebar/i })).toHaveAttribute(
+      "aria-valuenow",
+      "264"
+    );
+
+    // Collapsing the drawer removes its handle; the width is kept for the next launch.
+    const digest = screen.getByRole("complementary", { name: /review digest/i });
+    fireEvent.click(within(digest).getByRole("button", { name: /collapse review digest/i }));
+    await waitFor(() =>
+      expect(screen.queryByRole("separator", { name: /resize review digest/i })).toBeNull()
+    );
+    first.unmount();
+    render(<App />);
+    expect(
+      await screen.findByRole("separator", { name: /resize review digest/i })
+    ).toHaveAttribute("aria-valuenow", "320");
+
+    // Double-click puts the default back.
+    fireEvent.doubleClick(screen.getByRole("separator", { name: /resize review digest/i }));
+    expect(localStorage.getItem("weft.drawerWidth")).toBeNull();
   });
 });

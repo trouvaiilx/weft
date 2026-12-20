@@ -589,22 +589,35 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
     expect(compoundRail).not.toBeNull();
     expect(compoundRail?.querySelectorAll(".digest-thread-seg").length).toBeGreaterThan(1);
 
-    // SemanticFacet badges across entries
-    for (const facetName of [
-      "Add",
-      "Edit",
-      "Rename",
-      "Move",
-      "Delete",
+    // Each row says what happened under its title, for every SemanticFacet
+    for (const phrase of [
+      "Added",
+      "Edited",
+      "Renamed",
+      "Moved",
+      "Deleted",
       "Rescued",
-      "CycleResolved",
+      "Cycle resolved",
     ]) {
-      expect(within(digestPanel).getAllByText(facetName).length).toBeGreaterThanOrEqual(1);
+      expect(within(digestPanel).getAllByText(phrase).length).toBeGreaterThanOrEqual(1);
     }
 
-    // Compound / Conflict badge present on compound card, absent on simple Add card
-    expect(within(compoundCard).getByText(/compound \/ conflict/i)).toBeInTheDocument();
-    expect(within(addedCard).queryByText(/compound \/ conflict/i)).not.toBeInTheDocument();
+    // Rows are closed disclosures; opening one shows its details
+    const compoundHead = within(compoundCard).getByRole("button", {
+      name: /transport protocol v2/i,
+    });
+    expect(compoundHead).toHaveAttribute("aria-expanded", "false");
+    const compoundDetails = document.getElementById(
+      compoundHead.getAttribute("aria-controls") ?? ""
+    );
+    expect(compoundDetails).toHaveAttribute("inert");
+    fireEvent.click(compoundHead);
+    expect(compoundHead).toHaveAttribute("aria-expanded", "true");
+    expect(compoundDetails).not.toHaveAttribute("inert");
+
+    // Conflict marker on the compound row, not on the simple Add row
+    expect(within(compoundCard).getByText("Conflict")).toBeInTheDocument();
+    expect(within(addedCard).queryByText("Conflict")).not.toBeInTheDocument();
 
     // Rename & Edit excerpts
     expect(within(compoundCard).getByText("Transport Protocol")).toBeInTheDocument();
@@ -636,7 +649,9 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
     expect(within(addedCard).getByText("No rationale note provided")).toBeInTheDocument();
 
     // Solo local exclusion disclosure
-    expect(within(digestPanel).getByText(/2 solo local/i)).toBeInTheDocument();
+    expect(
+      within(digestPanel).getByText(/2 sections with only your own edits are not listed/i)
+    ).toBeInTheDocument();
 
     // Facet filter chips: All, Add, Edit, Rename, Move, Delete, Conflict
     const filterGroup = within(digestPanel).getByRole("group", {
@@ -716,6 +731,52 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
     ).toBeInTheDocument();
   });
 
+  it("puts the collapse button beside the title, opens every row at once, and moves between rows with the arrow keys", async () => {
+    buildRichReviewAndSyncFixture({ studyMode: "Review" });
+    render(<App />);
+    const digestPanel = await screen.findByRole("complementary", { name: /review digest/i });
+
+    // Header: collapse first, then the title; refresh at the far end.
+    const header = digestPanel.querySelector(".review-drawer-header") as HTMLElement;
+    const collapse = within(header).getByRole("button", { name: /collapse review digest/i });
+    const title = within(header).getByRole("heading", { name: /review digest/i });
+    expect(header.firstElementChild).toBe(collapse);
+    expect(collapse.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Rows start closed.
+    const list = within(digestPanel).getByRole("list", { name: /unreviewed changes/i });
+    const heads = Array.from(
+      list.querySelectorAll<HTMLButtonElement>(":scope > li > .digest-item-head")
+    );
+    expect(heads.length).toBeGreaterThan(2);
+    expect(heads.every((head) => head.getAttribute("aria-expanded") === "false")).toBe(true);
+
+    // Expand all opens every row; Collapse all closes them again.
+    fireEvent.click(within(digestPanel).getByRole("button", { name: /expand all changes/i }));
+    expect(heads.every((head) => head.getAttribute("aria-expanded") === "true")).toBe(true);
+    fireEvent.click(within(digestPanel).getByRole("button", { name: /collapse all changes/i }));
+    expect(heads.every((head) => head.getAttribute("aria-expanded") === "false")).toBe(true);
+
+    // Arrow keys, Home and End move between rows without opening them.
+    heads[0].focus();
+    fireEvent.keyDown(heads[0], { key: "ArrowDown" });
+    expect(heads[1]).toHaveFocus();
+    fireEvent.keyDown(heads[1], { key: "End" });
+    expect(heads[heads.length - 1]).toHaveFocus();
+    fireEvent.keyDown(heads[heads.length - 1], { key: "ArrowDown" });
+    expect(heads[heads.length - 1]).toHaveFocus();
+    fireEvent.keyDown(heads[heads.length - 1], { key: "Home" });
+    expect(heads[0]).toHaveFocus();
+    fireEvent.keyDown(heads[0], { key: "ArrowUp" });
+    expect(heads[0]).toHaveFocus();
+    expect(heads.every((head) => head.getAttribute("aria-expanded") === "false")).toBe(true);
+
+    // The snapshot the button marks is named beside it.
+    expect(digestPanel.querySelector(".review-drawer-footer-note")).toHaveTextContent(
+      /marks snapshot \S+ as reviewed for you only/i
+    );
+  });
+
   it("navigates to live nodes on click, opens TombstoneModal for deleted nodes (FR-029), and locks Mark reviewed to digest.target_heads (FR-030)", async () => {
     const fixture = buildRichReviewAndSyncFixture({
       studyMode: "Review",
@@ -738,10 +799,19 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
       screen.queryByRole("dialog", { name: /deprecated relay spec/i })
     ).not.toBeInTheDocument();
 
-    // Clicking a tombstoned entry opens TombstoneModal with preserved metadata and inert background
-    const tombButton = within(digestPanel).getByRole("button", {
+    // Opening a tombstoned entry offers to inspect it; that opens TombstoneModal
+    // with preserved metadata and an inert background
+    const tombRow = within(digestPanel).getByRole("button", {
       name: /deprecated relay spec/i,
     });
+    fireEvent.click(tombRow);
+    expect(tombRow).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.queryByRole("dialog", { name: /deprecated relay spec/i })
+    ).not.toBeInTheDocument();
+    const tombButton = within(
+      tombRow.closest("li") as HTMLElement
+    ).getByRole("button", { name: /inspect deleted section/i });
     tombButton.focus();
     fireEvent.click(tombButton);
 
