@@ -2,7 +2,7 @@
 title: Definition of Done
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-21
 tags:
   - weft
   - stage-4
@@ -59,7 +59,7 @@ No work package in [[Work-Breakdown-Structure]] or milestone in [[Milestones-and
 - [ ] **Strict Lint Gate:** `cargo clippy --workspace --all-targets -- -D warnings` exits `0` with zero warnings.
 - [ ] **Workspace Test Gate:** `cargo test --workspace` exits `0`, covering unit tests, deterministic cycle/rescue regression tests, persistence fault-injection tests, and `weft-eval` `proptest` convergence suites with zero skipped or relaxed assertions.
 - [ ] **Core Modularity Boundary (`NFR-008`, `AC-040`):** `cargo tree -p weft-core` (and `cargo tree -p weft-eval`) confirms **zero** Tauri (`tauri`, `wry`, `tao`), webview, or frontend runtime dependencies; `cargo tree -p weft-core` also confirms **zero** `tokio`, `tokio-tungstenite`, or `mdns-sd` dependencies.
-- [ ] **Privacy-Safe Logging (`NFR-010`, `AC-042`):** Diagnostic logs omit plain-text node `title`, `body`, diff excerpts, and rationale `note` strings by default, verified by unit assertions and static inspection.
+- [ ] **Privacy-Safe Logging (`NFR-010`, `AC-042`):** Diagnostic logs omit node `title`, `body` (including formatted bodies and link targets), diff excerpts, and rationale `note` strings by default, verified by unit assertions and static inspection.
 - [ ] **Crash-Safe Persistence (`NFR-004`, `AC-014`):** Atomic temp-write, `sync_all()`, Windows-safe rename retries, and strict flush order (`doc.automerge` before `sync_states/<peer>.bin`) verified against simulated mid-write faults.
 - [ ] **Git Hygiene:** Clean incremental commit with passing verification commands recorded; build artifacts excluded by `.gitignore`.
 
@@ -74,7 +74,7 @@ No work package in [[Work-Breakdown-Structure]] or milestone in [[Milestones-and
 ### Definition of Done (DoD)
 - [ ] **Typecheck & Frontend Build:** `pnpm --dir apps/desktop typecheck` (or `tsc --noEmit`) and `pnpm --dir apps/desktop build` succeed cleanly with zero errors.
 - [ ] **Thin IPC Boundary (`NFR-008`):** `apps/desktop/src-tauri` contains zero direct Automerge CRDT map mutation, custom tree projection, or semantic diff computation—strictly delegating to `WeftService` and `weft-sync`.
-- [ ] **Frontend Purity & Scope ([[Scope-and-Boundaries]]):** React/TS views render IPC snapshots without duplicate domain logic and exclude all `Out of scope` features (cloud sync, accounts/RBAC, live cursors, rich text, selective revert, or inferred intent).
+- [ ] **Frontend Purity & Scope ([[Scope-and-Boundaries]]):** React/TS views render IPC snapshots without duplicate domain logic and exclude all `Out of scope` features (cloud sync, accounts/RBAC, live cursors, selective revert, or inferred intent). Rich text is in scope since the `2026-12-21` amendment: the editor maps block lists to and from ProseMirror for display only, while validation, storage and the plain projection stay in `weft-core` ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]); this item originally also excluded "rich text".
 - [ ] **Functional & Study Workflows:** Workspace switching, tree editing (`add`/`edit`/`rename`/`delete`/`move`/reorder), optional rationale checkpointing, manual `IP:port` + optional mDNS LAN sync, `.weft` import/export, review digest with node/tombstone jump, snapshot-locked `"Mark reviewed"`, and `Review` vs. `SilentMerge` study toggle (`FR-031`) verified end-to-end.
 - [ ] **Cross-Platform Smoke Verification (`NFR-009`):** Desktop client builds and executes core local editing + manual `IP:port` LAN sync cleanly on Windows, macOS, and Linux targets (or verified VMs), with any OS firewall/mDNS caveats logged.
 

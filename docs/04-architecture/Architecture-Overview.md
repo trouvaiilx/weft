@@ -2,7 +2,7 @@
 title: Architecture Overview
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-17
+updated: 2026-12-21
 tags:
   - weft
   - stage-3
@@ -25,13 +25,14 @@ related:
   - "[[System-Context]]"
   - "[[Component-Design]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
+  - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
 ---
 
 # Architecture Overview
 
-> **Status:** `Proposed` (Establishes Stage 3 layered software architecture realizing `OBJ-2`–`OBJ-5`, [[Functional-Requirements]] `FR-001`..`FR-034`, and [[Non-Functional-Requirements]] `NFR-001`..`NFR-012`; specific internal algorithms and backends are finalized in Stage 3b ADRs `ADR-0002`–`ADR-0008` and Stage 3d subsystem specs.)
+> **Status:** `Proposed` (Establishes Stage 3 layered software architecture realizing `OBJ-2`–`OBJ-5`, [[Functional-Requirements]] `FR-001`..`FR-036`, and [[Non-Functional-Requirements]] `NFR-001`..`NFR-012`; specific internal algorithms and backends are finalized in Stage 3b ADRs `ADR-0002`–`ADR-0008` and Stage 3d subsystem specs.)
 
-Weft implements a **review-oriented, offline-first synchronization layer** for hierarchical plain-text documents in Rust on top of `automerge 0.12.0` (`[SRC-17]`). Its central architectural constraint is keeping every document model, CRDT wrapper, deterministic tree projection, semantic diff engine, and personal `last_seen_heads` review tracker inside a pure, UI-independent Rust core (`weft-core`), while isolating LAN peer transport (`weft-sync`), automated evaluation (`weft-eval`), and the cross-platform Tauri desktop shell (`apps/desktop`) into outer adapter and presentation layers ([[2026-12-09-weft-design]] §5.8).
+Weft implements a **review-oriented, offline-first synchronization layer** for hierarchical text documents (plain, or natively formatted with Automerge marks and block markers since Stage 6e) in Rust on top of `automerge 0.12.0` (`[SRC-17]`). Its central architectural constraint is keeping every document model, CRDT wrapper, deterministic tree projection, semantic diff engine, and personal `last_seen_heads` review tracker inside a pure, UI-independent Rust core (`weft-core`), while isolating LAN peer transport (`weft-sync`), automated evaluation (`weft-eval`), and the cross-platform Tauri desktop shell (`apps/desktop`) into outer adapter and presentation layers ([[2026-12-09-weft-design]] §5.8).
 
 ---
 
@@ -139,7 +140,8 @@ Consistent with [[Scope-and-Boundaries]] and [[Requirements-Overview]] §5, the 
 - Central server, relay, or cloud persistence adapters (`Out of scope`).
 - Authentication, account, session-token, or RBAC middleware (`Out of scope`).
 - Pre-merge staging queues or compensating per-op revert engines (`Out of scope`).
-- Real-time cursor broadcasting, rich-text ASTs, or binary blob stores (`Out of scope`).
+- Real-time cursor broadcasting or binary blob stores (`Out of scope`).
+- A separate rich-text AST store (`Out of scope`): since the `2026-12-21` amendment, formatting lives as native marks and block markers inside each node's Automerge `Text` ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]). This line originally read "Real-time cursor broadcasting, rich-text ASTs, or binary blob stores".
 - Inference or synthesis of unrecorded author rationale (`Out of scope`).
 
 ---
@@ -158,3 +160,4 @@ Stage 3 resolves open architectural questions (`OQ-01`..`OQ-04`, `OQ-06`..`OQ-08
 | `OQ-08`: Hybrid semantic diff classification & multi-label F1 scoring | [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]] | [[Review-and-Semantic-Diff-Design]] | `weft-core` (`compute_digest`), `weft-eval` |
 | `OQ-06`: LAN transport framing (`tokio-tungstenite`, `mdns-sd`) & Tauri/React stack | [[ADR-0008-LAN-Transport-and-Frontend-Stack]] | [[Synchronization-Design]], [[Persistence-and-Transport]] | `weft-sync`, `apps/desktop` |
 | Stage 6d: document rename attribution, local-only delete & re-sync behaviour (`FR-033`, `FR-034`) | [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] | [[Data-Model]], [[Persistence-and-Transport]], [[Review-and-Semantic-Diff-Design]] | `weft-core` (`rename_document`, `delete_document`, `LocalStore`), `apps/desktop` |
+| Stage 6e: section body editor (TipTap on ProseMirror) and native rich text (`FR-006` amended, `FR-035`, `FR-036`) | [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] | [[Data-Model]], [[Component-Design]], [[Review-and-Semantic-Diff-Design]] | `weft-core` (`rich_text`, `edit_node_body_blocks`, `compute_digest`), `apps/desktop` (`BodyEditor`) |

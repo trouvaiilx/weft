@@ -32,7 +32,8 @@ CRDT convergence alone is not reviewability: Automerge merges concurrent edits i
 ## Capabilities and Constraints
 
 - Strict core/UI separation (`NFR-008`): TypeScript/React owns strictly presentation and ephemeral UI state (active selection, tree expand/collapse, modals, theme); zero CRDT bytes, tree projection, fractional `order_key` generation, or semantic diffing run in JS.
-- Confirmed non-goals: zero cloud backends or hosted relays, zero user accounts/auth/passwords/roles, zero real-time cursors/comments/notifications/rich-text/binary attachments, zero pre-merge blocking queues, zero selective per-change revert, and zero automated author-intent inference.
+- Confirmed non-goals: zero cloud backends or hosted relays, zero user accounts/auth/passwords/roles, zero real-time cursors/comments/notifications/binary attachments, zero pre-merge blocking queues, zero selective per-change revert, and zero automated author-intent inference.
+- Amended non-goal (user decision `2026-12-21`, Stage 6e): section text may carry basic formatting (bold, italic, strikethrough, inline code, links, headings 1–3, nested lists and quotes), stored as Automerge marks and blocks and reviewed as part of an edit. Titles and rationale notes stay plain. The original list read "zero real-time cursors/comments/notifications/rich-text/binary attachments".
 - Honest attribution and trust rules: missing actor profiles display `Unknown actor (<short-id>)`; duplicate `display_name` entries disambiguate with `(<short-id>)`; missing rationale notes explicitly state `"No rationale note provided"`; unauthenticated LAN peers trust self-asserted local names (`ASM-02`).
 - Redacted diagnostics (`NFR-010`) and identical tree editor + LAN sync pipeline across `Review` and `SilentMerge` modes (`FR-031`, `NFR-012`).
 

@@ -2,7 +2,7 @@
 title: Known Limitations and Implementation Nuances
 status: Active
 created: 2026-12-10
-updated: 2026-12-20
+updated: 2026-12-21
 tags:
   - weft
   - stage-6
@@ -10,6 +10,7 @@ tags:
   - stage-6b
   - stage-6c
   - stage-6d
+  - stage-6e
   - limitations
   - risk-notes
 related:
@@ -30,6 +31,8 @@ related:
   - "[[2026-12-10-stage-6c-desktop-app]]"
   - "[[2026-12-17-stage-6d-document-lifecycle]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
+  - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
+  - "[[2026-12-21-stage-6e-prosemirror-editor]]"
 ---
 
 # Known Limitations and Implementation Nuances
@@ -158,3 +161,13 @@ related:
 - **Panel widths and pinned documents are per installation too:** the sidebar and review digest widths (`weft.sidebarWidth`, `weft.drawerWidth`) and pinned documents (`weft.pinnedDocuments`, a list of document ids) follow the same rule: `localStorage` only, never in a `.weft` export or over LAN, so a document opened on another computer is not pinned there. A pin is dropped when the document is deleted in this app; ids of documents that are gone otherwise stay in the list harmlessly and are never shown.
 - **Droplet theme transition depends on View Transitions:** WebView2 (Chromium) supports it; a WebView without `document.startViewTransition` (older WebKitGTK/WKWebView) switches the theme instantly, as does reduced motion.
 
+---
+
+## 17. Rich Section Text (`Stage 6e — Planned`)
+
+- **Status (`Proposed`, user decision `2026-12-21`):** the rich-text non-goal is amended ([[Scope-and-Boundaries]] §3.1) and Stage 6e is in progress ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]). These limits are expected from the design; each is to be confirmed or corrected when its task lands.
+- **Same version on every computer:** a build from before Stage 6e reads a formatted body as plain text with object-replacement characters, and editing it there removes the block markers. Everyone sharing a document should run a Stage 6e build before anyone formats a section. The `.weft` format version and the `/weft/v1` sync protocol are unchanged, so nothing refuses the older build.
+- **Adjacent lists and quotes merge:** two lists of the same kind, or two quotes, with nothing between them are stored as one, because blocks carry only their own type and parents. A paragraph between them keeps them apart.
+- **Type change of an empty block:** turning an empty paragraph into a heading or list item has no character to compare, so it is not reported as `formatting changed` in the review digest.
+- **Concurrent splits:** two people pressing Enter at the same place at the same time can leave an extra empty paragraph after the merge. It is a normal paragraph that either can delete.
+- **Formatting stays in the body:** the title stays plain text and the rationale note stays plain text, by user decision.

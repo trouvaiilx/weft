@@ -2,7 +2,7 @@
 title: Use-Case Diagram
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-17
+updated: 2026-12-21
 tags:
   - weft
   - stage-2
@@ -21,13 +21,14 @@ related:
   - "[[Use-Case-Catalogue]]"
   - "[[Requirements-Traceability-Matrix]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
+  - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
 ---
 
 # Use-Case Diagram
 
-> **Status:** `Proposed` (Visualizes all 39 use cases `UC-001`..`UC-039` defined in [[Use-Case-Catalogue]] and all five canonical system actors `ACT-1`..`ACT-5` defined in [[Stakeholders-and-Actors]]; epistemic standing mirrors the underlying requirements in [[Requirements-Overview]].)
+> **Status:** `Proposed` (Visualizes all 42 use cases `UC-001`..`UC-042` defined in [[Use-Case-Catalogue]] and all five canonical system actors `ACT-1`..`ACT-5` defined in [[Stakeholders-and-Actors]]; epistemic standing mirrors the underlying requirements in [[Requirements-Overview]].)
 
-This note presents Weft's system-boundary use-case overview across five functional domains, key cross-use-case `includes`/`extends` relationships, explanatory domain summaries, and the complete actor-participation matrix. Full 12-field behavioral flows reside in [[Use-Case-Catalogue]], and forward traceability resides in [[Requirements-Traceability-Matrix]].
+This note presents Weft's system-boundary use-case overview across seven functional domains, key cross-use-case `includes`/`extends` relationships, explanatory domain summaries, and the complete actor-participation matrix. Full 12-field behavioral flows reside in [[Use-Case-Catalogue]], and forward traceability resides in [[Requirements-Traceability-Matrix]].
 
 ---
 
@@ -36,14 +37,14 @@ This note presents Weft's system-boundary use-case overview across five function
 Mermaid does not support native UML Use Case diagram syntax—specifically, it provides no built-in stick-figure actor glyphs, no formal UML oval shape with detached external labels, and no native UML `«include»`/`«extend»` connector grammar. In compliance with [[Documentation-Conventions]] §5 for Obsidian-compatible Mermaid rendering:
 
 - **Diagram type:** Uses `flowchart LR` rather than unsupported non-standard diagram types.
-- **System boundary:** Uses `subgraph WEFT["Weft System Boundary"]` enclosing six domain subgraphs (`1`..`6`; Domain 6 added in Stage 6d).
+- **System boundary:** Uses `subgraph WEFT["Weft System Boundary"]` enclosing seven domain subgraphs (`1`..`7`; Domain 6 added in Stage 6d, Domain 7 in Stage 6e).
 - **Actors:** Placed outside the `WEFT` boundary—primary/analytical actors (`ACT-1`, `ACT-5`) on the left, and collaborating peer, local persistence, and LAN transport actors (`ACT-2`, `ACT-3`, `ACT-4`) on the right.
 - **Use cases:** Rendered as stadium/pill nodes `(["..."])` with double-quoted labels and zero HTML tags so Obsidian renders all parentheses, colons, and identifiers safely.
 - **Relationships:** Figure 1 displays undirected actor associations (`---`) matching [[Use-Case-Catalogue]], while Figure 2 renders UML `«include»` and `«extend»` relationships (plus study-mode UI suppression) using dashed arrows (`-.->`) with plain quoted labels (`"includes"`, `"extends"`, `"toggles / suppresses"`).
 
 ---
 
-## 1. System Boundary & Complete 39-Use-Case Overview
+## 1. System Boundary & Complete 42-Use-Case Overview
 
 ```mermaid
 flowchart LR
@@ -56,7 +57,7 @@ flowchart LR
       UC002(["UC-002: Open existing local document"])
       UC003(["UC-003: View and navigate document tree"])
       UC004(["UC-004: Add node at root or parent"])
-      UC005(["UC-005: Edit node plain-text body"])
+      UC005(["UC-005: Edit node body text"])
       UC006(["UC-006: Rename node title"])
       UC007(["UC-007: Delete node and subtree"])
       UC008(["UC-008: Move node to different parent"])
@@ -107,6 +108,12 @@ flowchart LR
       UC038(["UC-038: Review a peer's document rename"])
       UC039(["UC-039: Delete a document from this computer"])
     end
+
+    subgraph D7["7. Rich Section Text"]
+      UC040(["UC-040: Format text in a section body"])
+      UC041(["UC-041: Add, edit, or open a link in a section body"])
+      UC042(["UC-042: Review a peer's formatting change"])
+    end
   end
 
   ACT2["ACT-2: Collaborating LAN Peer (External)"]
@@ -151,6 +158,9 @@ flowchart LR
   ACT1 --- UC037
   ACT1 --- UC038
   ACT1 --- UC039
+  ACT1 --- UC040
+  ACT1 --- UC041
+  ACT1 --- UC042
 
   ACT5 --- UC021
   ACT5 --- UC022
@@ -171,6 +181,7 @@ flowchart LR
   UC029 --- ACT2
   UC032 --- ACT2
   UC038 --- ACT2
+  UC042 --- ACT2
 
   UC001 --- ACT3
   UC002 --- ACT3
@@ -191,6 +202,9 @@ flowchart LR
   UC037 --- ACT3
   UC038 --- ACT3
   UC039 --- ACT3
+  UC040 --- ACT3
+  UC041 --- ACT3
+  UC042 --- ACT3
 
   UC012 --- ACT4
   UC013 --- ACT4
@@ -203,7 +217,7 @@ flowchart LR
   UC039 --- ACT4
 ```
 
-*Figure 1: Complete Weft use-case boundary grouping `ACT-1`..`ACT-5` outside the system boundary and all 39 actor-goal use cases (`UC-001`..`UC-039`) across six domains.*
+*Figure 1: Complete Weft use-case boundary grouping `ACT-1`..`ACT-5` outside the system boundary and all 42 actor-goal use cases (`UC-001`..`UC-042`) across seven domains.*
 
 ---
 
@@ -246,6 +260,12 @@ flowchart LR
     U39(["UC-039: Delete a document from this computer"]) -.->|"extends (Export first)"| U33(["UC-033: Export .weft backup"])
     U37(["UC-037: Rename a document"]) -.->|"synced to peers, reviewed in"| U38
   end
+
+  subgraph S5["Rich Section Text"]
+    U40(["UC-040: Format text in a section body"]) -.->|"extends"| U05(["UC-005: Edit node body text"])
+    U41(["UC-041: Add, edit, or open a link"]) -.->|"extends"| U40
+    U42(["UC-042: Review a peer's formatting change"]) -.->|"extends"| U25
+  end
 ```
 
 *Figure 2: Primary `includes` and `extends` dependencies connecting authoring, LAN synchronization, CRDT projection, catch-up review, and usability study modes.*
@@ -260,6 +280,7 @@ flowchart LR
 4. **Review, `last-seen` & Attribution (`UC-024`..`UC-032`):** Captures Weft's post-merge catch-up review layer (`OBJ-4`)—optional rationale checkpointing (`UC-024`), solo-edit-filtered semantic diff (`UC-025`..`UC-027`), honest attribution & compound conflict surfacing (`UC-028`..`UC-029`), node/tombstone navigation (`UC-030`), and snapshot-locked review acknowledgement (`UC-031`..`UC-032`).
 5. **Data Portability & Evaluation Support (`UC-033`..`UC-036`):** Provides offline `.weft` archive export/import (`UC-033`..`UC-034`), the Silent-Merge Study Mode comparison baseline (`UC-035`, gated on ethics clearance `OQ-05` for participant trials), and headless `weft-eval` verification (`UC-036`) demonstrating UI-independent Rust core separation (`NFR-008`).
 6. **Document Lifecycle Maintenance (`UC-037`..`UC-039`, Stage 6d):** Adds an attributed, synced document rename (`UC-037`) that peers review as a document-level digest entry (`UC-038`, extending `UC-025`), and a local-only delete (`UC-039`) that unshares the document from the LAN session (`ACT-4`) and removes its files atomically (`ACT-3`) while collaborators keep their copies ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]).
+7. **Rich Section Text (`UC-040`..`UC-042`, Stage 6e):** Adds native Automerge formatting of section bodies (`UC-040`, extending `UC-005`), links that open only in the system browser (`UC-041`), and review of a peer's formatting change as part of an `edit` entry (`UC-042`, extending `UC-025`); storage stays in `weft-core` and persists through `ACT-3` ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]).
 
 Consistent with [[Scope-and-Boundaries]], no `Administrator`, `Account Manager`, or `Authentication Provider` actors appear anywhere inside or outside the boundary because centralized sync servers, login credentials, per-change rollback, staging branches, and unrecorded-intent guessing remain explicitly excluded.
 
@@ -267,10 +288,10 @@ Consistent with [[Scope-and-Boundaries]], no `Administrator`, `Account Manager`,
 
 ## 4. Actor-to-Use-Case Participation Matrix
 
-| Actor ID | Actor Name | Type & Status | Participating Use Cases (`UC-001`..`UC-039`) | Count |
+| Actor ID | Actor Name | Type & Status | Participating Use Cases (`UC-001`..`UC-042`) | Count |
 |---|---|---|---|---|
-| **ACT-1** | **Local Document User** | Primary Human (`Confirmed`) | `UC-001`..`UC-035`, `UC-037`..`UC-039` (Primary actor for all interactive authoring, offline recovery, LAN pairing, catch-up review, backup, study-mode, and document lifecycle tasks) | 38 |
-| **ACT-2** | **Collaborating LAN Peer** | External Peer (`Confirmed`) | `UC-013`, `UC-014`, `UC-017`, `UC-018`, `UC-019`, `UC-020`, `UC-021`, `UC-022`, `UC-023`, `UC-028`, `UC-029`, `UC-032`, `UC-038` | 13 |
-| **ACT-3** | **Local Persistence Subsystem** | Internal / Secondary (`Proposed`) | `UC-001`, `UC-002`, `UC-010`, `UC-011`, `UC-013`, `UC-014`, `UC-015`, `UC-016`, `UC-019`, `UC-020`, `UC-024`, `UC-025`, `UC-031`, `UC-032`, `UC-033`, `UC-034`, `UC-037`, `UC-038`, `UC-039` | 19 |
+| **ACT-1** | **Local Document User** | Primary Human (`Confirmed`) | `UC-001`..`UC-035`, `UC-037`..`UC-042` (Primary actor for all interactive authoring, offline recovery, LAN pairing, catch-up review, backup, study-mode, document lifecycle, and rich-text tasks) | 41 |
+| **ACT-2** | **Collaborating LAN Peer** | External Peer (`Confirmed`) | `UC-013`, `UC-014`, `UC-017`, `UC-018`, `UC-019`, `UC-020`, `UC-021`, `UC-022`, `UC-023`, `UC-028`, `UC-029`, `UC-032`, `UC-038`, `UC-042` | 14 |
+| **ACT-3** | **Local Persistence Subsystem** | Internal / Secondary (`Proposed`) | `UC-001`, `UC-002`, `UC-010`, `UC-011`, `UC-013`, `UC-014`, `UC-015`, `UC-016`, `UC-019`, `UC-020`, `UC-024`, `UC-025`, `UC-031`, `UC-032`, `UC-033`, `UC-034`, `UC-037`, `UC-038`, `UC-039`, `UC-040`, `UC-041`, `UC-042` | 22 |
 | **ACT-4** | **LAN Sync Transport** | Infrastructure (`Proposed`) | `UC-012`, `UC-013`, `UC-014`, `UC-017`, `UC-018`, `UC-019`, `UC-020`, `UC-032`, `UC-039` | 9 |
 | **ACT-5** | **Test Harness / Evaluator** | Automated (`Confirmed`) | `UC-021`, `UC-022`, `UC-023`, `UC-035`, `UC-036` (Primary for `UC-036` headless evaluation; verifies `UC-021`..`UC-023` invariants and supports `UC-035` protocol) | 5 |

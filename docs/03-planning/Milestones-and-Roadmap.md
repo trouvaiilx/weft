@@ -2,7 +2,7 @@
 title: Milestones and Roadmap
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-17
+updated: 2026-12-21
 tags:
   - weft
   - stage-4
@@ -23,6 +23,8 @@ related:
   - "[[Definition-of-Done]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[2026-12-17-stage-6d-document-lifecycle]]"
+  - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
+  - "[[2026-12-21-stage-6e-prosemirror-editor]]"
 ---
 
 # Milestones and Roadmap
@@ -45,8 +47,9 @@ flowchart LR
   M5 --> M6["M6: weft-sync LAN and Recovery Verified (Plan 4)"]
   M6 --> M7A["M7a: Desktop UI via impeccable (Plan 5)"]
   M7A --> M7A1["M7a.1: Document Rename and Local Delete (Stage 6d)"]
+  M7A1 --> M7A2["M7a.2: Section Body Editor and Rich Text (Stage 6e)"]
   OQ5["Gate OQ-05: University Ethics and Report Template"] --> M7B["M7b: Technical and Usability Evaluation (Plan 5)"]
-  M7A1 --> M7B
+  M7A2 --> M7B
   M7B --> M7C["M7c: Final Synthesis and BIT304 Report (Plan 5)"]
 ```
 
@@ -66,7 +69,8 @@ flowchart LR
 | **M5** | Plan 3 (Stage 6a Core) | `WBS-5.1`, `WBS-5.2`, `WBS-5.4` (core diff/`last_seen`) | `Provisional — pending course deadline confirmation` | Cargo workspace initialized (`OQ-06` locked); `weft-core` + `weft-eval` compile cleanly (`cargo fmt`, `clippy -D warnings`, `cargo test`), `cargo tree -p weft-core` shows zero Tauri/transport crates, and headless `proptest` convergence + core semantic diff suites pass. |
 | **M6** | Plan 4 (Stage 6b LAN Sync) | `WBS-5.3`, `WBS-5.4` (sync integration) | `Provisional — pending course deadline confirmation` | `weft-sync` implements `SyncTransport` with manual `IP:port`, session-shared catalog filtering, framed `sync::State` exchange, interrupted-transfer resume, `.weft` archive portability, and optional mDNS discovery passing integration fault tests. |
 | **M7a** | Plan 5 (Stage 6c Desktop UI) | `WBS-5.5` | `Provisional — pending course deadline confirmation` | `apps/desktop` Tauri v2 + React/TS/Vite shell designed via `impeccable` with explicit user approvals on UI/UX decisions; supports local editing, rationale checkpointing, LAN sync, review digest + jump-to-node/tombstone, and `Review` / `SilentMerge` toggle. |
-| **M7a.1** | Stage 6d ([[2026-12-17-stage-6d-document-lifecycle]]) | `WBS-5.6` | `In progress` (user decision `2026-12-17`: before Stage 7, after the Stage 6c merge) | `FR-033` and `FR-034` implemented and verified (`TEST-049`..`TEST-053`), docs updated in each commit, and a new frozen Stage 6 code baseline recorded; Stage 7 (`M7b`) starts only after the user confirms the product is polished. |
+| **M7a.1** | Stage 6d ([[2026-12-17-stage-6d-document-lifecycle]]) | `WBS-5.6` | `Completed` (merged into `main` through PR #5, `38b371a`) | `FR-033` and `FR-034` implemented and verified (`TEST-049`..`TEST-053`), docs updated in each commit, and a new frozen Stage 6 code baseline recorded; Stage 7 (`M7b`) starts only after the user confirms the product is polished. |
+| **M7a.2** | Stage 6e ([[2026-12-21-stage-6e-prosemirror-editor]]) | `WBS-5.7` | `In progress` (user decision `2026-12-21`: before Stage 7) | Phase A (TipTap body editor) and Phase C (native rich text) implemented and verified (`TEST-054`..`TEST-059`, `FR-006` amended, `FR-035`, `FR-036`), docs updated in each commit, and a new frozen Stage 6 code baseline recorded; Stage 7 (`M7b`) starts only after the user confirms the product is polished. |
 | **M7b** | Plan 5 (Stage 7a Evaluation) | `WBS-6.1`–`WBS-6.5` | `Provisional — pending course deadline confirmation` *(Study gated on `OQ-05`)* | Full `proptest` invariants, graduated `criterion` sweeps (`50/500/2,000` × `100/1,000/10,000`), diff-accuracy F1 oracle, cross-OS (Windows/macOS/Linux) matrix, and ethics-approved 8–12 volunteer usability trials executed and logged. |
 | **M7c** | Plan 5 (Stage 7b Report) | `WBS-7.1`, `WBS-7.2` | `Provisional — pending course deadline confirmation` *(Format gated on `OQ-05`)* | [[Evaluation-Results]] populated strictly from observed runs; [[Requirements-Traceability-Matrix]] closed; limitations, trust boundaries (`ASM-02`), and BIT304 final report delivered (`OBJ-7`). |
 
@@ -86,6 +90,6 @@ Aligned directly with [[Requirements-Overview]] §4–§5 and [[Scope-and-Bounda
 
 | Tier | Target Milestones | Included Requirements (`FR-*` / `NFR-*`) | Core Capabilities Delivered |
 |---|---|---|---|
-| **Tier 1: `MVP` (Core Vertical Slice)** | `M5`–`M7a` (core slice) | `FR-001`..`FR-003`, `FR-005`..`FR-009`, `FR-011`..`FR-016`, `FR-019`, `FR-021`..`FR-025`, `FR-027`..`FR-030`, `FR-033`, `FR-034`; `NFR-001`..`NFR-003`, `NFR-006`..`NFR-008`, `NFR-011` | Local document create/open/rename/local delete/tree navigation; `add`/`edit`/`rename`/`delete` tombstone/`move` reparent; debounced auto-commit & crash-safe restart reload; local `display_name` + `ActorId`; manual `IP:port` LAN sync via `sync::State`; deterministic cycle-breaking & child-rescue projection; external `last_seen_heads` + first-join init + solo-edit exclusion; hybrid semantic diff + honest actor/conflict digest + jump-to-node/tombstone + snapshot-locked `"Mark reviewed"`. |
+| **Tier 1: `MVP` (Core Vertical Slice)** | `M5`–`M7a` (core slice) | `FR-001`..`FR-003`, `FR-005`..`FR-009`, `FR-011`..`FR-016`, `FR-019`, `FR-021`..`FR-025`, `FR-027`..`FR-030`, `FR-033`..`FR-036`; `NFR-001`..`NFR-003`, `NFR-006`..`NFR-008`, `NFR-011` | Local document create/open/rename/local delete/tree navigation; TipTap body editor with native rich text and formatting review (Stage 6e); `add`/`edit`/`rename`/`delete` tombstone/`move` reparent; debounced auto-commit & crash-safe restart reload; local `display_name` + `ActorId`; manual `IP:port` LAN sync via `sync::State`; deterministic cycle-breaking & child-rescue projection; external `last_seen_heads` + first-join init + solo-edit exclusion; hybrid semantic diff + honest actor/conflict digest + jump-to-node/tombstone + snapshot-locked `"Mark reviewed"`. |
 | **Tier 2: `Evaluation / Extended` (Complete Study & Empirical Release)** | `M5`–`M7c` (full release) | `FR-004`, `FR-010`, `FR-017`, `FR-018`, `FR-020`, `FR-026`, `FR-031`, `FR-032`; `NFR-004`, `NFR-005`, `NFR-009`, `NFR-010`, `NFR-012` | Multi-document workspace isolation by `DocumentId`; fractional sibling `order_key` reordering; optional `mdns-sd` peer discovery; session-shared catalog filtering & pull; interrupted LAN transfer resume; optional rationale checkpointing (`checkpoints`); `.weft` backup export/import; `Review` vs. `SilentMerge` study toggle; headless `weft-eval` runner API; graduated scale benchmarks (`50/500/2000` × `100/1000/10000`), Windows/macOS/Linux matrix, privacy-safe log redaction, and ethics-gated usability study. |
-| **Tier 3: `Excluded` (`Won't` / `Out of scope`)** | Never scheduled | `Out of scope` per [[Scope-and-Boundaries]] & [[Requirements-Overview]] §5 | Cloud servers or hosted sync relays; user accounts, passwords, or RBAC; real-time cursors, threaded comments, notifications, rich-text ASTs, or binary attachments; pre-merge PR staging branches; automated selective per-change CRDT revert; automated synthesis/inference of unrecorded author intent. |
+| **Tier 3: `Excluded` (`Won't` / `Out of scope`)** | Never scheduled | `Out of scope` per [[Scope-and-Boundaries]] & [[Requirements-Overview]] §5 | Cloud servers or hosted sync relays; user accounts, passwords, or RBAC; real-time cursors, threaded comments, notifications, or binary attachments (rich text moved into scope by the `2026-12-21` amendment); pre-merge PR staging branches; automated selective per-change CRDT revert; automated synthesis/inference of unrecorded author intent. |
