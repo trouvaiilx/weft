@@ -25,7 +25,7 @@ CRDT convergence alone is not reviewability: Automerge merges concurrent edits i
 ## Operating Context
 
 - Direct desktop authoring (`Operate` mode) across Windows, macOS, and Linux.
-- 3-pane workspace layout: left `WorkspaceSidebar` (workspace documents switcher, hierarchical document outline tree, and LAN connection/mDNS peer status), center `NodeEditor` (inline node title + plain-text body editing and optional `"Checkpoint / Add rationale note"` action), and collapsible right `ReviewDigestPanel` drawer (hidden completely when `study_mode === "SilentMerge"`).
+- 3-pane workspace layout: left `WorkspaceSidebar` (workspace documents switcher, hierarchical document outline tree, and LAN connection/mDNS peer status), center `NodeEditor` (inline node title + section text with basic formatting since Stage 6e, and optional `"Checkpoint / Add rationale note"` action), and collapsible right `ReviewDigestPanel` drawer (hidden completely when `study_mode === "SilentMerge"`).
 - Custom integrated frameless title bar (`decorations: false`): React top chrome containing window drag region, workspace toolbar/controls, compact Settings popover (Light-first with Dark Mode toggle, Study Mode `Review` vs. `SilentMerge` switch, local `display_name` identity), and native-style minimize/maximize/close controls.
 - On-demand LAN sync modal supporting manual `IP:port` entry, optional `_weft._tcp.local.` mDNS peer discovery, session-shared catalog browsing (`SharedDocSummary`), non-blocking unreachable/interrupted peer recovery banners, and portable `.weft` archive export/import.
 
