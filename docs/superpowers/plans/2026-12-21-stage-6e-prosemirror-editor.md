@@ -87,6 +87,6 @@
 
 ### Task 6: As-built docs, gates, browser verification and new baseline
 
-- [ ] [[Component-Design]], [[Architecture-Overview]], [[System-Context]], `DESIGN.md`, `PRODUCT.md`, `.impeccable/*`, `README.md` describe the built editor.
-- [ ] All Rust, frontend, boundary, bench smoke, Impeccable and 21st `check` gates; browser preview verification with screenshots.
-- [ ] Record the final code commit as the new frozen Stage 6 code baseline in [[Development-Log]], [[00-Home]] and [[Change-Log]], replacing `7a6ef26`.
+- [x] [[Component-Design]], [[Architecture-Overview]], [[System-Context]], `DESIGN.md`, `PRODUCT.md`, `.impeccable/*`, `README.md` describe the built editor.
+- [x] All Rust, frontend, boundary, bench smoke, Impeccable and 21st `check` gates; browser preview verification with screenshots.
+- [x] Record the final code commit as the new frozen Stage 6 code baseline in [[Development-Log]], [[00-Home]] and [[Change-Log]], replacing `7a6ef26`.
