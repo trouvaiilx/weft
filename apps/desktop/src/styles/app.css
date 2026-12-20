@@ -268,9 +268,10 @@ kbd {
 }
 
 /*
- * The sidebar column is the user's width (SidebarResizer.tsx), held back in a
- * narrow window so the editor keeps at least 400px. `100%` resolves against the
- * grid both here and in the resize handle's `left`, so the two always agree.
+ * Both side columns are the user's widths (PanelResizer.tsx), held back in a
+ * narrow window so the editor keeps at least 400px: the review drawer gives way
+ * first, then the sidebar. `100%` resolves against the grid both here and in
+ * each resize handle's offset, so the two always agree.
  */
 .workspace-grid {
   --drawer-col: 0px;
@@ -286,8 +287,11 @@ kbd {
 }
 
 .workspace-grid--with-drawer {
-  --drawer-col: var(--drawer-width);
-  grid-template-columns: var(--sidebar-col) minmax(0, 1fr) var(--drawer-width);
+  --drawer-col: min(
+    var(--drawer-width),
+    max(280px, calc(100% - var(--sidebar-width) - 400px))
+  );
+  grid-template-columns: var(--sidebar-col) minmax(0, 1fr) var(--drawer-col);
 }
 
 .workspace-grid--drawer-collapsed {
@@ -296,15 +300,15 @@ kbd {
 }
 
 /*
- * Sidebar resize handle: an 8px strip centred on the sidebar's right hairline.
- * Its 2px line appears after a short hover (passing over it doesn't flash),
- * stays while dragging, and turns teal for keyboard focus.
+ * Panel resize handles: an 8px strip centred on the sidebar's right hairline
+ * and on the review drawer's left one. The 2px line appears after a short hover
+ * (passing over it doesn't flash), stays while dragging, and turns teal for
+ * keyboard focus.
  */
-.sidebar-resizer {
+.panel-resizer {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(var(--sidebar-col) - 4px);
   z-index: 5;
   width: 8px;
   cursor: col-resize;
@@ -312,7 +316,15 @@ kbd {
   outline: none;
 }
 
-.sidebar-resizer::after {
+.panel-resizer--left {
+  left: calc(var(--sidebar-col) - 4px);
+}
+
+.panel-resizer--right {
+  right: calc(var(--drawer-col) - 4px);
+}
+
+.panel-resizer::after {
   content: "";
   position: absolute;
   top: 0;
@@ -323,24 +335,24 @@ kbd {
   transition: background-color var(--dur-fast) var(--ease-out);
 }
 
-.sidebar-resizer:hover::after {
+.panel-resizer:hover::after {
   background: var(--border-selected);
   transition-delay: 150ms;
 }
 
-.sidebar-resizer[data-dragging="true"]::after {
+.panel-resizer[data-dragging="true"]::after {
   background: var(--ink-muted);
   transition-delay: 0ms;
 }
 
-.sidebar-resizer:focus-visible::after {
+.panel-resizer:focus-visible::after {
   background: var(--focus-ring);
   transition-delay: 0ms;
 }
 
 /* While dragging, the whole window shows the resize cursor and selects nothing. */
-:root[data-sidebar-resizing],
-:root[data-sidebar-resizing] * {
+:root[data-panel-resizing],
+:root[data-panel-resizing] * {
   cursor: col-resize !important;
   user-select: none !important;
 }
@@ -1991,11 +2003,10 @@ kbd {
 .review-drawer-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 4px;
   height: 44px;
   flex-shrink: 0;
-  padding: 0 8px 0 16px;
+  padding: 0 8px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -2003,13 +2014,28 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  margin-left: auto;
 }
 
 .review-drawer-title {
-  margin: 0;
+  margin: 0 0 0 2px;
   font-size: 13px;
   font-weight: 600;
   color: var(--ink-primary);
+}
+
+.review-drawer-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--surface-selected);
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+  text-align: center;
 }
 
 .digest-collapsed-count {
@@ -2039,26 +2065,27 @@ kbd {
   color: var(--ink-secondary);
 }
 
-.digest-summary-strip {
+.digest-summary {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-.digest-summary-main {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.review-drawer-summary-pill {
+.digest-summary-count {
+  margin: 0;
   font-size: 14px;
   font-weight: 600;
   color: var(--ink-primary);
 }
 
+.digest-summary-sub {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
 .digest-reviewed-pill {
+  margin: 0;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -2067,18 +2094,16 @@ kbd {
   color: var(--success-ink);
 }
 
-.digest-snapshot-meta {
-  flex-shrink: 0;
-  font-size: 12px;
-  color: var(--ink-muted);
+.digest-toolbar {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
 }
 
-.digest-solo-excluded {
-  font-size: 12px;
-  color: var(--ink-muted);
-}
-
+/* Only facets with changes get a chip, so the row rarely wraps. */
 .digest-filter-bar {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
@@ -2089,9 +2114,9 @@ kbd {
   align-items: center;
   gap: 6px;
   height: 26px;
-  padding: 0 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid transparent;
+  padding: 0 10px;
+  border-radius: 13px;
+  border: 1px solid var(--border-subtle);
   background: transparent;
   color: var(--ink-secondary);
   font-size: 12px;
@@ -2108,15 +2133,10 @@ kbd {
   color: var(--ink-primary);
 }
 
-.digest-filter-chip[data-empty="true"]:not([aria-pressed="true"]) {
-  color: var(--ink-faint);
-}
-
 .digest-filter-chip[aria-pressed="true"] {
-  background: var(--surface-elevated);
-  border-color: var(--border-strong);
+  background: var(--surface-selected);
+  border-color: var(--border-selected);
   color: var(--ink-primary);
-  box-shadow: var(--shadow-control);
 }
 
 .digest-filter-count {
@@ -2126,8 +2146,8 @@ kbd {
   color: var(--ink-muted);
 }
 
-.digest-filter-chip[data-empty="true"]:not([aria-pressed="true"]) .digest-filter-count {
-  color: var(--ink-faint);
+.digest-toggle-all {
+  flex-shrink: 0;
 }
 
 .digest-error-banner {
@@ -2158,135 +2178,290 @@ kbd {
   margin: 0;
 }
 
-.digest-card-list {
+/*
+ * The change list: each change is a two-line row (title; what happened and
+ * who) that opens in place to show its details. The thread rail keeps each
+ * change's facet colours down its left edge.
+ */
+.digest-list {
+  list-style: none;
+  margin: 0 -8px;
+  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
 }
 
-/* The moment: each card carries its change's thread down its left edge. */
-.digest-card {
-  display: flex;
-  align-items: stretch;
-  gap: 12px;
-  padding: 12px;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border-subtle);
-  background: var(--surface-elevated);
-  box-shadow: var(--shadow-card);
-  transition: border-color var(--transition-fast);
+.digest-item {
+  position: relative;
+  border-radius: var(--radius-md);
+  transition: background-color var(--transition-fast);
   animation: weft-fade-rise var(--dur-enter) var(--ease-out) both;
-  animation-delay: calc(var(--stagger, 0) * 40ms);
+  animation-delay: calc(var(--stagger, 0) * 30ms);
 }
 
-.digest-card:hover {
-  border-color: var(--border-strong);
+.digest-item + .digest-item::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 8px;
+  right: 8px;
+  height: 1px;
+  background: var(--border-subtle);
+  transition: opacity var(--transition-fast);
 }
 
-.digest-card[data-menu-open="true"] {
-  border-color: var(--border-selected);
+.digest-item[data-open="true"]::before,
+.digest-item[data-open="true"] + .digest-item::before,
+.digest-item:hover::before,
+.digest-item:hover + .digest-item::before {
+  opacity: 0;
+}
+
+.digest-item[data-open="true"] {
+  background: var(--surface-sunken);
+}
+
+.digest-item-head {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 8px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--transition-fast);
+}
+
+.digest-item-head:hover,
+.digest-item[data-menu-open="true"] .digest-item-head {
+  background: var(--surface-hover);
+}
+
+.digest-item-head:focus-visible {
+  outline-offset: -2px;
 }
 
 .digest-thread-rail {
-  width: 4px;
+  width: 3px;
   flex-shrink: 0;
+  align-self: stretch;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  margin: 2px 0;
 }
 
 .digest-thread-seg {
   display: block;
-  width: 4px;
+  width: 3px;
   flex: 1;
-  min-height: 8px;
+  min-height: 6px;
   border-radius: 2px;
 }
 
-.digest-card-content {
+.digest-item-main {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.digest-card-header {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-.digest-node-trigger {
-  width: calc(100% + 8px);
+.digest-item-title-row {
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 24px;
-  padding: 0 4px;
-  margin: -2px -4px 0;
-  border: none;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  color: var(--ink-primary);
-  font-size: 13px;
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  min-width: 0;
 }
 
-.digest-node-trigger svg {
+.digest-item-icon {
   flex-shrink: 0;
   color: var(--ink-muted);
 }
 
-.digest-node-trigger:hover {
-  background: var(--surface-hover);
-}
-
-.digest-node-title {
+.digest-item-title {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* The document's own title change: a static heading, since there is no section to open. */
-.digest-document-heading {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 24px;
-  margin: -2px 0 0;
-  color: var(--ink-primary);
   font-size: 13px;
   font-weight: 600;
+  line-height: 20px;
+  color: var(--ink-primary);
 }
 
-.digest-document-heading svg {
-  flex-shrink: 0;
+.digest-item-title--deleted {
+  color: var(--ink-secondary);
+  text-decoration: line-through;
+  text-decoration-color: var(--ink-faint);
+}
+
+.digest-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 2px;
+  font-size: 12px;
+  line-height: 18px;
   color: var(--ink-muted);
 }
 
-.digest-tombstone-tag {
+.digest-item-facet {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink-secondary);
+}
+
+.digest-item-conflict {
   flex-shrink: 0;
-  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  margin-top: 0;
   padding: 0 6px;
   border-radius: var(--radius-xs);
-  background: var(--danger-bg);
-  color: var(--danger-ink);
+  background: var(--warning-bg);
+  color: var(--warning-ink);
   font-size: 11px;
   font-weight: 500;
-  line-height: 18px;
+}
+
+.digest-item-chevron {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--ink-faint);
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    color var(--transition-fast);
+}
+
+.digest-item-head:hover .digest-item-chevron {
+  color: var(--ink-muted);
+}
+
+.digest-item[data-open="true"] .digest-item-chevron {
+  transform: rotate(90deg);
+  color: var(--ink-muted);
+}
+
+/* Opening grows the row's details from nothing (grid rows 0fr → 1fr). */
+.digest-item-details {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--dur-menu) var(--ease-out),
+    visibility 0s linear var(--dur-menu);
+}
+
+.digest-item[data-open="true"] .digest-item-details {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition:
+    grid-template-rows var(--dur-menu) var(--ease-out),
+    visibility 0s;
+}
+
+.digest-item-details-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Indented to the title, past the rail. */
+.digest-item-details-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 8px 12px 21px;
 }
 
 .digest-node-path {
+  margin: 0;
   font-size: 12px;
-  color: var(--ink-muted);
+  color: var(--ink-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.digest-people-label {
+  color: var(--ink-muted);
+}
+
+.digest-people {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-primary);
+}
+
+.digest-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 500;
+}
+
+.digest-person--unknown {
+  color: var(--warning-ink);
+}
+
+.digest-notes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.digest-note {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border-strong);
+}
+
+.digest-note-text {
+  margin: 0;
+  font-family: var(--font-document);
+  letter-spacing: var(--document-letter-spacing);
+  word-spacing: var(--document-word-spacing);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-primary);
+  user-select: text;
+}
+
+.digest-note-author {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.digest-note-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.digest-item-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.digest-footnote {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-muted);
 }
 
 .digest-badge-row {
@@ -2566,6 +2741,11 @@ kbd {
   font-size: 12px;
   line-height: 1.5;
   color: var(--ink-muted);
+}
+
+.review-drawer-footer-note .mono-tabular {
+  font-size: 11px;
+  color: var(--ink-secondary);
 }
 
 .review-mark-btn {
