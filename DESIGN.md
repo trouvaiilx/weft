@@ -191,6 +191,10 @@ components:
     textColor: "{colors.ink-muted}"
     rounded: "{rounded.xs}"
     size: "24px"
+  doc-group:
+    backgroundColor: "transparent"
+    textColor: "{colors.ink-muted}"
+    padding: "2px 8px"
   digest-row:
     backgroundColor: "transparent"
     textColor: "{colors.ink-primary}"
@@ -427,6 +431,7 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
 ### Navigation
 - **Title bar (`40px`):** Weft mark (ink warp, teal weft), active document title in the drag region, ghost `LAN Sync` and `Settings`, `46px` Windows-style window controls with the red close hover.
 - **Sidebar:** sentence-case headings with `+`/`⋯`; documents show a file glyph and a mono unreviewed count; the outline has hairline indent guides, a rotating caret, surface-step selection, full arrow-key navigation and typeahead. Empty states offer the next action inline. The footer shows the live listen endpoint with a green dot (the signature detail) and the discovery mode.
+- **Pinned documents:** `Pin to top` in a document's menu (right-click or `⋯`) moves it into a `Pinned` group above the rest: a small muted label with a pin glyph, the pinned rows in their usual order, then a hairline and the other documents (`Other documents`). `Unpin` puts it back. Pins belong to this installation (`localStorage`, `weft.pinnedDocuments`), are never shared with peers, and are forgotten when the document is deleted. With nothing pinned the list looks as before.
 - **Sidebar width:** the sidebar's right edge is a window splitter (`role="separator"`, `aria-orientation="vertical"`, `aria-valuenow`/`min`/`max`, `Resize sidebar`). An `8px` hit strip centred on the hairline shows the `col-resize` cursor and, after `150ms` of hover, a `2px` neutral line (`--border-selected`; `--ink-muted` while dragging; the teal focus ring colour for keyboard focus). Drag it, or focus it and use `←`/`→` (`16px`; `Shift` `64px`), `Home`/`End`; double-click puts the default back (`264px`, `240px` in compact windows). The range is `200`–`480px`, kept in `localStorage` as `weft.sidebarWidth`. A narrow window holds the sidebar back so the editor keeps at least `400px`. While dragging, the whole window shows the resize cursor and nothing gets selected.
 - **Review digest width:** the open drawer's left edge is the same kind of splitter (`Resize review digest`, controlling `review-drawer`). It mirrors the sidebar's: dragging left or pressing `←` widens it, `→` narrows it; `Home`/`End` give the bounds and double-click the default (`360px`). The range is `280`–`560px`, kept as `weft.drawerWidth`. The editor still keeps at least `400px`: in a narrow window the drawer gives way first. The handle goes away while the drawer is collapsed.
 - **Settings (`Ctrl+,` or the title bar):** a centred `880×640` dialog over a dimmed, inert workspace, modelled on desktop settings windows. Left column: a search box (filters every setting by name and keywords across sections; `Esc` clears it first) and sections in three groups: Appearance · Accessibility | Profile · Review · Local network | Keyboard shortcuts · About. Right column: sentence-case group headings and `56px` rows (label, muted one-line description, control on the right).

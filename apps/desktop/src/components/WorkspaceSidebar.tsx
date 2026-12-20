@@ -18,11 +18,14 @@ import {
   Network,
   PanelLeft,
   Pencil,
+  Pin,
+  PinOff,
   Plus,
   Radio,
   Trash2,
 } from "lucide-react";
 import { getErrorMessage } from "../api/weftClient";
+import { splitPinnedDocuments } from "../pinnedDocuments";
 import type {
   DocumentId,
   DocumentSummary,
@@ -42,6 +45,9 @@ import { buildSectionMenu, type SectionMenuActions } from "./sectionMenu";
 
 interface WorkspaceSidebarProps {
   documents: DocumentSummary[];
+  /** Documents pinned to the top of the list, on this device. */
+  pinnedDocIds: readonly DocumentId[];
+  onTogglePin: (docId: DocumentId) => void;
   activeDocId: DocumentId | null;
   projectedTree: ProjectedTree | null;
   selectedNodeId: NodeId | null;
@@ -94,6 +100,8 @@ function isDeleteKey(event: ReactKeyboardEvent): boolean {
 
 export function WorkspaceSidebar({
   documents,
+  pinnedDocIds,
+  onTogglePin,
   activeDocId,
   projectedTree,
   selectedNodeId,
@@ -250,6 +258,7 @@ export function WorkspaceSidebar({
 
   function documentMenu(doc: DocumentSummary, trigger: HTMLElement): MenuEntry[] {
     const isActive = doc.doc_id === activeDocId;
+    const isPinned = pinnedDocIds.includes(doc.doc_id);
     const entries: MenuEntry[] = [];
     if (!isActive) {
       entries.push({
@@ -260,6 +269,12 @@ export function WorkspaceSidebar({
       });
     }
     entries.push(
+      {
+        id: "pin",
+        label: isPinned ? "Unpin" : "Pin to top",
+        icon: isPinned ? PinOff : Pin,
+        onSelect: () => onTogglePin(doc.doc_id),
+      },
       {
         id: "rename",
         label: "Rename…",
@@ -347,6 +362,154 @@ export function WorkspaceSidebar({
       returnFocus: trigger,
       ...position,
     });
+  }
+
+  const { pinnedDocs, otherDocs } = splitPinnedDocuments(documents, pinnedDocIds);
+
+  function renderDocRow(doc: DocumentSummary) {
+    const isActive = doc.doc_id === activeDocId;
+    const owner = `doc:${doc.doc_id}`;
+    const menuOpen = openOwner === owner;
+    const unreviewedCount =
+      typeof doc.review_state === "object" &&
+      "Unreviewed" in doc.review_state
+        ? doc.review_state.Unreviewed.unreviewed_change_count
+        : null;
+
+    if (renamingDocId === doc.doc_id) {
+      const inputId = `rename-doc-${doc.doc_id}`;
+      const errorId = `${inputId}-error`;
+      return (
+        <li
+          key={doc.doc_id}
+          className="doc-row doc-row--renaming"
+          data-active={isActive ? "true" : undefined}
+        >
+          <form
+            className="sidebar-inline-form doc-rename-form"
+            onSubmit={(event) => void handleRenameDoc(event, doc)}
+          >
+            <label htmlFor={inputId} className="sr-only">
+              Rename document
+            </label>
+            <input
+              ref={renameInputRef}
+              id={inputId}
+              type="text"
+              className="field-input field-input--compact"
+              value={renameDraft}
+              aria-invalid={renameError ? "true" : undefined}
+              aria-describedby={renameError ? errorId : undefined}
+              onChange={(e) => {
+                setRenameDraft(e.target.value);
+                if (renameError) setRenameError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (!submittingRename) finishRenamingDoc(doc.doc_id);
+                }
+              }}
+              disabled={submittingRename}
+            />
+            {renameError && (
+              <span id={errorId} className="inline-feedback-err" role="alert">
+                {renameError}
+              </span>
+            )}
+            <div className="sidebar-inline-form-actions">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={submittingRename}
+                onClick={() => finishRenamingDoc(doc.doc_id)}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary btn-sm"
+                disabled={submittingRename}
+              >
+                {submittingRename ? "Saving…" : "Rename"}
+              </button>
+            </div>
+          </form>
+        </li>
+      );
+    }
+
+    return (
+      <li
+        key={doc.doc_id}
+        className="doc-row"
+        data-active={isActive ? "true" : undefined}
+        data-menu-open={menuOpen ? "true" : undefined}
+        data-truncate-anchor=""
+      >
+        <button
+          ref={(el) => {
+            if (el) docRowRefs.current.set(doc.doc_id, el);
+            else docRowRefs.current.delete(doc.doc_id);
+          }}
+          type="button"
+          className="doc-list-item"
+          data-doc-id={doc.doc_id}
+          data-truncate-host=""
+          aria-current={isActive ? "true" : undefined}
+          aria-keyshortcuts={isMacPlatform() ? "F2 Meta+Backspace" : "F2 Delete"}
+          onClick={() => onOpenDocument(doc.doc_id)}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            openDocumentMenu(doc, event.currentTarget, event);
+          }}
+          onKeyDown={(event) => {
+            if (isMenuKey(event)) {
+              event.preventDefault();
+              openDocumentMenu(doc, event.currentTarget);
+            } else if (isRenameKey(event)) {
+              event.preventDefault();
+              startRenamingDoc(doc);
+            } else if (isDeleteKey(event)) {
+              event.preventDefault();
+              onRequestDeleteDocument(doc, event.currentTarget);
+            }
+          }}
+        >
+          <FileText size={16} aria-hidden="true" className="doc-list-icon" />
+          <span className="doc-list-title-text" data-truncate="">
+            {doc.title}
+          </span>
+
+          {studyMode === "Review" && unreviewedCount !== null && (
+            <span
+              className="doc-badge doc-badge--unreviewed"
+              data-review-badge="unreviewed"
+              title={`${unreviewedCount} unreviewed ${unreviewedCount === 1 ? "change" : "changes"}`}
+            >
+              <span className="sr-only">Unreviewed · </span>
+              {unreviewedCount}
+            </span>
+          )}
+
+          {studyMode === "Review" && doc.review_state === "Synced" && (
+            <span className="doc-badge doc-badge--synced">Synced</span>
+          )}
+        </button>
+        <button
+          type="button"
+          className="row-more"
+          aria-label="Document options"
+          title="More"
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          onClick={(event) => openDocumentMenu(doc, event.currentTarget)}
+        >
+          <MoreHorizontal size={16} aria-hidden="true" />
+        </button>
+      </li>
+    );
   }
 
   return (
@@ -459,153 +622,27 @@ export function WorkspaceSidebar({
             </button>
           </div>
         ) : (
-          <ul className="doc-list" aria-label="Document list">
-            {documents.map((doc) => {
-              const isActive = doc.doc_id === activeDocId;
-              const owner = `doc:${doc.doc_id}`;
-              const menuOpen = openOwner === owner;
-              const unreviewedCount =
-                typeof doc.review_state === "object" &&
-                "Unreviewed" in doc.review_state
-                  ? doc.review_state.Unreviewed.unreviewed_change_count
-                  : null;
-
-              if (renamingDocId === doc.doc_id) {
-                const inputId = `rename-doc-${doc.doc_id}`;
-                const errorId = `${inputId}-error`;
-                return (
-                  <li
-                    key={doc.doc_id}
-                    className="doc-row doc-row--renaming"
-                    data-active={isActive ? "true" : undefined}
-                  >
-                    <form
-                      className="sidebar-inline-form doc-rename-form"
-                      onSubmit={(event) => void handleRenameDoc(event, doc)}
-                    >
-                      <label htmlFor={inputId} className="sr-only">
-                        Rename document
-                      </label>
-                      <input
-                        ref={renameInputRef}
-                        id={inputId}
-                        type="text"
-                        className="field-input field-input--compact"
-                        value={renameDraft}
-                        aria-invalid={renameError ? "true" : undefined}
-                        aria-describedby={renameError ? errorId : undefined}
-                        onChange={(e) => {
-                          setRenameDraft(e.target.value);
-                          if (renameError) setRenameError(null);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === "Escape") {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            if (!submittingRename) finishRenamingDoc(doc.doc_id);
-                          }
-                        }}
-                        disabled={submittingRename}
-                      />
-                      {renameError && (
-                        <span id={errorId} className="inline-feedback-err" role="alert">
-                          {renameError}
-                        </span>
-                      )}
-                      <div className="sidebar-inline-form-actions">
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          disabled={submittingRename}
-                          onClick={() => finishRenamingDoc(doc.doc_id)}
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="submit"
-                          className="btn btn-primary btn-sm"
-                          disabled={submittingRename}
-                        >
-                          {submittingRename ? "Saving…" : "Rename"}
-                        </button>
-                      </div>
-                    </form>
-                  </li>
-                );
-              }
-
-              return (
-                <li
-                  key={doc.doc_id}
-                  className="doc-row"
-                  data-active={isActive ? "true" : undefined}
-                  data-menu-open={menuOpen ? "true" : undefined}
-                  data-truncate-anchor=""
-                >
-                  <button
-                    ref={(el) => {
-                      if (el) docRowRefs.current.set(doc.doc_id, el);
-                      else docRowRefs.current.delete(doc.doc_id);
-                    }}
-                    type="button"
-                    className="doc-list-item"
-                    data-doc-id={doc.doc_id}
-                    data-truncate-host=""
-                    aria-current={isActive ? "true" : undefined}
-                    aria-keyshortcuts={isMacPlatform() ? "F2 Meta+Backspace" : "F2 Delete"}
-                    onClick={() => onOpenDocument(doc.doc_id)}
-                    onContextMenu={(event) => {
-                      event.preventDefault();
-                      openDocumentMenu(doc, event.currentTarget, event);
-                    }}
-                    onKeyDown={(event) => {
-                      if (isMenuKey(event)) {
-                        event.preventDefault();
-                        openDocumentMenu(doc, event.currentTarget);
-                      } else if (isRenameKey(event)) {
-                        event.preventDefault();
-                        startRenamingDoc(doc);
-                      } else if (isDeleteKey(event)) {
-                        event.preventDefault();
-                        onRequestDeleteDocument(doc, event.currentTarget);
-                      }
-                    }}
-                  >
-                    <FileText size={16} aria-hidden="true" className="doc-list-icon" />
-                    <span className="doc-list-title-text" data-truncate="">
-                      {doc.title}
-                    </span>
-
-                    {studyMode === "Review" && unreviewedCount !== null && (
-                      <span
-                        className="doc-badge doc-badge--unreviewed"
-                        data-review-badge="unreviewed"
-                        title={`${unreviewedCount} unreviewed ${unreviewedCount === 1 ? "change" : "changes"}`}
-                      >
-                        <span className="sr-only">Unreviewed · </span>
-                        {unreviewedCount}
-                      </span>
-                    )}
-
-                    {studyMode === "Review" && doc.review_state === "Synced" && (
-                      <span className="doc-badge doc-badge--synced">Synced</span>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    className="row-more"
-                    aria-label="Document options"
-                    title="More"
-                    aria-haspopup="menu"
-                    aria-expanded={menuOpen}
-                    onClick={(event) => openDocumentMenu(doc, event.currentTarget)}
-                  >
-                    <MoreHorizontal size={16} aria-hidden="true" />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+          <>
+            {pinnedDocs.length > 0 && (
+              <div className="doc-group doc-group--pinned">
+                <h3 className="doc-group-label" id="pinned-docs-label">
+                  <Pin size={12} aria-hidden="true" />
+                  <span>Pinned</span>
+                </h3>
+                <ul className="doc-list" aria-labelledby="pinned-docs-label">
+                  {pinnedDocs.map(renderDocRow)}
+                </ul>
+              </div>
+            )}
+            {otherDocs.length > 0 && (
+              <ul
+                className="doc-list"
+                aria-label={pinnedDocs.length > 0 ? "Other documents" : "Document list"}
+              >
+                {otherDocs.map(renderDocRow)}
+              </ul>
+            )}
+          </>
         )}
       </section>
 
