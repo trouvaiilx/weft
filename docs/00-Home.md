@@ -315,6 +315,6 @@ related:
 - [x] Plan, scope amendment, `FR-035`/`FR-036`, `UC-040`..`UC-042`, `AC-048`..`AC-051`, `ADR-0010`, `WBS-5.7`, `M7a.2`, `RISK-14`, planned `TEST-054`..`TEST-059` and `SRC-29`..`SRC-33` recorded (Task 1).
 - [x] Phase A: TipTap body editor over plain text, with find highlights, the text menu and remote edits that keep the caret (Task 2, `b382af0`).
 - [x] Phase C core: rich body model in `weft-core` (marks, blocks, plain projection, validation) (Task 3, `c46e04f`).
-- [x] Review: `formatting changed` on edit entries, diff corpus Category H and formatting actions in the convergence property test (Task 4).
-- [ ] Desktop: rich body IPC, format toolbar, link editor and links opened in the system browser (Task 5).
+- [x] Review: `formatting changed` on edit entries, diff corpus Category H and formatting actions in the convergence property test (Task 4, `db1603d`).
+- [x] Desktop: rich body IPC, format toolbar, link editor and links opened in the system browser (Task 5).
 - [ ] As-built docs, all gates, browser preview check and a new frozen Stage 6 code baseline replacing `7a6ef26` (Task 6).

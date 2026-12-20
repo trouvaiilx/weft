@@ -134,6 +134,7 @@ The `body` field stays one `ObjType::Text` per node. A body is in one of two for
 - `ProjectedNode.body: String` stays the plain text of every node: for a rich body, block texts joined by `\n` (hard breaks stay `\n`). Find, digest excerpts, `weft-eval` and tombstones use it, so their behaviour on plain bodies is unchanged.
 - `ProjectedNode.body_blocks: Option<Vec<BodyBlock>>` is `None` for a plain body and holds the block list for a rich body. A body is read as rich only when its text contains `U+FFFC` and `spans()` reports a block marker, so a plain body containing a literal `U+FFFC` stays plain.
 - The frontend's offset mapping (`richText.ts`) mirrors this projection exactly; shared fixtures test both sides.
+- *As built (Task 5):* the shared fixtures are `crates/weft-core/tests/fixtures/rich_text_fixtures.json`, read by `rich_text_tests.rs` (through Automerge and back, after save and reload) and by `rich_text.test.ts` (through ProseMirror and back, with every plain offset mapped to its character). Blocks whose containers ProseMirror cannot rebuild exactly (a paragraph whose list item parent is not open, a list item two levels deep with none above it) keep their text and order and lose only that nesting, so the plain projection never changes.
 
 ### 5. Review (`FR-036`, `UC-042`, `AC-051`)
 
@@ -146,6 +147,7 @@ The `body` field stays one `ObjType::Text` per node. A body is in one of two for
 
 - A plain click places the caret. Ctrl+click (Cmd+click on macOS), or the link popover's Open button, opens the target in the system browser through `tauri-plugin-opener` `2.7.3` (`openUrl`, `[SRC-33]`). The capability grants `opener:allow-open-url` scoped to `http://*`, `https://*` and `mailto:*` only. The browser preview uses `window.open(url, "_blank", "noopener,noreferrer")`.
 - The link popover (`Mod+K`) accepts only `http`, `https` and `mailto`; `weft-core` validates the same rule (§3).
+- *As built (Task 5):* the link editor is a non-modal dialog under the toolbar. With nothing selected it inserts the address as linked text. The editor's schema applies the same rule, so HTML pasted or inserted with any other link keeps the text without the link. Links render with `rel="noopener noreferrer nofollow"` and no `target`, and every click on one is kept from navigating the app window.
 
 ### 7. Compatibility
 

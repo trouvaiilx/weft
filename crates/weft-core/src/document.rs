@@ -269,9 +269,9 @@ impl WeftDocument {
         ensure_live_node(&tree, node_id)?;
         let node = &tree.nodes[&node_id];
         if node.body_blocks.is_some() {
-            return Err(WeftError::InvalidOperation(format!(
-                "node {node_id} has formatted text; edit it as blocks"
-            )));
+            return Err(WeftError::InvalidOperation(
+                "node body has formatting; edit it as blocks".into(),
+            ));
         }
 
         let normalized = normalize_line_endings(new_body);

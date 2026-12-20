@@ -124,7 +124,7 @@ related:
 
 ## 13. Standalone Browser Preview Fixture (`window.__TAURI_INTERNALS__` Absent)
 
-- **Preview Mock Isolated Outside Tauri Runtime (`Confirmed`):** In `apps/desktop/src/api/weftClient.ts`, `callCommand`, `pickExportPath`, `pickImportPath`, and window controls fall back to in-memory `apps/desktop/src/api/previewMock.ts` strictly when `window.__TAURI_INTERNALS__` is absent—used only for headless browser UI inspection (`vite preview` + `.impeccable/review/*.png` captures) and standalone browser preview. Inside Tauri (`__TAURI_INTERNALS__` present), all 22 IPC commands delegate to `weft-desktop` (`weft-core` / `weft-sync`), and `previewMock.ts` is never used for empirical correctness, sync, or Stage 7 results.
+- **Preview Mock Isolated Outside Tauri Runtime (`Confirmed`):** In `apps/desktop/src/api/weftClient.ts`, `callCommand`, `pickExportPath`, `pickImportPath`, and window controls fall back to in-memory `apps/desktop/src/api/previewMock.ts` strictly when `window.__TAURI_INTERNALS__` is absent—used only for headless browser UI inspection (`vite preview` + `.impeccable/review/*.png` captures) and standalone browser preview. Inside Tauri (`__TAURI_INTERNALS__` present), all 25 IPC commands (Stage 6e count) delegate to `weft-desktop` (`weft-core` / `weft-sync`), and `previewMock.ts` is never used for empirical correctness, sync, or Stage 7 results.
 
 ---
 

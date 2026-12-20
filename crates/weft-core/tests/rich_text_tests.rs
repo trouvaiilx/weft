@@ -492,3 +492,44 @@ fn heads_type_is_still_a_change_hash_list() {
     let heads: Vec<ChangeHash> = doc.heads();
     assert!(doc.project_tree(Some(&heads)).is_ok());
 }
+
+/// The fixtures `apps/desktop/src/__tests__/rich_text.test.ts` also checks, so `richText.ts` and
+/// `rich_text` agree on blocks and the plain projection (`TEST-058`).
+#[test]
+fn shared_fixtures_round_trip_through_automerge() {
+    #[derive(serde::Deserialize)]
+    struct Fixture {
+        name: String,
+        plain: String,
+        blocks: Vec<BodyBlock>,
+    }
+    let fixtures: Vec<Fixture> =
+        serde_json::from_str(include_str!("fixtures/rich_text_fixtures.json")).unwrap();
+    assert!(fixtures.len() >= 8);
+    for fixture in fixtures {
+        assert_eq!(
+            plain_text(&fixture.blocks),
+            fixture.plain,
+            "{}",
+            fixture.name
+        );
+        assert_eq!(
+            normalize_blocks(&fixture.blocks).unwrap(),
+            fixture.blocks,
+            "{} is already normalized",
+            fixture.name
+        );
+        let (mut doc, id) = doc_with_body("");
+        doc.edit_node_body_blocks(id, &fixture.blocks).unwrap();
+        doc.flush_commit().unwrap();
+        let reopened = WeftDocument::open_document(doc.doc_id(), &doc.save(), actor(7)).unwrap();
+        let node = reopened.project_tree(None).unwrap().nodes[&id].clone();
+        assert_eq!(node.body, fixture.plain, "{}", fixture.name);
+        let expected = if is_plain_content(&fixture.blocks) {
+            None
+        } else {
+            Some(fixture.blocks.clone())
+        };
+        assert_eq!(node.body_blocks, expected, "{}", fixture.name);
+    }
+}

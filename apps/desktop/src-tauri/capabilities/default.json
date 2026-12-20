@@ -11,6 +11,10 @@
     "core:window:allow-start-dragging",
     "core:window:allow-is-maximized",
     "core:webview:allow-set-webview-zoom",
-    "dialog:default"
+    "dialog:default",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "http://*" }, { "url": "https://*" }, { "url": "mailto:*" }]
+    }
   ]
 }

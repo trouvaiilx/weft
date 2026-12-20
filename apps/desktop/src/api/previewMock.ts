@@ -1,4 +1,7 @@
+import { isAllowedLink } from "../links";
+import { MAX_PARENTS, plainText, projectWrite } from "../richText";
 import type {
+  BodyBlock,
   CheckpointId,
   DiffDigest,
   DiscoveredPeer,
@@ -13,6 +16,62 @@ import type {
   SyncSessionOutcome,
   WorkspaceSnapshot,
 } from "../types/ipc";
+
+/** A formatted sample section (Stage 6e): a heading, marks, a nested list, a quote and a link. */
+const SAMPLE_RICH_BODY: BodyBlock[] = [
+  {
+    type: "paragraph",
+    parents: [],
+    spans: [
+      { text: "Nodes maintain ", marks: {} },
+      { text: "explicit parent pointers", marks: { bold: true } },
+      { text: ", fractional order keys, and recoverable tombstones.", marks: {} },
+    ],
+  },
+  { type: "heading", level: 2, parents: [], spans: [{ text: "Cycles", marks: {} }] },
+  {
+    type: "unordered-list-item",
+    parents: [],
+    spans: [
+      { text: "Concurrent parent cycles resolve deterministically by ", marks: {} },
+      { text: "ChangeHash", marks: { code: true } },
+      { text: " tie-breaking.", marks: {} },
+    ],
+  },
+  {
+    type: "unordered-list-item",
+    parents: ["unordered-list-item"],
+    spans: [{ text: "Child subtrees are never dropped.", marks: {} }],
+  },
+  {
+    type: "paragraph",
+    parents: ["blockquote"],
+    spans: [
+      { text: "See the ", marks: { italic: true } },
+      { text: "Automerge documentation", marks: { italic: true, link: "https://automerge.org/docs/hello/" } },
+      { text: ".", marks: { italic: true } },
+    ],
+  },
+];
+
+/** The checks `weft_core::rich_text::normalize_blocks` makes, with the app's messages. */
+function checkBlocks(blocks: BodyBlock[]): void {
+  const refuse = (message: string) => {
+    throw { code: "InvalidOperation", message, recoverable: true };
+  };
+  for (const block of blocks) {
+    if (block.type === "heading" && !(block.level && block.level >= 1 && block.level <= 3)) {
+      refuse("A heading needs a level from 1 to 3.");
+    }
+    if (block.type !== "heading" && block.level !== undefined) refuse("Only a heading has a level.");
+    if (block.parents.length > MAX_PARENTS) refuse("A block can be nested at most 6 levels deep.");
+    for (const span of block.spans) {
+      if (span.marks.link !== undefined && !isAllowedLink(span.marks.link)) {
+        refuse("A link must be a web (http, https) or email (mailto) address of at most 2,048 characters.");
+      }
+    }
+  }
+}
 
 interface PreviewState {
   profile: LocalProfile | null;
@@ -107,7 +166,8 @@ function createDefaultPreviewState(): PreviewState {
               raw_parent_id: nOverview,
               order_key: "a0",
               title: "1.1 Automerge Move-Tree Model",
-              body: "Nodes maintain explicit parent pointers, fractional order keys, and recoverable tombstones.\n\nConcurrent parent cycles resolve deterministically by ChangeHash tie-breaking without dropping child subtrees.",
+              body: plainText(SAMPLE_RICH_BODY),
+              body_blocks: SAMPLE_RICH_BODY,
               children: [],
               rescued: false,
               cycle_broken: false,
@@ -509,8 +569,23 @@ export const previewMock = {
 
   async editNodeBody(docId: DocumentId, nodeId: NodeId, body: string): Promise<void> {
     const node = state.trees[docId]?.nodes[nodeId];
+    if (node?.body_blocks) {
+      throw {
+        code: "InvalidOperation",
+        message: "This section has formatting; edit it in the section editor.",
+        recoverable: true,
+      };
+    }
     if (node) {
       node.body = body;
+    }
+  },
+
+  async editNodeBodyBlocks(docId: DocumentId, nodeId: NodeId, blocks: BodyBlock[]): Promise<void> {
+    checkBlocks(blocks);
+    const node = state.trees[docId]?.nodes[nodeId];
+    if (node) {
+      Object.assign(node, projectWrite(!!node.body_blocks, blocks));
     }
   },
 

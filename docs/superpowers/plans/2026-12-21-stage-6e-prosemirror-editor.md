@@ -78,12 +78,12 @@
 
 **Files:** `apps/desktop/src-tauri/{Cargo.toml,capabilities/default.json,src/commands.rs,src/lib.rs,tests/ipc_smoke_tests.rs}`, `Cargo.lock`, `apps/desktop/package.json`, `apps/desktop/pnpm-lock.yaml`, `apps/desktop/src/{App.tsx,richText.ts,links.ts,api/weftClient.ts,api/previewMock.ts,types/ipc.ts}`, `apps/desktop/src/components/{BodyEditor.tsx,FormatToolbar.tsx,LinkEditor.tsx,NodeEditor.tsx,ReviewDigestPanel.tsx}`, `apps/desktop/src/styles/app.css`, `apps/desktop/src/__tests__/*`.
 
-- [ ] `edit_node_body_blocks` command (cancels the debounce timer like `edit_node_body`), `weftClient.editNodeBodyBlocks`, `previewMock` formatted sample sections, IPC types.
-- [ ] `richText.ts`: blocks ↔ ProseMirror JSON (lists and quotes nest by `parents`), plain projection and offset mapping identical to `weft-core`; round-trip tests.
-- [ ] Rich `BodyEditor` schema (StarterKit without code blocks, rules, underline; `Link` with `autolink: false`, `openOnClick: false`); edits sent as block lists through the per-node queue.
-- [ ] `FormatToolbar`: block style (Paragraph, Heading 1–3), bold, italic, strikethrough, code, link, bulleted list, numbered list, quote, indent, outdent; `aria-pressed`; keyboard shortcuts listed in tooltips.
-- [ ] `LinkEditor` popover (`Mod+K`): `http`, `https` and `mailto` only; Remove link. Ctrl/Cmd+click opens through `tauri-plugin-opener` (`opener:allow-open-url` scoped to `http://*`, `https://*`, `mailto:*`); the browser preview uses `window.open` with `noopener`.
-- [ ] Review card shows "Formatting changed" on `Edit` entries.
+- [x] `edit_node_body_blocks` command (cancels the debounce timer like `edit_node_body`), `weftClient.editNodeBodyBlocks`, `previewMock` formatted sample sections, IPC types.
+- [x] `richText.ts`: blocks ↔ ProseMirror JSON (lists and quotes nest by `parents`), plain projection and offset mapping identical to `weft-core`; round-trip tests.
+- [x] Rich `BodyEditor` schema (StarterKit without code blocks, rules, underline; `Link` with `autolink: false`, `openOnClick: false`); edits sent as block lists through the per-node queue.
+- [x] `FormatToolbar`: block style (Paragraph, Heading 1–3), bold, italic, strikethrough, code, link, bulleted list, numbered list, quote, indent, outdent; `aria-pressed`; keyboard shortcuts listed in tooltips.
+- [x] `LinkEditor` popover (`Mod+K`): `http`, `https` and `mailto` only; Remove link. Ctrl/Cmd+click opens through `tauri-plugin-opener` (`opener:allow-open-url` scoped to `http://*`, `https://*`, `mailto:*`); the browser preview uses `window.open` with `noopener`.
+- [x] Review card shows "Formatting changed" on `Edit` entries.
 
 ### Task 6: As-built docs, gates, browser verification and new baseline
 

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setBodyText } from "../test/bodyEditor";
 import type {
+  BodyBlock,
   DiffDigest,
   DiscoveredPeer,
   DocumentSummary,
@@ -56,6 +57,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
   save: saveDialogMock,
 }));
 
+import { plainBlocks, projectWrite } from "../richText";
 import { App } from "../App";
 import { previewMock, resetPreviewMock } from "../api/previewMock";
 import { ReviewDigestPanel } from "../components/ReviewDigestPanel";
@@ -405,10 +407,10 @@ function buildRichReviewAndSyncFixture(options?: {
           currentMode = args?.mode as StudyMode;
           return currentMode;
         }
-        case "edit_node_body": {
-          const nodeId = String(args?.nodeId);
-          if (treeDoc1.nodes[nodeId]) {
-            treeDoc1.nodes[nodeId].body = String(args?.body ?? "");
+        case "edit_node_body_blocks": {
+          const node = treeDoc1.nodes[String(args?.nodeId)];
+          if (node) {
+            Object.assign(node, projectWrite(!!node.body_blocks, args?.blocks as BodyBlock[]));
           }
           return undefined;
         }
@@ -552,10 +554,10 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
     const bodyInput = screen.getByLabelText(/node content/i);
     setBodyText(bodyInput, "Edited while in SilentMerge");
     await waitFor(() => {
-      expect(invokeMock).toHaveBeenCalledWith("edit_node_body", {
+      expect(invokeMock).toHaveBeenCalledWith("edit_node_body_blocks", {
         docId: fixture.doc1,
         nodeId: fixture.nRoot,
-        body: "Edited while in SilentMerge",
+        blocks: plainBlocks("Edited while in SilentMerge"),
       });
     });
 
@@ -971,10 +973,10 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
     const bodyInput = screen.getByLabelText(/node content/i);
     setBodyText(bodyInput, "Authoring stays responsive after peer errors.");
     await waitFor(() => {
-      expect(invokeMock).toHaveBeenCalledWith("edit_node_body", {
+      expect(invokeMock).toHaveBeenCalledWith("edit_node_body_blocks", {
         docId: fixture.doc1,
         nodeId: fixture.nRoot,
-        body: "Authoring stays responsive after peer errors.",
+        blocks: plainBlocks("Authoring stays responsive after peer errors."),
       });
     });
   });
@@ -1202,5 +1204,58 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
     });
     void fixture;
     appRender.unmount();
+  });
+
+  it("reports a formatting change as part of an edit, showing unchanged text once (FR-036, AC-051)", () => {
+    const entry = (nodeId: string, title: string, before: string, after: string): DiffDigest["entries"][number] => ({
+      node_id: nodeId,
+      display_title: title,
+      is_tombstoned: false,
+      current_path: [title],
+      facets: [{ Edit: { before_excerpt: before, after_excerpt: after, formatting_changed: true } }],
+      contributors: [],
+      is_compound_or_conflict: false,
+      rationales: ["NotProvided"],
+    });
+    const digest: DiffDigest = {
+      doc_id: "doc-f",
+      from_heads: ["h0"],
+      target_heads: ["h1"],
+      solo_local_nodes_excluded: 0,
+      entries: [
+        entry("n-format", "Styled only", "Same words.", "Same words."),
+        entry("n-both", "Styled and edited", "Old words.", "New words."),
+      ],
+    };
+    render(
+      <ReviewDigestPanel
+        docId="doc-f"
+        digest={digest}
+        tree={null}
+        collapsed={false}
+        onToggleCollapsed={() => {}}
+        onSelectNode={() => {}}
+        onInspectTombstone={() => {}}
+        onMarkReviewed={async () => {}}
+      />
+    );
+    const open = (name: RegExp) => {
+      const head = screen.getByRole("button", { name });
+      fireEvent.click(head);
+      return document.getElementById(head.getAttribute("aria-controls") ?? "")!;
+    };
+
+    const styled = open(/styled only/i);
+    expect(within(styled).getByText("Formatting changed; the text is the same")).toBeInTheDocument();
+    expect(within(styled).getAllByText("Same words.")).toHaveLength(1);
+    expect(within(styled).queryByText("Before")).not.toBeInTheDocument();
+
+    const both = open(/styled and edited/i);
+    expect(within(both).getByText("Formatting changed")).toBeInTheDocument();
+    expect(within(both).getByText("Old words.")).toBeInTheDocument();
+    expect(within(both).getByText("New words.")).toBeInTheDocument();
+
+    // Still one of the five categories: the Edit filter shows both rows.
+    expect(screen.getAllByText("Edited").length).toBeGreaterThanOrEqual(2);
   });
 });

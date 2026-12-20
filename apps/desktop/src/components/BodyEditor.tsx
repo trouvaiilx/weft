@@ -1,30 +1,28 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Extension } from "@tiptap/core";
 import { EditorContent, useEditor } from "@tiptap/react";
-import StarterKit from "@tiptap/starter-kit";
 import { Placeholder } from "@tiptap/extensions";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Node as PMNode } from "@tiptap/pm/model";
+import { bodyExtensions } from "../bodySchema";
 import { registerBodyEditor } from "../bodyEditorRegistry";
 import { findOccurrences } from "../find";
-import {
-  docToPlain,
-  leafText,
-  minimalReplace,
-  normalizeBody,
-  plainOffsetToPos,
-  plainSlice,
-  plainToDoc,
-  plainToJSON,
-} from "../plainBody";
+import { openLink } from "../links";
+import { docToPlain, leafText, minimalReplace, plainOffsetToPos, plainSlice } from "../plainBody";
+import { blocksToJSON, docToBlocks } from "../richText";
+import type { BodyBlock } from "../types/ipc";
+import { FormatToolbar } from "./FormatToolbar";
+import { LinkEditor } from "./LinkEditor";
 
 /**
- * The section body editor (Stage 6e, ADR-0010): TipTap on ProseMirror over
- * the plain body string, one paragraph per line.
+ * The section body editor (Stage 6e, ADR-0010): TipTap on ProseMirror with
+ * headings, lists, quotes, inline formats and links, above a formatting
+ * toolbar.
  *
- * Local edits go out through `onChange` as the whole plain body, as the
- * textarea did. A new `value` from outside (a peer's merged edit, a refresh)
+ * The body is a list of blocks (`richText.ts`; a plain body reads as one
+ * paragraph per line). Local edits go out through `onChange` as the whole
+ * block list. A new `value` from outside (a peer's merged edit, a refresh)
  * is applied as one minimal replace step kept out of the undo history, so
  * the caret stays where it was and Undo only undoes the user's own typing.
  */
@@ -83,19 +81,27 @@ const FindHighlightsExtension = Extension.create({
   },
 });
 
-/** Shift+Enter starts a new line too: a plain body has no other kind of line break. */
-const PlainLineBreaks = Extension.create({
-  name: "weftPlainLineBreaks",
+/** `Mod+K` opens the link editor; the handler is set by the component. */
+const LinkShortcut = Extension.create<{ open: { current: () => void } }>({
+  name: "weftLinkShortcut",
+  addOptions() {
+    return { open: { current: () => {} } };
+  },
   addKeyboardShortcuts() {
-    return { "Shift-Enter": ({ editor }) => editor.commands.splitBlock() };
+    return {
+      "Mod-k": () => {
+        this.options.open.current();
+        return true;
+      },
+    };
   },
 });
 
 export interface BodyEditorProps {
-  /** The body as the app holds it (the draft while an edit is saving). */
-  value: string;
-  /** Called with the whole plain body after each local edit. */
-  onChange: (body: string) => void;
+  /** The body as blocks, as the app holds it (the draft while an edit is saving). */
+  value: BodyBlock[];
+  /** Called with the whole body, as blocks, after each local edit. */
+  onChange: (blocks: BodyBlock[]) => void;
   placeholder: string;
   /** Find-in-document matches to tint, with the current one (an index into the matches), or null. */
   find: { query: string; current: number | null } | null;
@@ -104,34 +110,19 @@ export interface BodyEditorProps {
 export function BodyEditor({ value, onChange, placeholder, find }: BodyEditorProps) {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const [linkEditorOpen, setLinkEditorOpen] = useState(false);
+  const openLinkEditorRef = useRef<() => void>(() => {});
+  openLinkEditorRef.current = () => setLinkEditorOpen(true);
 
   const editor = useEditor({
     injectCSS: false,
     extensions: [
-      StarterKit.configure({
-        blockquote: false,
-        bold: false,
-        bulletList: false,
-        code: false,
-        codeBlock: false,
-        gapcursor: false,
-        hardBreak: false,
-        heading: false,
-        horizontalRule: false,
-        italic: false,
-        listItem: false,
-        listKeymap: false,
-        link: false,
-        orderedList: false,
-        strike: false,
-        trailingNode: false,
-        underline: false,
-      }),
+      ...bodyExtensions(),
       Placeholder.configure({ placeholder }),
       FindHighlightsExtension,
-      PlainLineBreaks,
+      LinkShortcut.configure({ open: openLinkEditorRef }),
     ],
-    content: plainToJSON(value),
+    content: blocksToJSON(value),
     editorProps: {
       attributes: {
         id: "node-body-editor",
@@ -141,20 +132,33 @@ export function BodyEditor({ value, onChange, placeholder, find }: BodyEditorPro
         "aria-label": "Node content",
         spellcheck: "true",
       },
-      // Pasted text arrives as plain text, one paragraph per line, blank lines kept.
-      handlePaste(view, event) {
-        const text = event.clipboardData?.getData("text/plain");
-        if (!text) return false;
-        view.dispatch(view.state.tr.replaceSelection(plainSlice(view.state.schema, text)).scrollIntoView());
-        return true;
-      },
+      // Formatted text pasted from a section keeps what this schema can hold; plain text
+      // arrives one paragraph per line, blank lines kept.
       clipboardTextParser: (text, $context) => plainSlice($context.doc.type.schema, text),
       clipboardTextSerializer: (slice) =>
         slice.content.textBetween(0, slice.content.size, "\n", leafText),
+      handleDOMEvents: {
+        // A link never navigates the app window. A plain click places the caret;
+        // Ctrl+click (Cmd+click on macOS) opens it in the system browser.
+        click(_view, event) {
+          const anchor = (event.target as HTMLElement | null)?.closest?.("a[href]");
+          if (!anchor) return false;
+          event.preventDefault();
+          if (event.ctrlKey || event.metaKey) {
+            void openLink(anchor.getAttribute("href") ?? "");
+            return true;
+          }
+          return false;
+        },
+        auxclick(_view, event) {
+          if ((event.target as HTMLElement | null)?.closest?.("a[href]")) event.preventDefault();
+          return false;
+        },
+      },
     },
     onUpdate({ editor: current, transaction }) {
       if (transaction.getMeta(EXTERNAL)) return;
-      onChangeRef.current(docToPlain(current.state.doc));
+      onChangeRef.current(docToBlocks(current.state.doc));
     },
   });
 
@@ -180,12 +184,14 @@ export function BodyEditor({ value, onChange, placeholder, find }: BodyEditorPro
   // A body that changed outside the editor replaces only the part that differs.
   useEffect(() => {
     if (editor.isDestroyed) return;
-    const next = normalizeBody(value);
-    if (docToPlain(editor.state.doc) === next) return;
-    const tr = minimalReplace(editor.state, plainToDoc(editor.schema, next));
+    const next = editor.schema.nodeFromJSON(blocksToJSON(value));
+    if (next.eq(editor.state.doc)) return;
+    const tr = minimalReplace(editor.state, next);
     if (!tr) return;
     editor.view.dispatch(tr.setMeta("addToHistory", false).setMeta(EXTERNAL, true));
   }, [editor, value]);
+
+  const closeLinkEditor = useCallback(() => setLinkEditorOpen(false), []);
 
   const query = find?.query ?? "";
   const current = find?.current ?? null;
@@ -204,5 +210,17 @@ export function BodyEditor({ value, onChange, placeholder, find }: BodyEditorPro
     }
   }, [editor, query, current]);
 
-  return <EditorContent editor={editor} className="editor-body-content" />;
+  return (
+    <>
+      <div className="format-toolbar-wrap">
+        <FormatToolbar
+          editor={editor}
+          linkEditorOpen={linkEditorOpen}
+          onEditLink={() => setLinkEditorOpen(true)}
+        />
+        {linkEditorOpen && <LinkEditor editor={editor} onClose={closeLinkEditor} />}
+      </div>
+      <EditorContent editor={editor} className="editor-body-content" />
+    </>
+  );
 }
