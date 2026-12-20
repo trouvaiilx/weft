@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use tauri::State;
 use weft_core::{
-    CheckpointId, DiffDigest, DocumentId, DocumentSummary, LocalProfile, NodeId, PeerAddress,
-    ProjectedTree, SharedDocSummary, SyncSessionOutcome, WeftError, WeftService,
+    BodyBlock, CheckpointId, DiffDigest, DocumentId, DocumentSummary, LocalProfile, NodeId,
+    PeerAddress, ProjectedTree, SharedDocSummary, SyncSessionOutcome, WeftError, WeftService,
 };
 use weft_sync::{format_endpoint, DiscoveredPeer, MdnsDiscovery};
 
@@ -182,6 +182,26 @@ pub fn edit_node_body_impl(
             .lock()
             .map_err(|_| IpcError::internal_lock("edit_node_body"))?;
         svc.edit_node_body(doc_id, node_id, &body)?;
+    }
+    state.schedule_debounced_flush(doc_id);
+    Ok(())
+}
+
+/// Writes a node's body as blocks with formatting and schedules the same ~600ms debounced
+/// auto-commit as `edit_node_body_impl` (Stage 6e, `FR-035`, `ADR-0010` §3). Invalid blocks
+/// are refused by `weft-core` before anything is written.
+pub fn edit_node_body_blocks_impl(
+    state: &AppState,
+    doc_id: DocumentId,
+    node_id: NodeId,
+    blocks: Vec<BodyBlock>,
+) -> Result<(), IpcError> {
+    {
+        let mut svc = state
+            .service
+            .lock()
+            .map_err(|_| IpcError::internal_lock("edit_node_body_blocks"))?;
+        svc.edit_node_body_blocks(doc_id, node_id, &blocks)?;
     }
     state.schedule_debounced_flush(doc_id);
     Ok(())
@@ -609,6 +629,16 @@ pub fn edit_node_body(
     state: State<'_, AppState>,
 ) -> Result<(), IpcError> {
     edit_node_body_impl(&state, doc_id, node_id, body)
+}
+
+#[tauri::command]
+pub fn edit_node_body_blocks(
+    doc_id: DocumentId,
+    node_id: NodeId,
+    blocks: Vec<BodyBlock>,
+    state: State<'_, AppState>,
+) -> Result<(), IpcError> {
+    edit_node_body_blocks_impl(&state, doc_id, node_id, blocks)
 }
 
 #[tauri::command]

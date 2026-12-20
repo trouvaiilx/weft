@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bodyText, selectBodyText, setBodyText } from "../test/bodyEditor";
 import type {
+  BodyBlock,
   DocumentSummary,
   ProjectedTree,
   StudyMode,
@@ -54,6 +55,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
   save: saveDialogMock,
 }));
 
+import { plainBlocks, plainText, projectWrite } from "../richText";
 import { App } from "../App";
 
 function buildFixtureState(overrides?: {
@@ -287,10 +289,10 @@ function buildFixtureState(overrides?: {
         }
         return newId;
       }
-      case "edit_node_body": {
+      case "edit_node_body_blocks": {
         const docId = String(args?.docId);
-        const nodeId = String(args?.nodeId);
-        trees[docId].nodes[nodeId].body = String(args?.body ?? "");
+        const node = trees[docId].nodes[String(args?.nodeId)];
+        Object.assign(node, projectWrite(!!node.body_blocks, args?.blocks as BodyBlock[]));
         return undefined;
       }
       case "rename_node": {
@@ -652,10 +654,10 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     const bodyInput = screen.getByLabelText(/node content/i);
     setBodyText(bodyInput, "Updated body text.");
     await waitFor(() => {
-      expect(invokeMock).toHaveBeenCalledWith("edit_node_body", {
+      expect(invokeMock).toHaveBeenCalledWith("edit_node_body_blocks", {
         docId: fixture.doc1,
         nodeId: fixture.nodeRootA,
-        body: "Updated body text.",
+        blocks: plainBlocks("Updated body text."),
       });
     });
 
@@ -847,7 +849,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     }
   });
 
-  it("prevents rapid edit_node_body clobbering, surfaces failed saves, and reconciles auto-commit status after 700ms", async () => {
+  it("prevents rapid edit_node_body_blocks clobbering, surfaces failed saves, and reconciles auto-commit status after 700ms", async () => {
     const fixture = buildFixtureState({ studyMode: "Review" });
     const baseImpl = invokeMock.getMockImplementation()!;
     const deferredBodyEdits: Array<{
@@ -859,8 +861,8 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     let backendDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
     invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
-      if (cmd === "edit_node_body") {
-        const body = String(args?.body ?? "");
+      if (cmd === "edit_node_body_blocks") {
+        const body = plainText(args?.blocks as BodyBlock[]);
         return new Promise<void>((resolve, reject) => {
           deferredBodyEdits.push({
             body,
@@ -934,13 +936,13 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     expect(bodyText(bodyInput)).toBe("AB");
     expect(screen.queryByText("Auto-commit pending")).not.toBeInTheDocument();
     expect(screen.getByText("Saved locally")).toBeInTheDocument();
-    expect(invokeMock).toHaveBeenCalledWith("edit_node_body", {
+    expect(invokeMock).toHaveBeenCalledWith("edit_node_body_blocks", {
       docId: fixture.doc1,
       nodeId: fixture.nodeRootA,
-      body: "AB",
+      blocks: plainBlocks("AB"),
     });
 
-    // (b) Rejecting edit_node_body preserves draftBody and does NOT fall back to "Synced to local store"
+    // (b) Rejecting edit_node_body_blocks preserves draftBody and does NOT fall back to "Synced to local store"
     const countBeforeReject = deferredBodyEdits.length;
     setBodyText(bodyInput, "ABC");
     expect(bodyText(bodyInput)).toBe("ABC");
@@ -2061,7 +2063,8 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     await waitFor(() =>
       expect(within(sidebarAgain).queryByRole("list", { name: /pinned/i })).toBeNull()
     );
-    expect(localStorage.getItem("weft.pinnedDocuments")).toBeNull();
+    // The pin list is written in an effect after the render that hides it.
+    await waitFor(() => expect(localStorage.getItem("weft.pinnedDocuments")).toBeNull());
 
     // Deleting a pinned document forgets its pin.
     const archButton = within(sidebarAgain).getByRole("button", { name: /architecture spec/i });
@@ -2077,7 +2080,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       expect(invokeMock).toHaveBeenCalledWith("delete_document", { docId: fixture.doc1 });
       expect(within(sidebarAgain).queryByRole("list", { name: /pinned/i })).toBeNull();
     });
-    expect(localStorage.getItem("weft.pinnedDocuments")).toBeNull();
+    await waitFor(() => expect(localStorage.getItem("weft.pinnedDocuments")).toBeNull());
   });
 
   it("confirms a saved checkpoint, then lets the confirmation fade after a few seconds", async () => {

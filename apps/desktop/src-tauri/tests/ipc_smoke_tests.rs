@@ -4,17 +4,17 @@ use std::time::Duration;
 
 use uuid::Uuid;
 use weft_core::{
-    DocumentId, FsLocalStore, PeerAddress, RationaleStatus, ReviewState, SemanticFacet, WeftError,
-    WeftService,
+    BlockType, BodyBlock, DocumentId, FsLocalStore, InlineMarks, InlineSpan, PeerAddress,
+    RationaleStatus, ReviewState, SemanticFacet, WeftError, WeftService,
 };
 use weft_desktop::commands::{
     add_node_impl, add_rationale_checkpoint_impl, compute_digest_impl, create_document_impl,
-    delete_document_impl, delete_node_subtree_impl, edit_node_body_impl, export_weft_archive_impl,
-    fetch_peer_catalog_impl, get_workspace_snapshot_impl, import_weft_archive_impl,
-    list_discovered_peers_impl, list_documents_impl, mark_reviewed_impl, move_node_impl,
-    open_document_impl, rename_document_impl, rename_node_impl, reorder_node_impl,
-    set_doc_shared_impl, set_local_profile_impl, set_study_mode_impl, sync_with_peer_impl,
-    toggle_mdns_impl,
+    delete_document_impl, delete_node_subtree_impl, edit_node_body_blocks_impl,
+    edit_node_body_impl, export_weft_archive_impl, fetch_peer_catalog_impl,
+    get_workspace_snapshot_impl, import_weft_archive_impl, list_discovered_peers_impl,
+    list_documents_impl, mark_reviewed_impl, move_node_impl, open_document_impl,
+    rename_document_impl, rename_node_impl, reorder_node_impl, set_doc_shared_impl,
+    set_local_profile_impl, set_study_mode_impl, sync_with_peer_impl, toggle_mdns_impl,
 };
 use weft_desktop::{parse_heads_hex, AppState, IpcError, StudyMode};
 
@@ -817,4 +817,109 @@ async fn document_rename_and_local_delete_over_ipc_and_loopback_sync() {
 
     state_a.shutdown();
     state_b.shutdown();
+}
+
+/// Stage 6e (`FR-035`, `TEST-058`): formatted bodies round-trip over IPC through the same debounced
+/// auto-commit, invalid blocks come back as redacted `InvalidOperation` errors that quote nothing,
+/// and a plain write cannot drop formatting.
+#[tokio::test]
+async fn rich_body_blocks_round_trip_with_debounce_and_redacted_errors() {
+    let dir = TempDir::new("weft-desktop-rich");
+    let state = AppState::bootstrap(
+        dir.path().to_path_buf(),
+        PeerAddress {
+            host: "127.0.0.1".to_string(),
+            port: 0,
+        },
+    )
+    .await
+    .expect("bootstrap AppState");
+    set_local_profile_impl(&state, "Alice".into()).expect("profile");
+    let doc_id = create_document_impl(&state, "Rich".into()).expect("create");
+    let n1 =
+        add_node_impl(&state, doc_id, None, "Notes".into(), "plain".into(), None).expect("add n1");
+
+    let blocks = vec![
+        BodyBlock {
+            block_type: BlockType::Heading,
+            level: Some(2),
+            parents: vec![],
+            spans: vec![InlineSpan {
+                text: "Plan".into(),
+                marks: InlineMarks::default(),
+            }],
+        },
+        BodyBlock {
+            block_type: BlockType::Paragraph,
+            level: None,
+            parents: vec![],
+            spans: vec![
+                InlineSpan {
+                    text: "see ".into(),
+                    marks: InlineMarks::default(),
+                },
+                InlineSpan {
+                    text: "docs".into(),
+                    marks: InlineMarks {
+                        bold: true,
+                        link: Some("https://example.org/private-path".into()),
+                        ..InlineMarks::default()
+                    },
+                },
+            ],
+        },
+    ];
+    edit_node_body_blocks_impl(&state, doc_id, n1, blocks.clone()).expect("blocks");
+    let pending = get_workspace_snapshot_impl(&state)
+        .expect("snapshot")
+        .projected_tree
+        .expect("tree");
+    assert!(pending.has_uncommitted_ops, "debounced like edit_node_body");
+    assert_eq!(pending.nodes[&n1].body, "Plan\nsee docs");
+    assert_eq!(pending.nodes[&n1].body_blocks.as_ref(), Some(&blocks));
+
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    let flushed = get_workspace_snapshot_impl(&state)
+        .expect("snapshot")
+        .projected_tree
+        .expect("tree");
+    assert!(
+        !flushed.has_uncommitted_ops,
+        "auto-committed after the debounce"
+    );
+    assert_eq!(flushed.nodes[&n1].body_blocks.as_ref(), Some(&blocks));
+
+    // The snapshot's JSON carries the blocks the frontend reads.
+    let json = serde_json::to_value(&flushed.nodes[&n1]).expect("json");
+    assert_eq!(json["body_blocks"][0]["type"], "heading");
+    assert_eq!(json["body_blocks"][1]["spans"][1]["marks"]["bold"], true);
+
+    // A plain write would drop the formatting, so it is refused.
+    let err = edit_node_body_impl(&state, doc_id, n1, "Plan".into()).expect_err("refused");
+    assert_eq!(err.code, "InvalidOperation");
+    assert!(err.message.contains("formatting"), "{}", err.message);
+
+    // Invalid links and levels are refused with messages that quote nothing the user wrote.
+    let mut bad_link = blocks.clone();
+    bad_link[1].spans[1].marks.link = Some("javascript:alert('secret-canary')".into());
+    let err = edit_node_body_blocks_impl(&state, doc_id, n1, bad_link).expect_err("bad link");
+    assert_eq!(err.code, "InvalidOperation");
+    assert!(err.recoverable);
+    assert!(err.message.contains("mailto"), "{}", err.message);
+    assert!(!err.message.contains("secret-canary"));
+    let mut bad_level = blocks.clone();
+    bad_level[0].level = Some(5);
+    let err = edit_node_body_blocks_impl(&state, doc_id, n1, bad_level).expect_err("bad level");
+    assert_eq!(err.message, "A heading needs a level from 1 to 3.");
+
+    let after = get_workspace_snapshot_impl(&state)
+        .expect("snapshot")
+        .projected_tree
+        .expect("tree");
+    assert_eq!(
+        after.nodes[&n1].body_blocks.as_ref(),
+        Some(&blocks),
+        "refused writes change nothing"
+    );
+    state.shutdown();
 }

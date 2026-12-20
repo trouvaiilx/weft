@@ -6,25 +6,40 @@ import { BodyEditor, type BodyEditorProps } from "../components/BodyEditor";
 import type { MenuEntry, MenuItemEntry } from "../components/ContextMenu";
 import { buildBodyEditMenu } from "../components/textEditMenu";
 import { docToPlain, plainOffsetToPos, plainToDoc } from "../plainBody";
+import { plainBlocks, plainText } from "../richText";
 import { bodyEditorOf, bodyText } from "../test/bodyEditor";
+import type { BodyBlock } from "../types/ipc";
 
-/** TEST-054: the section body editor (Stage 6e Phase A, ADR-0010). */
+/**
+ * TEST-054: the section body editor (ADR-0010) on plain bodies, which it reads
+ * as one paragraph per line. Formatting is covered in `rich_body_editor.test.tsx`.
+ */
 
-function renderBody(props: Partial<BodyEditorProps> = {}) {
+type BodyProps = Omit<Partial<BodyEditorProps>, "value"> & { value?: string | BodyBlock[] };
+const asBlocks = (value: string | BodyBlock[]) => (typeof value === "string" ? plainBlocks(value) : value);
+
+function renderBody(props: BodyProps = {}) {
   const onChange = vi.fn();
   const all: BodyEditorProps = {
-    value: "",
-    onChange,
     placeholder: "Write this section",
     find: null,
     ...props,
+    onChange,
+    value: asBlocks(props.value ?? ""),
   };
   const utils = render(<BodyEditor {...all} />);
   const element = screen.getByRole("textbox", { name: "Node content" });
   const editor = bodyEditorOf(element);
-  const rerender = (next: Partial<BodyEditorProps>) =>
-    utils.rerender(<BodyEditor {...all} {...next} />);
-  return { element, editor, onChange, rerender };
+  const rerender = (next: BodyProps) =>
+    utils.rerender(
+      <BodyEditor {...all} {...next} value={next.value === undefined ? all.value : asBlocks(next.value)} />
+    );
+  /** The last body sent, as plain text. */
+  const lastSent = () => {
+    const calls = onChange.mock.calls;
+    return calls.length ? plainText(calls[calls.length - 1][0] as BodyBlock[]) : undefined;
+  };
+  return { element, editor, onChange, rerender, lastSent };
 }
 
 function menuItem(entries: MenuEntry[], id: string): MenuItemEntry {
@@ -69,16 +84,16 @@ describe("BodyEditor", () => {
     expect(plainOffsetToPos(doc, 6)).toBe(9);
   });
 
-  it("sends the whole plain body after a local edit", () => {
+  it("sends the whole body, as blocks, after a local edit", () => {
     const { editor, onChange } = renderBody({ value: "First\nSecond" });
     act(() => {
       editor.view.dispatch(editor.state.tr.insertText("!", 6));
     });
-    expect(onChange).toHaveBeenLastCalledWith("First!\nSecond");
+    expect(onChange).toHaveBeenLastCalledWith(plainBlocks("First!\nSecond"));
   });
 
   it("applies a change from outside as one step that keeps the caret and stays out of Undo", () => {
-    const { editor, onChange, rerender } = renderBody({ value: "Hello world" });
+    const { editor, onChange, rerender, lastSent } = renderBody({ value: "Hello world" });
     act(() => {
       editor.commands.setTextSelection(6); // after "Hello"
     });
@@ -91,14 +106,14 @@ describe("BodyEditor", () => {
     act(() => {
       editor.view.dispatch(editor.state.tr.insertText("!"));
     });
-    expect(onChange).toHaveBeenLastCalledWith("Hey, Hello! world");
+    expect(lastSent()).toBe("Hey, Hello! world");
 
     // Undo takes back the user's "!" only; the peer's "Hey, " stays.
     act(() => {
       editor.commands.undo();
     });
     expect(docToPlain(editor.state.doc)).toBe("Hey, Hello world");
-    expect(onChange).toHaveBeenLastCalledWith("Hey, Hello world");
+    expect(lastSent()).toBe("Hey, Hello world");
     expect(editor.can().undo()).toBe(false);
   });
 
@@ -133,18 +148,19 @@ describe("BodyEditor", () => {
     expect(element.querySelector(".find-hit")).toBeNull();
   });
 
-  it("pastes plain text one paragraph per line, keeping blank lines", () => {
-    const { editor, onChange } = renderBody({ value: "ab" });
+  it("reads pasted plain text one paragraph per line, keeping blank lines", () => {
+    const { editor, lastSent } = renderBody({ value: "ab" });
     act(() => {
       editor.commands.setTextSelection(3);
     });
-    const event = {
-      clipboardData: { getData: (type: string) => (type === "text/plain" ? "x\n\ny" : "") },
-    } as unknown as ClipboardEvent;
+    const slice = editor.view.someProp("clipboardTextParser", (parse) =>
+      parse("x\n\ny", editor.state.doc.resolve(3), true, editor.view)
+    ) as Slice;
+    expect(slice.content.childCount).toBe(3);
     act(() => {
-      editor.view.someProp("handlePaste", (handle) => handle(editor.view, event, Slice.empty));
+      editor.view.dispatch(editor.state.tr.replaceSelection(slice));
     });
-    expect(onChange).toHaveBeenLastCalledWith("abx\n\ny");
+    expect(lastSent()).toBe("abx\n\ny");
   });
 
   it("copies lines as plain text with one line break between them", () => {
@@ -162,7 +178,7 @@ describe("BodyEditor", () => {
       value: { readText, writeText: vi.fn().mockResolvedValue(undefined) },
       configurable: true,
     });
-    const { element, editor, onChange } = renderBody({ value: "start" });
+    const { element, editor, lastSent } = renderBody({ value: "start" });
 
     expect(menuItem(buildBodyEditMenu(editor), "undo").disabled).toBe(true);
     expect(menuItem(buildBodyEditMenu(editor), "cut").disabled).toBe(true);
@@ -184,7 +200,7 @@ describe("BodyEditor", () => {
       await menuItem(buildBodyEditMenu(editor), "paste").onSelect();
     });
     expect(readText).toHaveBeenCalled();
-    expect(onChange).toHaveBeenLastCalledWith("startp\nq");
+    expect(lastSent()).toBe("startp\nq");
 
     act(() => {
       void menuItem(buildBodyEditMenu(editor), "select-all").onSelect();

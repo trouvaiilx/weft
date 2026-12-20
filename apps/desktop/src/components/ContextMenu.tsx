@@ -114,7 +114,7 @@ export function formatShortcut(keys: string): string {
 }
 
 /** "mod+shift+z" -> "Control+Shift+Z" (or "Meta+Shift+Z" on macOS) for aria-keyshortcuts. */
-function ariaShortcut(keys: string): string {
+export function ariaShortcut(keys: string): string {
   const parts = keys.split("+");
   const key = parts.pop() ?? "";
   const names: Record<string, string> = {

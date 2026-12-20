@@ -1,6 +1,6 @@
 import type { JSONContent } from "@tiptap/core";
 import { Slice, type Node as PMNode, type Schema } from "@tiptap/pm/model";
-import type { EditorState, Transaction } from "@tiptap/pm/state";
+import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 
 /**
  * The section body as plain text and as a ProseMirror document.
@@ -106,6 +106,11 @@ export function plainOffsetToPos(doc: PMNode, offset: number): number {
  * A transaction that turns the editor's document into `next` with one
  * replace step over the part that differs, so the caret and the undo history
  * outside that part are kept; null when nothing differs.
+ *
+ * When the part that differs has the same size and text on both sides (only
+ * formatting or a block's type changed, Stage 6e), every position still means
+ * the same place, so the selection is kept exactly rather than mapped to the
+ * end of the replaced part.
  */
 export function minimalReplace(state: EditorState, next: PMNode): Transaction | null {
   const current = state.doc.content;
@@ -119,5 +124,13 @@ export function minimalReplace(state: EditorState, next: PMNode): Transaction | 
     endA += overlap;
     endB += overlap;
   }
-  return state.tr.replace(start, endA, next.slice(start, endB));
+  const tr = state.tr.replace(start, endA, next.slice(start, endB));
+  const sameShape =
+    endA - start === endB - start &&
+    state.doc.textBetween(start, endA, "\n", leafText) === next.textBetween(start, endB, "\n", leafText);
+  const { anchor, head } = state.selection;
+  if (sameShape && state.selection instanceof TextSelection) {
+    tr.setSelection(TextSelection.between(tr.doc.resolve(anchor), tr.doc.resolve(head)));
+  }
+  return tr;
 }
