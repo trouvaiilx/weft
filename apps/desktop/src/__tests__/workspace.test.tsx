@@ -2018,4 +2018,21 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     fireEvent.doubleClick(screen.getByRole("separator", { name: /resize review digest/i }));
     expect(localStorage.getItem("weft.drawerWidth")).toBeNull();
   });
+
+  it("confirms a saved checkpoint, then lets the confirmation fade after a few seconds", async () => {
+    buildFixtureState();
+    render(<App />);
+    const rationaleInput = await screen.findByLabelText(/rationale note/i);
+    const status = document.querySelector(".rationale-status");
+    expect(status).toHaveAttribute("role", "status");
+    expect(status).toBeEmptyDOMElement();
+
+    fireEvent.change(rationaleInput, { target: { value: "Explained the overview split" } });
+    fireEvent.click(screen.getByRole("button", { name: /save rationale checkpoint/i }));
+    await waitFor(() => expect(status).toHaveTextContent("Checkpoint saved"));
+    expect(rationaleInput.closest("form")).toHaveAttribute("data-saved", "true");
+
+    await waitFor(() => expect(status).toBeEmptyDOMElement(), { timeout: 4000 });
+    expect(rationaleInput.closest("form")).not.toHaveAttribute("data-saved");
+  });
 });

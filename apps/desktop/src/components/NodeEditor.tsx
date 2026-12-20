@@ -26,7 +26,11 @@ import type { DocumentId, NodeId, ProjectedNode, ProjectedTree } from "../types/
 import { menuPositionFromEvent, useContextMenu } from "./ContextMenu";
 import { FieldHighlights } from "./FindHighlights";
 import { ParentPicker, type ParentOption } from "./ParentPicker";
+import { Presence } from "./Presence";
 import { buildSectionMenu, type SectionMenuActions } from "./sectionMenu";
+
+/** How long "Checkpoint saved" stays before it fades away. */
+const CHECKPOINT_SAVED_MS = 2600;
 
 interface NodeEditorProps {
   docId: DocumentId | null;
@@ -363,6 +367,15 @@ function NodeEditorDetail({
   const [rationaleNote, setRationaleNote] = useState("");
   const [rationaleStatus, setRationaleStatus] = useState<string | null>(null);
   const [rationaleError, setRationaleError] = useState<string | null>(null);
+  /** Bumped on each save, so a second save in a row replays the confirmation. */
+  const [savedCount, setSavedCount] = useState(0);
+
+  // "Checkpoint saved" confirms the save, then steps aside after a moment.
+  useEffect(() => {
+    if (!rationaleStatus) return;
+    const timer = window.setTimeout(() => setRationaleStatus(null), CHECKPOINT_SAVED_MS);
+    return () => window.clearTimeout(timer);
+  }, [rationaleStatus, savedCount]);
   const [savingCheckpoint, setSavingCheckpoint] = useState(false);
 
   const breadcrumb = useMemo(() => buildBreadcrumb(tree, node.id), [tree, node.id]);
@@ -565,6 +578,7 @@ function NodeEditorDetail({
       await onAddRationaleCheckpoint(trimmed);
       setRationaleNote("");
       setRationaleStatus("Checkpoint saved");
+      setSavedCount((n) => n + 1);
     } catch (err) {
       setRationaleError(getErrorMessage(err, "Could not record rationale checkpoint."));
     } finally {
@@ -936,7 +950,11 @@ function NodeEditorDetail({
           />
         </div>
 
-        <form className="rationale-panel" onSubmit={handleRationaleSubmit}>
+        <form
+          className="rationale-panel"
+          data-saved={rationaleStatus ? "true" : undefined}
+          onSubmit={handleRationaleSubmit}
+        >
           <div className="rationale-head">
             <h3 className="rationale-heading">
               <GitCommitHorizontal size={16} aria-hidden="true" />
@@ -978,12 +996,16 @@ function NodeEditorDetail({
                   {rationaleError}
                 </span>
               )}
-              {rationaleStatus && (
-                <span className="inline-feedback-ok" role="status">
-                  <Check size={14} aria-hidden="true" />
-                  {rationaleStatus}
-                </span>
-              )}
+              <span role="status" className="rationale-status">
+                <Presence value={rationaleStatus}>
+                  {(status) => (
+                    <span key={savedCount} className="checkpoint-saved">
+                      <Check size={14} aria-hidden="true" strokeWidth={2.5} />
+                      {status}
+                    </span>
+                  )}
+                </Presence>
+              </span>
             </div>
             <button
               type="submit"

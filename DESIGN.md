@@ -139,6 +139,7 @@ motion:
   menu: "160ms"
   entrance: "280ms"
   exit: "120ms"
+  confirmation: "360ms pop, 2.6s hold, 120ms exit"
   theme-droplet: "820ms cubic-bezier(0.16, 1, 0.3, 1)"
 components:
   button-primary:
@@ -195,6 +196,12 @@ components:
     textColor: "{colors.ink-primary}"
     rounded: "{rounded.md}"
     padding: "10px 8px"
+  checkpoint-saved:
+    backgroundColor: "{colors.success-bg}"
+    textColor: "{colors.success-ink}"
+    rounded: "12px"
+    padding: "0 10px 0 8px"
+    height: "24px"
   facet-chip:
     backgroundColor: "{colors.surface-sunken}"
     textColor: "{colors.ink-secondary}"
@@ -346,7 +353,7 @@ Resting panes are flat and separated by hairlines. Cards carry a one-pixel hairl
 - **MD `8px`:** inline panels, grouped LAN lists, segmented-control track, digest rows.
 - **Menu `10px`:** app menus.
 - **LG `12px`:** the rationale panel, popovers and modals.
-- **Counts, filter chips and contributor chips:** fully rounded ends.
+- **Counts, filter chips, contributor chips and the `Checkpoint saved` pill:** fully rounded ends.
 - **Thread geometry:** `4px` bars with `2px` radius, stacked with `2px` gaps in outline pips and digest row rails.
 
 ## Motion
@@ -355,6 +362,7 @@ One curve, `cubic-bezier(0.22, 1, 0.36, 1)`. Feedback `140ms`; menus, popovers, 
 
 - **Theme droplet:** a theme change is a View Transition. The new theme's snapshot is revealed through a radial mask centred on the click (the control's centre for keyboard use), `820ms` on `cubic-bezier(0.16, 1, 0.3, 1)`: a fast impact, then a long settle. The mask's soft edge is the outer `18%` of the radius, so it widens as it spreads, like a ripple. Where View Transitions are missing, or motion is reduced, the theme switches at once.
 - **Exits:** every menu, dialog and modal leaves the way it came, faster (`120ms`): menus shrink back towards the corner they opened from (`0.97`), dialogs drop `4px` to `0.98` and fade while the backdrop fades, and the review drawer slides `16px` right before its column narrows (it slides back in over `280ms` on expand, and the collapsed rail fades in). The closing surface is inert, and focus returns and the workspace frees the moment closing starts, so nothing waits on the animation; reopening mid-exit starts afresh. `Presence` keeps the surface mounted until its `*-out` keyframes end, with a `400ms` cap.
+- **Checkpoint saved:** saving a rationale checkpoint pops a green `Checkpoint saved` pill in beside the button (`360ms`: rises `4px`, overshoots to `1.04`, settles), draws its tick (`320ms`, after `140ms`) and rings the rationale panel's edge once in the success border colour (`900ms`). The pill holds for `2.6s`, then leaves through `Presence` (`120ms` fade and lift). Saving again restarts it. The status region it sits in stays mounted, so screen readers hear each save.
 - **Reduced motion:** Settings → Accessibility → Motion (`System`, `Reduced`, `Full`). Reduced, or `System` with the OS reducing motion, makes every transition instant.
 
 ## Components

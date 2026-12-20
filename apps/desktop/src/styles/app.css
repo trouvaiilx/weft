@@ -1913,6 +1913,90 @@ kbd {
 
 .rationale-feedback {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+/*
+ * "Checkpoint saved": the panel's edge glows once, a success pill pops in and
+ * its tick draws itself, then the pill fades after a few seconds (NodeEditor's
+ * CHECKPOINT_SAVED_MS) through Presence's exit.
+ */
+.rationale-panel[data-saved="true"] {
+  animation: weft-saved-glow 900ms var(--ease-out);
+}
+
+.rationale-status {
+  display: inline-flex;
+  min-height: 24px;
+  align-items: center;
+}
+
+.checkpoint-saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px 0 8px;
+  border-radius: 12px;
+  background: var(--success-bg);
+  box-shadow: inset 0 0 0 1px var(--success-border);
+  color: var(--success-ink);
+  font-size: 12px;
+  font-weight: 500;
+  animation: weft-saved-in 360ms var(--ease-out) both;
+}
+
+.checkpoint-saved svg path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: weft-check-draw 320ms var(--ease-out) 140ms forwards;
+}
+
+.presence[data-presence="closing"] .checkpoint-saved {
+  animation: weft-saved-out var(--dur-exit) var(--ease-out) forwards;
+}
+
+@keyframes weft-saved-in {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.92);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(0) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes weft-check-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes weft-saved-out {
+  to {
+    opacity: 0;
+    transform: translateY(-2px) scale(0.96);
+  }
+}
+
+@keyframes weft-saved-glow {
+  0% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+  30% {
+    box-shadow: 0 0 0 3px var(--success-border);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
 }
 
 .inline-feedback-ok,
