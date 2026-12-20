@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setBodyText } from "../test/bodyEditor";
 import type {
   DiffDigest,
   DiscoveredPeer,
@@ -549,7 +550,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
 
     // Editor and LAN Sync remain intact and operational in SilentMerge
     const bodyInput = screen.getByLabelText(/node content/i);
-    fireEvent.change(bodyInput, { target: { value: "Edited while in SilentMerge" } });
+    setBodyText(bodyInput, "Edited while in SilentMerge");
     await waitFor(() => {
       expect(invokeMock).toHaveBeenCalledWith("edit_node_body", {
         docId: fixture.doc1,
@@ -968,9 +969,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
     });
 
     const bodyInput = screen.getByLabelText(/node content/i);
-    fireEvent.change(bodyInput, {
-      target: { value: "Authoring stays responsive after peer errors." },
-    });
+    setBodyText(bodyInput, "Authoring stays responsive after peer errors.");
     await waitFor(() => {
       expect(invokeMock).toHaveBeenCalledWith("edit_node_body", {
         docId: fixture.doc1,

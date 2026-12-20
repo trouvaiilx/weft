@@ -1,4 +1,6 @@
+import type { Editor } from "@tiptap/core";
 import { ClipboardPaste, Copy, Redo2, Scissors, TextSelect, Undo2 } from "lucide-react";
+import { leafText, plainSlice } from "../plainBody";
 import type { MenuEntry } from "./ContextMenu";
 
 type TextField = HTMLInputElement | HTMLTextAreaElement;
@@ -148,6 +150,103 @@ export function buildTextEditMenu(field: TextField): MenuEntry[] {
       onSelect: () => {
         field.focus({ preventScroll: true });
         field.select();
+      },
+    },
+  ];
+}
+
+/**
+ * The same Edit menu for the section body editor, through its own commands:
+ * Undo and Redo use its history, and pasted text goes in as plain text, one
+ * paragraph per line, as a keyboard paste does.
+ */
+export function buildBodyEditMenu(editor: Editor): MenuEntry[] {
+  const { from, to, empty } = editor.state.selection;
+  const selected = editor.state.doc.textBetween(from, to, "\n", leafText);
+  const editable = editor.isEditable;
+  const restore = () =>
+    editor.chain().focus(undefined, { scrollIntoView: false }).setTextSelection({ from, to }).run();
+
+  return [
+    {
+      id: "undo",
+      label: "Undo",
+      icon: Undo2,
+      shortcut: "mod+z",
+      disabled: !editable || !editor.can().undo(),
+      onSelect: () => {
+        editor.chain().focus().undo().run();
+      },
+    },
+    {
+      id: "redo",
+      label: "Redo",
+      icon: Redo2,
+      shortcut: "mod+shift+z",
+      disabled: !editable || !editor.can().redo(),
+      onSelect: () => {
+        editor.chain().focus().redo().run();
+      },
+    },
+    { kind: "separator", id: "sep-history" },
+    {
+      id: "cut",
+      label: "Cut",
+      icon: Scissors,
+      shortcut: "mod+x",
+      disabled: !editable || empty,
+      onSelect: async () => {
+        restore();
+        if (!runCommand("cut")) {
+          await navigator.clipboard.writeText(selected);
+          restore();
+          editor.commands.deleteSelection();
+        }
+      },
+    },
+    {
+      id: "copy",
+      label: "Copy",
+      icon: Copy,
+      shortcut: "mod+c",
+      disabled: empty,
+      onSelect: async () => {
+        restore();
+        if (!runCommand("copy")) {
+          await navigator.clipboard.writeText(selected);
+        }
+      },
+    },
+    {
+      id: "paste",
+      label: "Paste",
+      icon: ClipboardPaste,
+      shortcut: "mod+v",
+      disabled: !editable,
+      onSelect: async () => {
+        restore();
+        let text: string;
+        try {
+          text = await navigator.clipboard.readText();
+        } catch {
+          // The webview refused clipboard access; the editor keeps focus so
+          // the keyboard shortcut still works.
+          return;
+        }
+        restore();
+        const { state, view } = editor;
+        view.dispatch(state.tr.replaceSelection(plainSlice(state.schema, text)).scrollIntoView());
+      },
+    },
+    { kind: "separator", id: "sep-select" },
+    {
+      id: "select-all",
+      label: "Select all",
+      icon: TextSelect,
+      shortcut: "mod+a",
+      disabled: editor.state.doc.textContent.length === 0,
+      onSelect: () => {
+        editor.chain().focus().selectAll().run();
       },
     },
   ];

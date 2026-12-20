@@ -16,13 +16,16 @@ import {
   type FindHighlight,
   type FindMatch,
 } from "../find";
+import { bodyEditorFor } from "../bodyEditorRegistry";
+import { docToPlain, leafText, plainOffsetToPos } from "../plainBody";
 import type { DocumentId, NodeId, ProjectedTree } from "../types/ipc";
 import { isMacPlatform } from "./ContextMenu";
 
 /**
  * Find in the open document (`Ctrl+F`, `⌘F` on macOS): a small non-modal
  * dialog over the editor's top-right corner, in place of the webview's own
- * find bar, which cannot see text inside the editor's fields.
+ * find bar, which cannot see text inside the editor's fields. The body is a
+ * ProseMirror editor, reached through its editor rather than as a field.
  *
  * It searches section titles and text in outline order as you type, starting
  * from the selected section. `Enter` / `F3` go to the next match, `Shift` with
@@ -117,7 +120,14 @@ export function useDocumentFind({
       returnFocusRef.current = active instanceof HTMLElement ? active : null;
     }
     // Like browsers, a single-line selection in a field becomes the query.
-    if (
+    const bodyEditor = active instanceof Element ? bodyEditorFor(active) : null;
+    if (bodyEditor) {
+      const { from, to, empty } = bodyEditor.state.selection;
+      if (!empty) {
+        const selected = bodyEditor.state.doc.textBetween(from, to, "\n", leafText);
+        if (!selected.includes("\n")) changeQuery(selected);
+      }
+    } else if (
       active !== findInput &&
       (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)
     ) {
@@ -142,6 +152,17 @@ export function useDocumentFind({
     }
     if (!match) return;
     const field = document.getElementById(FIELD_IDS[match.field]);
+    const bodyEditor = bodyEditorFor(field);
+    if (bodyEditor) {
+      const { doc } = bodyEditor.state;
+      const range = findOccurrences(docToPlain(doc), text)[match.occurrence];
+      const chain = bodyEditor.chain().focus(undefined, { scrollIntoView: false });
+      if (range) {
+        chain.setTextSelection({ from: plainOffsetToPos(doc, range[0]), to: plainOffsetToPos(doc, range[1]) });
+      }
+      chain.run();
+      return;
+    }
     if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
     field.focus({ preventScroll: true });
     const range = findOccurrences(field.value, text)[match.occurrence];

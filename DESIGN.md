@@ -387,7 +387,7 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
   - Outline row, or empty editor canvas → Open, Rename, Add section inside / below, Move up / down / to top level, Expand or Collapse all inside, Delete….
   - Review card → Go to section (or Inspect deleted section), Copy section path, Show only this card's change types, Show all changes.
   - Title bar → Minimize, Maximize/Restore, Close.
-  - Text field → Undo, Redo, Cut, Copy, Paste, Select all, routed through the field's own editing commands so undo keeps working.
+  - Text field → Undo, Redo, Cut, Copy, Paste, Select all, routed through the field's own editing commands so undo keeps working. The section body gets the same menu through its editor's own history and commands; Paste there inserts plain text, one paragraph per line.
   - Selected text → Copy. Anywhere else → nothing (the browser menu is suppressed; in a debug build from `cargo run -p weft-desktop`, `Shift`+right-click still reaches the inspector).
 - **Row `⋯` buttons:** `24px`, hidden until the row is hovered, focused or its menu is open; the row keeps a hairline outline while its menu is open. Section headers carry `+` and `⋯` (Documents: New document, Import .weft…; Outline: Add top-level section, Expand all, Collapse all).
 
@@ -416,10 +416,17 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
 - **Markup:** `data-truncate` on the text that truncates (`data-truncate-text` when the visible text is not all of it), `data-truncate-anchor` on the row, `data-truncate-host` on what takes focus, `data-truncate-placement="bottom"` for inline text. One `TruncationTooltip` is mounted for the whole app.
 - Any key hides it (moving focus to the next row brings that row's pill back at once), and it never shows over a popup its own control has open (`aria-expanded="true"`), such as the Parent list.
 
+### Section body editor
+- The section body is a ProseMirror editor (TipTap) that reads like the page it replaced: document font, size, line height and spacing preferences; no border or fill; `8px` padding pulled out by `-8px` so text lines up with the title; at least `clamp(240px, 40vh, 520px)` tall (`clamp(180px, 32vh, 300px)` on short windows), then it grows with its text. No focus ring, as before: the caret is the focus.
+- **Lines:** each line is a paragraph with no spacing between, so a blank line is an empty paragraph, exactly as typed. `Enter` and `Shift+Enter` both start a new line. Paste inserts plain text, one paragraph per line, blank lines kept.
+- **Placeholder:** `Write this section in plain text` in muted ink while the body is empty.
+- **Peers' edits:** a merged change replaces only the text that differs, so the caret stays where it was and Undo only takes back your own typing.
+- **Accessibility:** `role="textbox"` with `aria-multiline="true"` and the label `Node content`.
+
 ### Find in document
 - `Ctrl+F` (`⌘F` on macOS) opens Weft's own find bar in place of the webview's, which cannot see text inside the editor's fields. It is a non-modal `role="dialog"` on the menu surface (`40px` high, up to `380px` wide, `10px` radius) floating `12px` below the top of the editor column, `24px` from its right edge; it pops in from that corner like a menu (`160ms`) and shrinks back on close (`120ms`). The outline and editor stay usable behind it.
 - **Search:** plain text, ignoring case, over every section's title and text in outline order, starting from the selected section; a single-line selection in a field becomes the query. `Enter` or `F3` go to the next match, `Shift` with either to the previous, wrapping round; the arrow buttons do the same. Each match selects its section and opens the outline down to it.
-- **Matches:** amber tints painted in a layer behind the title and body (fields cannot hold markup): `--find-hit` for every match in the open section, `--find-current` with a `1px` `--find-current-edge` for the current one, scrolled into view. Amber means only "found here"; it is never thread or state.
+- **Matches:** amber tints painted in a layer behind the title (an input cannot hold markup) and as decorations on the body's own text: `--find-hit` for every match in the open section, `--find-current` with a `1px` `--find-current-edge` for the current one, scrolled into view. Amber means only "found here"; it is never thread or state.
 - **Count:** `n of m` in mono, or `No results` in warning ink, as a polite live region that also describes the field.
 - **Closing:** `Esc` or the close button returns focus where it was; if that is gone (the match was in another section), focus lands on the match, selected. Switching documents closes it; it does not open while a modal or Settings covers the workspace.
 

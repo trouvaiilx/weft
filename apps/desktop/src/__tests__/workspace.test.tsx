@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { bodyText, selectBodyText, setBodyText } from "../test/bodyEditor";
 import type {
   DocumentSummary,
   ProjectedTree,
@@ -649,7 +650,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     expect(titleInput).toHaveValue("Overview");
 
     const bodyInput = screen.getByLabelText(/node content/i);
-    fireEvent.change(bodyInput, { target: { value: "Updated body text." } });
+    setBodyText(bodyInput, "Updated body text.");
     await waitFor(() => {
       expect(invokeMock).toHaveBeenCalledWith("edit_node_body", {
         docId: fixture.doc1,
@@ -889,28 +890,28 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     render(<App />);
 
     const bodyInput = await screen.findByLabelText(/node content/i);
-    expect(bodyInput).toHaveValue("Initial architecture overview body.");
+    expect(bodyText(bodyInput)).toBe("Initial architecture overview body.");
 
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
     // (a) Rapid typing: type "A", then "AB" before "A"'s IPC resolves
-    fireEvent.change(bodyInput, { target: { value: "A" } });
-    expect(bodyInput).toHaveValue("A");
+    setBodyText(bodyInput, "A");
+    expect(bodyText(bodyInput)).toBe("A");
     expect(screen.getByText("Saving edits…")).toBeInTheDocument();
 
-    fireEvent.change(bodyInput, { target: { value: "AB" } });
-    expect(bodyInput).toHaveValue("AB");
+    setBodyText(bodyInput, "AB");
+    expect(bodyText(bodyInput)).toBe("AB");
 
     expect(deferredBodyEdits.length).toBeGreaterThanOrEqual(1);
     expect(deferredBodyEdits[0].body).toBe("A");
 
-    // Resolve "A" while "AB" is newer: textarea MUST stay "AB" and NOT clobber back to "A"
+    // Resolve "A" while "AB" is newer: the editor MUST stay "AB" and NOT clobber back to "A"
     await act(async () => {
       deferredBodyEdits[0].resolve();
       await Promise.resolve();
     });
 
-    expect(bodyInput).toHaveValue("AB");
+    expect(bodyText(bodyInput)).toBe("AB");
     expect(screen.queryByText("Saved locally")).not.toBeInTheDocument();
     expect(screen.queryByText("Synced to local store")).not.toBeInTheDocument();
 
@@ -922,7 +923,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       await Promise.resolve();
     });
 
-    expect(bodyInput).toHaveValue("AB");
+    expect(bodyText(bodyInput)).toBe("AB");
     expect(screen.getByText("Auto-commit pending")).toBeInTheDocument();
 
     // (c) After 600ms backend commit + 700ms frontend reconciliation timer, clears to "Saved locally"
@@ -930,7 +931,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       await vi.advanceTimersByTimeAsync(750);
     });
 
-    expect(bodyInput).toHaveValue("AB");
+    expect(bodyText(bodyInput)).toBe("AB");
     expect(screen.queryByText("Auto-commit pending")).not.toBeInTheDocument();
     expect(screen.getByText("Saved locally")).toBeInTheDocument();
     expect(invokeMock).toHaveBeenCalledWith("edit_node_body", {
@@ -941,8 +942,8 @@ describe("Weft Desktop 3-pane authoring shell", () => {
 
     // (b) Rejecting edit_node_body preserves draftBody and does NOT fall back to "Synced to local store"
     const countBeforeReject = deferredBodyEdits.length;
-    fireEvent.change(bodyInput, { target: { value: "ABC" } });
-    expect(bodyInput).toHaveValue("ABC");
+    setBodyText(bodyInput, "ABC");
+    expect(bodyText(bodyInput)).toBe("ABC");
     expect(deferredBodyEdits.length).toBe(countBeforeReject + 1);
 
     await act(async () => {
@@ -954,7 +955,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       await Promise.resolve();
     });
 
-    expect(bodyInput).toHaveValue("ABC");
+    expect(bodyText(bodyInput)).toBe("ABC");
     expect(screen.queryByText("Synced to local store")).not.toBeInTheDocument();
     expect(screen.getByText(/unsaved/i)).toBeInTheDocument();
 
@@ -1466,8 +1467,11 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     expect(count).toHaveTextContent("1 of 3");
     expect(input).toHaveAccessibleDescription("1 of 3");
     await waitFor(() => expect(screen.getByLabelText(/node title/i)).toHaveValue("Overview"));
-    const bodyMirror = document.querySelector(".find-mirror--body");
-    expect(bodyMirror?.querySelector("mark[data-current]")).toHaveTextContent("ti");
+    // The body tints its matches in place, as editor decorations.
+    const body = screen.getByLabelText(/node content/i);
+    await waitFor(() =>
+      expect(body.querySelector(".find-hit[data-current]")).toHaveTextContent("ti")
+    );
 
     fireEvent.keyDown(input, { key: "Enter" });
     expect(count).toHaveTextContent("2 of 3");
@@ -1495,7 +1499,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     fireEvent.change(input, { target: { value: "zzz" } });
     expect(count).toHaveTextContent("No results");
     expect(within(dialog).getByRole("button", { name: /next match/i })).toBeDisabled();
-    expect(document.querySelector("mark.find-hit")).toBeNull();
+    expect(document.querySelector(".find-hit")).toBeNull();
 
     // Escape closes it and returns focus to the row it was opened from.
     fireEvent.keyDown(input, { key: "Escape" });
@@ -1504,17 +1508,17 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     );
     expect(within(tree).getByRole("treeitem", { name: "Overview" })).toHaveFocus();
     expect(document.querySelector(".find-mirror")).toBeNull();
+    expect(document.querySelector(".find-hit")).toBeNull();
 
-    // A selected word in a field becomes the query.
-    const body = screen.getByLabelText(/node content/i) as HTMLTextAreaElement;
-    act(() => body.focus());
-    body.setSelectionRange(0, 6);
-    fireEvent.keyDown(body, { key: "F", ctrlKey: true });
+    // A selected word in the body becomes the query.
+    const overviewBody = screen.getByLabelText(/node content/i);
+    selectBodyText(overviewBody, 0, 6);
+    fireEvent.keyDown(overviewBody, { key: "F", ctrlKey: true });
     const reopened = await screen.findByRole("textbox", { name: /find in document/i });
-    expect(reopened).toHaveValue(body.value.slice(0, 6));
+    expect(reopened).toHaveValue(bodyText(overviewBody).slice(0, 6));
     expect(reopened).toHaveFocus();
     fireEvent.click(screen.getByRole("button", { name: /close find/i }));
-    await waitFor(() => expect(body).toHaveFocus());
+    await waitFor(() => expect(overviewBody).toHaveFocus());
   });
 
   it("picks a section's parent from a listbox by keyboard, closing on Escape without moving it", async () => {
@@ -1647,10 +1651,9 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     expect(fireEvent.contextMenu(footer)).toBe(false);
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 
-    // Text fields get an Edit menu with the usual clipboard commands.
-    const body = screen.getByLabelText(/node content/i) as HTMLTextAreaElement;
-    body.focus();
-    body.setSelectionRange(0, 7);
+    // The body editor gets an Edit menu with the usual clipboard commands.
+    const body = screen.getByLabelText(/node content/i);
+    selectBodyText(body, 0, 7);
     expect(fireEvent.contextMenu(body)).toBe(false);
     const editMenu = await screen.findByRole("menu", { name: /^edit$/i });
     expect(within(editMenu).getByRole("menuitem", { name: "Cut" })).not.toHaveAttribute(

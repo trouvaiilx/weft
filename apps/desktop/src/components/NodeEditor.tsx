@@ -23,6 +23,7 @@ import type { EditorCommand } from "../App";
 import type { FindHighlight } from "../find";
 import { collectSubtreeIds, reorderNeighbors, siblingsOf } from "../outline";
 import type { DocumentId, NodeId, ProjectedNode, ProjectedTree } from "../types/ipc";
+import { BodyEditor } from "./BodyEditor";
 import { menuPositionFromEvent, useContextMenu } from "./ContextMenu";
 import { FieldHighlights } from "./FindHighlights";
 import { ParentPicker, type ParentOption } from "./ParentPicker";
@@ -309,7 +310,6 @@ function NodeEditorDetail({
 }: NodeEditorDetailProps) {
   const { openMenu, openOwner } = useContextMenu();
   const titleInputRef = useRef<HTMLInputElement>(null);
-  const bodyRef = useRef<HTMLTextAreaElement>(null);
   const deleteCancelRef = useRef<HTMLButtonElement>(null);
   const [draftTitle, setDraftTitle] = useState(node.title);
   const [draftBody, setDraftBody] = useState(node.body);
@@ -541,8 +541,8 @@ function NodeEditorDetail({
   function handleEditorContextMenu(event: ReactMouseEvent<HTMLElement>) {
     if (!sectionMenuActions || event.defaultPrevented) return;
     const target = event.target as Element;
-    // Text fields and selected text get the edit menu from the provider.
-    if (target.closest("input, textarea, select")) return;
+    // Text fields, the body editor and selected text get the edit menu from the provider.
+    if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
     if ((window.getSelection()?.toString() ?? "").trim() !== "") return;
     event.preventDefault();
     openMenu({
@@ -688,7 +688,6 @@ function NodeEditorDetail({
                 text={draftTitle}
                 query={find.query}
                 current={findTitleCurrent}
-                kind="title"
               />
             )}
             <input
@@ -927,26 +926,12 @@ function NodeEditorDetail({
           </div>
         )}
 
-        <div className="editor-body-wrap" data-find={find ? "true" : undefined}>
-          <label htmlFor="node-body-editor" className="sr-only">
-            Node content
-          </label>
-          {find && (
-            <FieldHighlights
-              fieldRef={bodyRef}
-              text={draftBody}
-              query={find.query}
-              current={findBodyCurrent}
-              kind="body"
-            />
-          )}
-          <textarea
-            ref={bodyRef}
-            id="node-body-editor"
-            className="editor-body-textarea"
+        <div className="editor-body-wrap">
+          <BodyEditor
             value={draftBody}
+            onChange={(next) => void handleBodyChange(next)}
             placeholder="Write this section in plain text"
-            onChange={(e) => void handleBodyChange(e.target.value)}
+            find={find ? { query: find.query, current: findBodyCurrent } : null}
           />
         </div>
 
