@@ -139,6 +139,7 @@ motion:
   menu: "160ms"
   entrance: "280ms"
   exit: "120ms"
+  confirmation: "360ms pop, 2.6s hold, 120ms exit"
   theme-droplet: "820ms cubic-bezier(0.16, 1, 0.3, 1)"
 components:
   button-primary:
@@ -190,11 +191,21 @@ components:
     textColor: "{colors.ink-muted}"
     rounded: "{rounded.xs}"
     size: "24px"
-  digest-card:
-    backgroundColor: "{colors.surface-elevated}"
+  doc-group:
+    backgroundColor: "transparent"
+    textColor: "{colors.ink-muted}"
+    padding: "2px 8px"
+  digest-row:
+    backgroundColor: "transparent"
     textColor: "{colors.ink-primary}"
-    rounded: "{rounded.lg}"
-    padding: "12px"
+    rounded: "{rounded.md}"
+    padding: "10px 8px"
+  checkpoint-saved:
+    backgroundColor: "{colors.success-bg}"
+    textColor: "{colors.success-ink}"
+    rounded: "12px"
+    padding: "0 10px 0 8px"
+    height: "24px"
   facet-chip:
     backgroundColor: "{colors.surface-sunken}"
     textColor: "{colors.ink-secondary}"
@@ -229,7 +240,7 @@ components:
     textColor: "{colors.ink-primary}"
     height: "40px"
     padding: "0 0 0 16px"
-  sidebar-resizer:
+  panel-resizer:
     backgroundColor: "{colors.hairline-selected}"
     width: "8px hit strip, 2px line"
   truncation-tooltip:
@@ -287,10 +298,10 @@ Weft Desktop is an offline-first outline editor where a small LAN group catches 
 ### Status
 - **Danger** (`danger-*`): destructive confirmation, `Tombstoned` tags, `Delete…` menu items, error alerts.
 - **Success** (`success-*`): `All changes reviewed`, LAN convergence, `Saved` state, and the live-endpoint dot.
-- **Warning** (`warning-*`): `Compound / Conflict`, `Unknown actor`, interrupted transfers.
+- **Warning** (`warning-*`): the digest's `Conflict` pill, `Unknown actor`, interrupted transfers.
 
 ### Provenance facets
-- `facet-add`, `facet-edit`, `facet-rename`, `facet-move`, `facet-delete`, `facet-rescued`, `facet-cycle` (dark: the `dark-facet-*` set). They colour three things only: outline pips, digest card rails, and the dot inside a facet chip. `Before`/`After` excerpts use `facet-delete-wash`/`facet-add-wash` without borders.
+- `facet-add`, `facet-edit`, `facet-rename`, `facet-move`, `facet-delete`, `facet-rescued`, `facet-cycle` (dark: the `dark-facet-*` set). They colour three things only: outline pips, digest row rails, and facet dots (beside each word on a digest row, and inside a facet chip). `Before`/`After` excerpts use `facet-delete-wash`/`facet-add-wash` without borders.
 
 ### Named rules
 **The Thread-Only Colour Rule.** Hue appears where it carries provenance or status. Resting surfaces, primary buttons, chrome and chips stay neutral.
@@ -324,7 +335,7 @@ Two separate choices in Settings → Appearance, because operating the app and r
 
 ## Layout
 
-- **Review grid:** `264px` sidebar | editor `minmax(0, 1fr)` | `360px` drawer (`48px` strip when collapsed).
+- **Review grid:** `264px` sidebar | editor `minmax(0, 1fr)` | `360px` drawer (`48px` strip when collapsed). Both side columns can be resized; see Navigation.
 - **SilentMerge grid:** `264px` sidebar | editor; the drawer is unmounted.
 - **Editor column:** `720px` centred, `24px 40px 48px` padding: breadcrumb and save state, title, one structure toolbar ending in `Delete` and a `⋯` section menu, the body, then the rationale checkpoint.
 - **Rows:** documents `32px`, outline `28px`, menu items `30px`; all spacing on the `4px` grid.
@@ -343,18 +354,19 @@ Resting panes are flat and separated by hairlines. Cards carry a one-pixel hairl
 
 - **XS `4px`:** facet chips, tags, tree carets, row `⋯` buttons, breadcrumb buttons.
 - **SM `6px`:** buttons, inputs, selects, rows, menu items, excerpts.
-- **MD `8px`:** inline panels, grouped LAN lists, segmented-control track.
+- **MD `8px`:** inline panels, grouped LAN lists, segmented-control track, digest rows.
 - **Menu `10px`:** app menus.
-- **LG `12px`:** digest cards, the rationale panel, popovers and modals.
-- **Counts and contributor chips:** fully rounded ends.
-- **Thread geometry:** `4px` bars with `2px` radius, stacked with `2px` gaps in outline pips and card rails.
+- **LG `12px`:** the rationale panel, popovers and modals.
+- **Counts, filter chips, contributor chips and the `Checkpoint saved` pill:** fully rounded ends.
+- **Thread geometry:** `4px` bars with `2px` radius, stacked with `2px` gaps in outline pips and digest row rails.
 
 ## Motion
 
-One curve, `cubic-bezier(0.22, 1, 0.36, 1)`. Feedback `140ms`; menus, popovers, inline panels and tree groups `160ms` (menus fade in from `0.97` scale at the pointer or anchor corner); entrances `280ms` fade-and-rise, digest cards staggered `40ms` for at most six; exits `120ms`, since leaving is quicker than arriving. Presses scale to `0.98`. Only colour, opacity, transform and shadow animate.
+One curve, `cubic-bezier(0.22, 1, 0.36, 1)`. Feedback `140ms`; menus, popovers, inline panels and tree groups `160ms` (menus fade in from `0.97` scale at the pointer or anchor corner); entrances `280ms` fade-and-rise, digest rows staggered `30ms` for at most six; a digest row opens its details in place by growing their height over `160ms`, the chevron turning a quarter; exits `120ms`, since leaving is quicker than arriving. Presses scale to `0.98`. Only colour, opacity, transform and shadow animate.
 
 - **Theme droplet:** a theme change is a View Transition. The new theme's snapshot is revealed through a radial mask centred on the click (the control's centre for keyboard use), `820ms` on `cubic-bezier(0.16, 1, 0.3, 1)`: a fast impact, then a long settle. The mask's soft edge is the outer `18%` of the radius, so it widens as it spreads, like a ripple. Where View Transitions are missing, or motion is reduced, the theme switches at once.
 - **Exits:** every menu, dialog and modal leaves the way it came, faster (`120ms`): menus shrink back towards the corner they opened from (`0.97`), dialogs drop `4px` to `0.98` and fade while the backdrop fades, and the review drawer slides `16px` right before its column narrows (it slides back in over `280ms` on expand, and the collapsed rail fades in). The closing surface is inert, and focus returns and the workspace frees the moment closing starts, so nothing waits on the animation; reopening mid-exit starts afresh. `Presence` keeps the surface mounted until its `*-out` keyframes end, with a `400ms` cap.
+- **Checkpoint saved:** saving a rationale checkpoint pops a green `Checkpoint saved` pill in beside the button (`360ms`: rises `4px`, overshoots to `1.04`, settles), draws its tick (`320ms`, after `140ms`) and rings the rationale panel's edge once in the success border colour (`900ms`). The pill holds for `2.6s`, then leaves through `Presence` (`120ms` fade and lift). Saving again restarts it. The status region it sits in stays mounted, so screen readers hear each save.
 - **Reduced motion:** Settings → Accessibility → Motion (`System`, `Reduced`, `Full`). Reduced, or `System` with the OS reducing motion, makes every transition instant.
 
 ## Components
@@ -381,20 +393,24 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
 
 ### Chips
 - **Facet chips:** neutral sunken surface with a hairline ring, a `6px` dot in the facet hue, and the facet word.
-- **Digest filters:** ghost `26px` chips with a muted mono count; the active filter lifts onto the elevated surface with a hairline.
+- **Digest filters:** `26px` pill chips with a hairline and a muted mono count; the active one takes the selected surface and a stronger hairline. Only `All`, the active filter and facets that have changes get a chip.
 - **Contributor chips:** rounded, with a `16px` initial avatar; unknown actors in warning amber with a help glyph.
 
 ### Cards and panels
-- **Digest cards:** `12px` radius, `12px` padding, hairline that strengthens on hover; the provenance rail runs down the left edge. Renames and moves read old (struck, muted) → new.
+- **Review digest list:** the drawer reads as a list, not a stack of cards. The header puts `Collapse review digest` first, then `Review digest` and a count, with `Refresh` at the far end. Under it: `N unreviewed changes` with one line of guidance, then the filter chips and an `Expand all` / `Collapse all` icon button.
+  - **Rows:** two lines on the chrome surface, divided by hairlines: the provenance rail, a bold `13px` title (struck through for a deleted section, with a bin glyph), then a muted line of facet dots with past-tense words (`Added`, `Edited`, `Renamed`, `Moved`, `Deleted`, `Rescued`, `Cycle resolved`) and `by Alice`, `by Alice and Bob` or `by Alice and 2 others`. Compound or multi-author changes add a small amber `Conflict` pill; a chevron sits at the end. Hover tints the row; an open row sits on the sunken surface.
+  - **Opening a row:** each row is a disclosure button (`aria-expanded`, `aria-controls`). Opening a live change also selects its section in the editor. The details show where the section sits (`In 2. Post-Merge Semantic Catch-Up`, or `Top level`), each facet's detail (renames and moves read old, struck and muted, → new; edits show `Before` and `After`), `By` with every contributor (unknown actors in amber with a help glyph), the rationale notes as quotes with a `2px` left rule (or `No rationale note provided`), and `Go to section` or, for a deleted section, `Inspect deleted section`.
+  - **Keyboard:** `↑` `↓` `Home` `End` move between rows; `Enter` or `Space` opens one. Right-click or `Shift+F10` gives the row's menu as before.
+  - **Footer:** `N sections with only your own edits are not listed.` as a footnote, then `Marks snapshot 1a2b3c4 as reviewed for you only. Peers are not notified.` above `Mark reviewed`.
 - **Inline panels:** sunken surface, `8px` radius; Escape closes add-section forms. The add form names its target (`New section inside “…”`, `New section below “…”`, `New top-level section`).
 - **Document rename:** the New document form, drawn in place of the row it renames: the field holds the current title, selected; `Enter` saves, `Escape` or `Cancel` puts the row back and returns focus to it. A blank title is refused under the field (`Document title cannot be blank.`); an unchanged one closes without a write. The new title reaches the row, title bar, breadcrumb and LAN Sync list together.
 - **Delete document confirmation:** a `480px` `alertdialog` over the dimmed, inert workspace. The title names the document (`Delete “…” from this computer?`); the text says it is removed from this computer only, that peers keep their copies, that it can't be undone, and (when shared) that Weft stops sharing it first. `Export .weft first…` sits in a sunken inline panel above the footer and confirms `Saved a .weft copy.`; the footer is `Cancel` (initial focus) and a solid red `Delete from this computer`. Deleting the open document lands on the next document below, else above, else the empty state, with focus on that row (or `New document`).
-- **Document title card:** a peer's rename of the document is the first digest card: a static `Document title` heading with a file glyph (nothing to open), the `Rename` chip, old (struck) → new title, contributors and rationale. It counts in the summary and in the `Rename` (and, when flagged, `Conflict`) filters.
+- **Document title row:** a peer's rename of the document is the first digest row: `Document title` with a file glyph, `Renamed by …`; opening it shows old (struck) → new title, contributors and rationale. It selects nothing in the editor. It counts in the summary and in the `Rename` (and, when flagged, `Conflict`) filters.
 - **LAN modal:** one scroll area divided by hairlines; share, peer and catalog rows in single bordered lists.
 
 ### Truncation tooltip
 - A title cut off with an ellipsis shows in full in a pill that follows the theme: `--tooltip-bg` (`#ffffff` light, `#2a2a2a` dark) with `--tooltip-ink` (`#171717` light, `#ededed` dark) and a popover-style hairline and shadow, `14px` radius, `4px 12px` padding, `13px/20px` interface font, as wide as its text up to `360px`, then wrapping.
-- **Where:** document rows, outline rows, the title bar title, breadcrumb segments, digest card titles and paths, and LAN Sync share and catalog rows. Rows place the pill `8px` to their right, vertically centred, flipping left at the window edge; inline text (title bar, breadcrumb) places it `4px` below. It stays `8px` inside the window.
+- **Where:** document rows, outline rows, the title bar title, breadcrumb segments, digest row titles, and LAN Sync share and catalog rows. Rows place the pill `8px` to their right, vertically centred, flipping left at the window edge; inline text (title bar, breadcrumb) places it `4px` below. It stays `8px` inside the window.
 - **When:** after `400ms` of hover or keyboard focus (`:focus-visible`), and only when the text is actually cut off (`scrollWidth > clientWidth`). While one is open, the next row's shows at once. Hovering the row's `⋯` keeps it; the pill itself can be hovered; `Esc` dismisses it until the pointer or focus moves on; scrolling, a press, a resize or leaving the window close it. It eases in over `140ms` from `4px` towards its row, always from the side it opens on (a closed pill first jumps to that side's resting offset), and out over `120ms`. It never shows over a popup its own control has open (`aria-haspopup` with `aria-expanded="true"`, such as the Parent picker); an expanded outline row is not a popup, so titles under it still get the pill.
 - **Accessibility:** visual only (`aria-hidden`); the full title is already each row's accessible name, so screen readers hear nothing twice. Rows drop the native `title` attribute so no second tooltip appears.
 - **Markup:** `data-truncate` on the text that truncates (`data-truncate-text` when the visible text is not all of it), `data-truncate-anchor` on the row, `data-truncate-host` on what takes focus, `data-truncate-placement="bottom"` for inline text. One `TruncationTooltip` is mounted for the whole app.
@@ -415,7 +431,9 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
 ### Navigation
 - **Title bar (`40px`):** Weft mark (ink warp, teal weft), active document title in the drag region, ghost `LAN Sync` and `Settings`, `46px` Windows-style window controls with the red close hover.
 - **Sidebar:** sentence-case headings with `+`/`⋯`; documents show a file glyph and a mono unreviewed count; the outline has hairline indent guides, a rotating caret, surface-step selection, full arrow-key navigation and typeahead. Empty states offer the next action inline. The footer shows the live listen endpoint with a green dot (the signature detail) and the discovery mode.
+- **Pinned documents:** `Pin to top` in a document's menu (right-click or `⋯`) moves it into a `Pinned` group above the rest: a small muted label with a pin glyph, the pinned rows in their usual order, then a hairline and the other documents (`Other documents`). `Unpin` puts it back. Pins belong to this installation (`localStorage`, `weft.pinnedDocuments`), are never shared with peers, and are forgotten when the document is deleted. With nothing pinned the list looks as before.
 - **Sidebar width:** the sidebar's right edge is a window splitter (`role="separator"`, `aria-orientation="vertical"`, `aria-valuenow`/`min`/`max`, `Resize sidebar`). An `8px` hit strip centred on the hairline shows the `col-resize` cursor and, after `150ms` of hover, a `2px` neutral line (`--border-selected`; `--ink-muted` while dragging; the teal focus ring colour for keyboard focus). Drag it, or focus it and use `←`/`→` (`16px`; `Shift` `64px`), `Home`/`End`; double-click puts the default back (`264px`, `240px` in compact windows). The range is `200`–`480px`, kept in `localStorage` as `weft.sidebarWidth`. A narrow window holds the sidebar back so the editor keeps at least `400px`. While dragging, the whole window shows the resize cursor and nothing gets selected.
+- **Review digest width:** the open drawer's left edge is the same kind of splitter (`Resize review digest`, controlling `review-drawer`). It mirrors the sidebar's: dragging left or pressing `←` widens it, `→` narrows it; `Home`/`End` give the bounds and double-click the default (`360px`). The range is `280`–`560px`, kept as `weft.drawerWidth`. The editor still keeps at least `400px`: in a narrow window the drawer gives way first. The handle goes away while the drawer is collapsed.
 - **Settings (`Ctrl+,` or the title bar):** a centred `880×640` dialog over a dimmed, inert workspace, modelled on desktop settings windows. Left column: a search box (filters every setting by name and keywords across sections; `Esc` clears it first) and sections in three groups: Appearance · Accessibility | Profile · Review · Local network | Keyboard shortcuts · About. Right column: sentence-case group headings and `56px` rows (label, muted one-line description, control on the right).
   - **Appearance:** Theme (icon segmented control: monitor, sun, moon; the hint names what `System` resolves to), Zoom, Interface font, Document font, Document text size, and a live preview card.
   - **Accessibility:** Dyslexia-friendly reading, Motion, Contrast (`Increased` darkens secondary text, borders and focus, keeping hues), Relaxed reading spacing, Always show row actions (keeps the `⋯` buttons visible).
@@ -424,7 +442,7 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
 - **Zoom:** `Ctrl` + scroll (and touchpad pinch), `Ctrl` `=` / `-` / `0`, or the Settings select. Steps `67`–`200%`. A transient pill under the title bar shows the level with `Reset`. It stays mounted while zooming: it eases in on the first step (`160ms`), the number changes in place, and it eases out `1.6s` after the last step (`140ms`); hovering or focusing it holds it open. Page zoom scales the whole webview, so the pill counter-scales by the level actually applied and keeps one size at every zoom; its offset follows the title bar. The level sits in a fixed `4ch` mono slot and `Reset` dims at `100%` rather than disappearing, so the pill never changes width.
 
 ### Weft Provenance Thread
-Changed outline rows carry `4px` stacked facet pips in an `8px` slot; the matching digest card carries the same hues as a `4px` rail down its left edge. Compound or multi-author changes stack one bar per facet and add a `Compound / Conflict` chip. In `Review`, a collapsed parent rolls up its descendants' facets at half opacity; `SilentMerge` hides every pip.
+Changed outline rows carry `4px` stacked facet pips in an `8px` slot; the matching digest row carries the same hues as a `3px` rail down its left edge. Compound or multi-author changes stack one bar per facet and add a `Conflict` pill. In `Review`, a collapsed parent rolls up its descendants' facets at half opacity; `SilentMerge` hides every pip.
 
 ## Do's and Don'ts
 
