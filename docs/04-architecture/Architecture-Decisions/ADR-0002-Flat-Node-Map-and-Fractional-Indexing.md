@@ -2,7 +2,7 @@
 title: "ADR-0002: Flat Node Map and Jittered Fractional Indexing"
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-21
 tags:
   - weft
   - stage-3
@@ -11,6 +11,7 @@ tags:
   - data-model
   - fractional-indexing
 related:
+  - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
   - "[[ADR-0001-Template]]"
   - "[[ADR-0003-Move-Tree-Cycle-Resolution-and-Child-Rescue]]"
   - "[[Open-Questions-and-Assumptions]]"
@@ -82,7 +83,7 @@ Inside `nodes: ObjType::Map`, each key is the canonical lowercase hyphenated UUI
 | `parent_id` | `ScalarValue::Null` or `ScalarValue::Str` (`NodeId` UUID) | `Null` represents virtual document root (`None` in Rust); updated by `add_node` / `move_node` |
 | `order_key` | `ScalarValue::Str` (ASCII base-62 fractional key) | Sibling sort key; updated by `add_node`, `move_node`, `reorder_node` |
 | `title` | `ScalarValue::Str` | Plain-text node heading; updated by `rename_node` |
-| `body` | `ObjType::Text` | Character-level collaborative plain text (`[SRC-08]`, `[SRC-17]`); updated by `edit_node_body` |
+| `body` | `ObjType::Text` | Character-level collaborative text (`[SRC-08]`, `[SRC-17]`); updated by `edit_node_body`. Since Stage 6e it may also hold native Automerge marks and block markers, written by `edit_node_body_blocks` ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §2) |
 | `deleted` | `ScalarValue::Boolean` | Tombstone marker (`false` live, `true` deleted); updated by `delete_node_subtree` |
 | `move_seq` | `ScalarValue::Uint` (`u64`) | Lamport logical counter updated on `add_node` / `move_node` for deterministic cycle resolution ([[ADR-0003-Move-Tree-Cycle-Resolution-and-Child-Rescue]]) |
 | `move_actor` | `ScalarValue::Str` (lowercase hex `ActorId`) | Tie-breaking actor ID for `move_seq` total ordering ([[ADR-0003-Move-Tree-Cycle-Resolution-and-Child-Rescue]]) |
@@ -125,3 +126,9 @@ Inside `nodes: ObjType::Map`, each key is the canonical lowercase hyphenated UUI
 - **Unit & Invariant Tests (`weft-core` / Stage 6):** Verify `between(prev, next)` strict lexicographical invariant (`prev < key < next`), non-`'0'` termination, single-record mutation on `reorder_node` (`AC-010`), equal-key tie recovery (`UC-009` `7a`), and `(order_key, NodeId)` sort stability (`AC-005`).
 - **Property-Based Convergence (`weft-eval` / `proptest`):** Assert identical sorted `roots` and `ProjectedNode::children` across randomized concurrent sibling insertions, moves, and reorders under arbitrary sync permutations (`NFR-001`, `NFR-002`, `AC-033`, `AC-034`).
 - **Scale Profiling (`weft-eval` / `criterion`):** Track `order_key` length distribution and storage growth across the 10,000-change workload tier (`NFR-005`, `AC-037`).
+
+---
+
+## Amendment (`2026-12-21`, Stage 6e)
+
+The `body` field keeps its type (`ObjType::Text`) and its character-level merge behaviour. A body nobody has formatted is plain text exactly as specified above; once someone formats it, the same `Text` holds Automerge block markers (`type`, `parents`, `attrs`) and marks (`bold`, `italic`, `strike`, `code`, `link`). No field is added to `NodeRecord`, and the flat node map, `order_key` and move fields are unaffected. Details, the plain-until-formatted rule and the plain projection are in [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]].

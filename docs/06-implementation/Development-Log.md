@@ -2,7 +2,7 @@
 title: Stage 6 Implementation Development Log
 status: Active
 created: 2026-12-10
-updated: 2026-12-20
+updated: 2026-12-21
 tags:
   - weft
   - stage-6
@@ -10,6 +10,7 @@ tags:
   - stage-6b
   - stage-6c
   - stage-6d
+  - stage-6e
   - implementation
   - development-log
 related:
@@ -21,6 +22,7 @@ related:
   - "[[2026-12-10-stage-6b-weft-sync]]"
   - "[[2026-12-10-stage-6c-desktop-app]]"
   - "[[2026-12-17-stage-6d-document-lifecycle]]"
+  - "[[2026-12-21-stage-6e-prosemirror-editor]]"
   - "[[Component-Design]]"
   - "[[Data-Model]]"
   - "[[Synchronization-Design]]"
@@ -35,6 +37,7 @@ related:
   - "[[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]]"
   - "[[ADR-0008-LAN-Transport-and-Frontend-Stack]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
+  - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
   - "[[Test-Strategy]]"
   - "[[Correctness-Evaluation]]"
   - "[[Diff-Accuracy-Evaluation]]"
@@ -263,6 +266,19 @@ Stage 6d was merged into `main` by the user on `2026-12-17` (PR #5, merge commit
 **Gates (`2026-12-20`, `Confirmed`):** `cargo fmt --all -- --check` exit `0`; `cargo clippy --workspace --all-targets --locked -- -D warnings` exit `0`; `cargo test --workspace --locked` exit `0`, `103` passed (`weft-core` `54`, `weft-desktop` `4`, `weft-eval` `15`, `weft-sync` `30`; no Rust source changed); `cargo bench -p weft-eval --bench core_benchmarks --locked -- --test` all `27` smoke cases `Success`; `cargo tree -p weft-core --locked` has no `tauri`, `tokio`, `tungstenite` or `mdns`. At `7a6ef26`: `pnpm --dir apps/desktop typecheck` exit `0`; `pnpm --dir apps/desktop test` exit `0`, `6` files, `52` passed (`types.test.ts` `3`, `find.test.ts` `5`, `presence.test.tsx` `5`, `review_and_sync.test.tsx` `6`, `truncation_tooltip.test.tsx` `8`, `workspace.test.tsx` `25`); `pnpm --dir apps/desktop build` exit `0` (`index-*.css` `72.05 kB`, `index-*.js` `421.31 kB`). The two earlier commits were checked out on their own in a temporary worktree: `90c4d29` typecheck `0`, `50` passed; `ba487ff` typecheck `0`, `51` passed. `.\.agent\skills\impeccable\scripts\impeccable.cmd detect --json apps/desktop/src` returned `[]`; 21st `check` on the new list, checkpoint, pinned-group and resizer CSS and the digest row component returned `0` errors, `0` warnings and `0` suggestions. The browser preview server (`weft-desktop-web`) was stopped afterwards.
 
 **Frozen Stage 6 code baseline (Stage 7 reproducibility):** `7a6ef2651d31a63d95ab705c5ad0bff029d0f485` (`7a6ef26`) on `review-and-pins`. It replaces `e5eb6a0` (§8.3). It changes only the frontend: `Cargo.lock`, `apps/desktop/pnpm-lock.yaml`, every `Cargo.toml`, `apps/desktop/package.json`, `crates/`, `spikes/`, `apps/desktop/src-tauri/` and [[Evaluation-Results]] are byte-identical between `e5eb6a0` and `7a6ef26`. Stage 7 builds, benchmarks, probes and usability sessions must check out `7a6ef26` (or the merge that brings it into `main`) and install with the frozen lockfiles. The branch is not pushed or merged yet.
+
+### 8.5 Stage 6e: Rich Section Text (`M7a.2`, `stage-6e-prosemirror-editor`, in progress)
+
+`review-and-pins` was merged into `main` by the user (PR #8, merge commit `bf4cb04`). On `2026-12-21` the user asked for a ProseMirror + TipTap editor and decided, in order: both phases in Stage 6e with Phase A first; the section body only (the title stays an `<input>`, the rationale note a `<textarea>`); bold, italic, strikethrough, inline code, links, headings 1–3, bulleted and numbered lists with nesting, and quotes; formatting reviewed as part of `edit`; the rich-text non-goal amended by a dated amendment ([[Scope-and-Boundaries]] §3.1); and one commit per task on `stage-6e-prosemirror-editor`, cut from `bf4cb04`, with nothing pushed or merged until the user says so. The design is [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]; the tasks are in [[2026-12-21-stage-6e-prosemirror-editor]].
+
+| Task | Commit | Scope |
+|---|---|---|
+| **1. Plan, scope amendment and requirements** | pending | Plan; `ADR-0010`; spec §5.1a and [[Scope-and-Boundaries]] §3.1 amendments; `ASM-03`; `FR-006` amended, `FR-035`, `FR-036`; `UC-005` amended, `UC-040`..`UC-042`; `AC-006` amended, `AC-048`..`AC-051`; `ADR-0002` amendment; `WBS-5.7`; `M7a.2`; `RISK-07` amended, `RISK-14`; planned `TEST-054`..`TEST-059`; `SRC-29`..`SRC-33`; glossary terms. Docs only. |
+| **2. Phase A: TipTap body editor** | pending | Body `<textarea>` replaced by a TipTap editor over the same plain text. |
+| **3. Phase C core** | pending | Rich body model in `weft-core`. |
+| **4. Review of formatting** | pending | `formatting changed` facet, diff corpus Category H, formatting proptest actions. |
+| **5. Desktop rich text** | pending | Rich body IPC, toolbar, link editor, Opener plugin. |
+| **6. Gates and baseline** | pending | As-built docs, all gates, browser check, new frozen Stage 6 code baseline. |
 
 ---
 

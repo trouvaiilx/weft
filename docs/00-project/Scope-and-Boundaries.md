@@ -2,7 +2,7 @@
 title: Scope and Boundaries
 status: Confirmed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-21
 tags:
   - weft
   - stage-0
@@ -13,6 +13,7 @@ related:
   - "[[Project-Charter]]"
   - "[[Stakeholders-and-Actors]]"
   - "[[2026-12-09-weft-design]]"
+  - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
 ---
 
 # Scope and Boundaries
@@ -34,14 +35,15 @@ This note defines what Weft delivers, which user-approved design decisions shape
 | **Confirmed In-Scope** | Formal requirements specification (30+ distinct actor-goal use cases) and full traceability | `Confirmed` | [[Project-Outline-Reference]] (`OBJ-2`) |
 | **Confirmed In-Scope** | Correctness (`proptest` convergence), performance (`criterion` sync time/memory/storage), diff accuracy, and usability evaluations | `Confirmed` | [[Project-Outline-Reference]] (`OBJ-5`, `OBJ-6`) |
 | **Approved User Decision** | **Post-merge catch-up review:** Incoming CRDT changes merge immediately upon sync; users review an attributed semantic diff from local `last_seen_heads` to a specific `target_heads` snapshot and explicitly invoke "Mark reviewed" | `Proposed` | Approved user decision in [[2026-12-09-weft-design]] §5.3 |
-| **Approved User Decision** | **Titled plain-text tree model:** Single-type nodes (`id`, `parent_id`, `order_key`, `title`, Automerge `Text` `body`, `deleted` tombstone) rather than folder/leaf splits or rich-text blocks | `Proposed` | Approved user decision in [[2026-12-09-weft-design]] §5.1 |
+| **Approved User Decision** | **Titled text tree model:** Single-type nodes (`id`, `parent_id`, `order_key`, `title`, Automerge `Text` `body`, `deleted` tombstone) rather than folder/leaf splits or nested block-trees. *Amended `2026-12-21` (§3): the `body` may carry native Automerge marks and block markers; originally "Titled plain-text tree model … rather than folder/leaf splits or rich-text blocks".* | `Proposed` | Approved user decision in [[2026-12-09-weft-design]] §5.1, amended §5.1a |
 | **Approved User Decision** | **Direct LAN P2P + optional mDNS:** WebSocket/TCP direct peer sync with always-available manual `IP:port` entry and optional mDNS local discovery | `Proposed` | Approved user decision in [[2026-12-09-weft-design]] §5.7 |
 | **Approved User Decision** | **On-demand sync cadence:** Explicit user-triggered connect-and-sync sessions producing discrete catch-up digests (and cleanly isolating Review vs. Silent-Merge study modes) | `Proposed` | Approved user decision in [[2026-12-09-weft-design]] §5.7 |
 | **Approved User Decision** | **Optional author rationale notes:** Continuous debounced auto-commit plus optional "Checkpoint / Add rationale note" action; review UI shows author notes when provided and states explicitly when absent | `Proposed` | Approved user decision in [[2026-12-09-weft-design]] §5.4 |
+| **Approved User Decision** | **Rich section text (Stage 6e, `2026-12-21`):** Section bodies are edited in TipTap on ProseMirror and may be formatted (bold, italic, strikethrough, inline code, links to `http`/`https`/`mailto`; headings 1–3, nested bulleted and numbered lists, quotes) with native Automerge marks and block markers; unformatted bodies stay plain; formatting changes are reviewed as part of `edit` | `Proposed` | User decision of `2026-12-21`; [[2026-12-09-weft-design]] §5.1a; [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] |
 | **Approved User Decision** | **Subtree delete + concurrent child rescue:** `delete` tombstones a node and hides its subtree while preserving metadata for review; concurrent child adds/moves under a tombstoned parent are rescued to the nearest surviving ancestor or root and surfaced as a conflict | `Proposed` | Approved user decision in [[2026-12-09-weft-design]] §5.6 |
 | **Out of Scope / Non-Goal** | Cloud backends, hosted sync relays, central servers, or paid SaaS infrastructure | `Out of scope` | [[Project-Outline-Reference]]; [[2026-12-09-weft-design]] §2.2 |
 | **Out of Scope / Non-Goal** | User accounts, authentication, passwords, role-based access control, or admin hierarchies | `Out of scope` | [[2026-12-09-weft-design]] §2.2, §5.5 |
-| **Out of Scope / Non-Goal** | Real-time presence/cursors, threaded comments, push notifications, rich-text/WYSIWYG formatting, and binary/media attachments | `Out of scope` | [[2026-12-09-weft-design]] §2.2 |
+| **Out of Scope / Non-Goal** | Real-time presence/cursors, threaded comments, push notifications, and binary/media attachments (rich-text/WYSIWYG formatting removed from this row by the `2026-12-21` amendment, §3) | `Out of scope` | [[2026-12-09-weft-design]] §2.2 |
 | **Out of Scope / Non-Goal** | Pre-merge gated review (blocking CRDT convergence behind per-operation accept/reject staging branches) | `Out of scope` | Approved user decision in [[2026-12-09-weft-design]] §2.2 |
 | **Out of Scope / Non-Goal** | Automated selective per-change revert via compensating CRDT operations (deferred as future work due to structural dependency cascades) | `Out of scope` | Approved user decision in [[2026-12-09-weft-design]] §2.2, §5.4 |
 | **Out of Scope / Non-Goal** | Automated intention inference (guessing *why* an author edited without an explicit author rationale note) | `Out of scope` | [[2026-12-09-weft-design]] §2.2, §5.4 |
@@ -57,3 +59,14 @@ The following outcomes violate [[Project-Charter]] and must be prevented through
 3. **Tauri leakage into domain logic:** Coupling `weft-core` to Tauri runtime state, IPC commands, or webview APIs breaks `OBJ-2`.
 4. **Fabricated or overclaimed evidence:** Inventing citations, benchmark metrics, diff-accuracy scores, cryptographic authorship guarantees, or participant results invalidates academic integrity.
 5. **Artificial use-case padding:** Splitting trivial UI interactions into duplicate entries to inflate the 30+ use-case count violates `OBJ-2` quality standards.
+
+---
+
+## 3. Amendments
+
+### 3.1 Rich section text (`2026-12-21`, Stage 6e)
+
+- **Decision:** The user decided on `2026-12-21` to replace the section body `<textarea>` with TipTap on ProseMirror and to add native Automerge rich text to section bodies ([[2026-12-21-stage-6e-prosemirror-editor]], [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]).
+- **What changed:** "rich-text/WYSIWYG formatting" left the non-goals row of §1, and the "Titled plain-text tree model" decision now allows marks and block markers in the `body` `Text`. Everything else in that row (real-time presence/cursors, threaded comments, push notifications, binary/media attachments) stays out of scope.
+- **What did not change:** the single-type titled node tree, the five operations and the five review categories, the LAN-only sync and the `.weft` format. Plain bodies stay plain until someone formats them.
+- **Superseded wording** (kept for traceability): *"Real-time presence/cursors, threaded comments, push notifications, rich-text/WYSIWYG formatting, and binary/media attachments"* (Out of Scope) and *"Titled plain-text tree model: … rather than folder/leaf splits or rich-text blocks"* (Approved User Decision).

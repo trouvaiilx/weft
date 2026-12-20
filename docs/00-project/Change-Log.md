@@ -2,7 +2,7 @@
 title: Change Log
 status: Active
 created: 2026-12-09
-updated: 2026-12-20
+updated: 2026-12-21
 tags:
   - weft
   - stage-0
@@ -98,3 +98,4 @@ related:
 | **2026-12-20** | Checkpoint Saved Confirmation | Saving a rationale checkpoint now pops a green `Checkpoint saved` pill in beside the button, draws its tick and rings the rationale panel once; it fades through `Presence` after `2.6s`, and the `role="status"` region stays mounted so each save is announced (`ba487ff`). |
 | **2026-12-20** | Pinned Documents | `Pin to top` / `Unpin` in each document's menus; pinned documents are listed under a `Pinned` label above `Other documents`, in list order. Pins are a per-installation preference (`weft.pinnedDocuments`), never synced, and dropped when the document is deleted (`7a6ef26`). |
 | **2026-12-20** | Gates & Baseline Re-Freeze (`7a6ef26`) | All gates re-run: `cargo fmt`, `clippy -D warnings`, `cargo test --workspace --locked` (`103` passed), `core_benchmarks -- --test` (`27` `Success`), `cargo tree -p weft-core` (no `tauri`/`tokio`/`tungstenite`/`mdns`), frontend `typecheck`, `test` (`6` files, `52` passed) and `build`, Impeccable `detect` `[]`, 21st `check` `0` findings. `7a6ef26` is the new frozen Stage 6 code baseline, replacing `e5eb6a0`; lockfiles, manifests, `crates/`, `spikes/`, `src-tauri/` and [[Evaluation-Results]] are unchanged ([[Development-Log]] §8.4). |
+| **2026-12-21** | Review Digest Merge & Stage 6e Requirements | The user merged `review-and-pins` into `main` (PR #8, `bf4cb04`). By user decision, opened Stage 6e on `stage-6e-prosemirror-editor` ([[2026-12-21-stage-6e-prosemirror-editor]]): a ProseMirror/TipTap section body editor (Phase A) and native rich text stored as Automerge marks and blocks (Phase C), both in Stage 6e with Phase A first. The rich-text non-goal is amended by a dated amendment with the original wording kept ([[Scope-and-Boundaries]] §3.1, spec §2.2/§5.1a, `ASM-03`, `PRODUCT.md`). Added [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]], `FR-035`/`FR-036` (and amended `FR-006`), `UC-040`..`UC-042` (and amended `UC-005`), `AC-048`..`AC-051` (and amended `AC-006`), an amendment to [[ADR-0002-Flat-Node-Map-and-Fractional-Indexing]], `WBS-5.7`, `M7a.2` (and marked `M7a.1` `Completed`), `RISK-14` (and amended `RISK-07`), planned `TEST-054`..`TEST-059`, `SRC-29`..`SRC-33`, a rich-text addendum to [[Literature-Review]] and glossary terms; updated counts across [[Requirements-Overview]], [[Requirements-Traceability-Matrix]], [[Use-Case-Diagram]], [[Test-Strategy]] and [[00-Home]]. Docs only; the frozen code baseline stays `7a6ef26`. |
