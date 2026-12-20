@@ -18,11 +18,17 @@ import { NodeEditor } from "./components/NodeEditor";
 import { Presence } from "./components/Presence";
 import { ReviewDigestPanel } from "./components/ReviewDigestPanel";
 import { SettingsDialog } from "./components/SettingsDialog";
-import { SidebarResizer, useSidebarWidth } from "./components/SidebarResizer";
+import {
+  DRAWER_PANEL,
+  PanelResizer,
+  SIDEBAR_PANEL,
+  usePanelWidth,
+} from "./components/PanelResizer";
 import { TitleBar } from "./components/TitleBar";
 import { TombstoneModal } from "./components/TombstoneModal";
 import { TruncationTooltip } from "./components/TruncationTooltip";
 import { WorkspaceSidebar } from "./components/WorkspaceSidebar";
+import { splitPinnedDocuments, usePinnedDocuments } from "./pinnedDocuments";
 import { ZoomIndicator, usePageZoom } from "./components/ZoomIndicator";
 import type { EditorCommandKind, SectionMenuActions } from "./components/sectionMenu";
 import { ancestorsOf, collectBranchIds, collectSubtreeIds, reorderNeighbors } from "./outline";
@@ -112,7 +118,9 @@ export function App() {
     returnFocus: HTMLElement | null;
   } | null>(null);
   const [drawerCollapsed, setDrawerCollapsed] = useState(false);
-  const [sidebarWidth, setSidebarWidth] = useSidebarWidth();
+  const [sidebarWidth, setSidebarWidth] = usePanelWidth(SIDEBAR_PANEL);
+  const [drawerWidth, setDrawerWidth] = usePanelWidth(DRAWER_PANEL);
+  const { pinned: pinnedDocIds, togglePin, unpin } = usePinnedDocuments();
   const [isMaximized, setIsMaximized] = useState(false);
   const [errorBanner, setErrorBanner] = useState<IpcError | null>(null);
   const [editorCommand, setEditorCommand] = useState<EditorCommand | null>(null);
@@ -555,9 +563,11 @@ export function App() {
    * state; focus moves to that row (or to New document when none is left).
    */
   async function handleDeleteDocument(docId: DocumentId) {
-    const index = documents.findIndex((d) => d.doc_id === docId);
-    const neighbor =
-      index === -1 ? null : (documents[index + 1] ?? documents[index - 1] ?? null);
+    // The neighbour is the row below in the sidebar as shown: pinned first.
+    const { pinnedDocs, otherDocs } = splitPinnedDocuments(documents, pinnedDocIds);
+    const shown = [...pinnedDocs, ...otherDocs];
+    const index = shown.findIndex((d) => d.doc_id === docId);
+    const neighbor = index === -1 ? null : (shown[index + 1] ?? shown[index - 1] ?? null);
     const wasActive = activeDocIdRef.current === docId;
 
     deletedDocIdsRef.current.add(docId);
@@ -567,6 +577,7 @@ export function App() {
       deletedDocIdsRef.current.delete(docId);
       throw err;
     }
+    unpin(docId);
 
     for (const key of pendingEditsRef.current.keys()) {
       if (key.startsWith(`${docId}:`) && !pendingEditsRef.current.get(key)?.inFlight) {
@@ -1061,13 +1072,16 @@ export function App() {
         className={gridClassName}
         inert={workspaceInert}
         style={
-          sidebarWidth === null
-            ? undefined
-            : ({ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties)
+          {
+            ...(sidebarWidth === null ? {} : { "--sidebar-width": `${sidebarWidth}px` }),
+            ...(drawerWidth === null ? {} : { "--drawer-width": `${drawerWidth}px` }),
+          } as CSSProperties
         }
       >
         <WorkspaceSidebar
           documents={documents}
+          pinnedDocIds={pinnedDocIds}
+          onTogglePin={togglePin}
           activeDocId={activeDocId}
           projectedTree={snapshot?.projected_tree ?? null}
           selectedNodeId={selectedNodeId}
@@ -1090,7 +1104,8 @@ export function App() {
           mdnsEnabled={snapshot?.mdns_enabled ?? false}
         />
 
-        <SidebarResizer
+        <PanelResizer
+          config={SIDEBAR_PANEL}
           width={sidebarWidth}
           onChange={setSidebarWidth}
           controls="workspace-sidebar"
@@ -1135,6 +1150,15 @@ export function App() {
             onInspectTombstone={handleInspectTombstone}
             onMarkReviewed={handleMarkReviewed}
             onRefreshDigest={handleRefreshDigest}
+          />
+        )}
+
+        {showRightDrawer && !drawerCollapsed && (
+          <PanelResizer
+            config={DRAWER_PANEL}
+            width={drawerWidth}
+            onChange={setDrawerWidth}
+            controls="review-drawer"
           />
         )}
       </div>
