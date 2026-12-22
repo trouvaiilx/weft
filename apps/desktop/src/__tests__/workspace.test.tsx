@@ -58,6 +58,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 
 import { plainBlocks, plainText, projectWrite } from "../richText";
 import { App } from "../App";
+import { chargeAndPress } from "../test/charge";
 import { createFromHome, openFromHome } from "../test/home";
 
 function buildFixtureState(overrides?: {
@@ -810,6 +811,8 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       name: /confirm delete/i,
     });
     fireEvent.click(confirmDelete);
+    expect(invokeMock).not.toHaveBeenCalledWith("delete_node_subtree", expect.anything());
+    chargeAndPress(confirmDelete);
     await waitFor(() => {
       expect(invokeMock).toHaveBeenCalledWith("delete_node_subtree", {
         docId: fixture.doc1,
@@ -1920,7 +1923,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       includeLastSeen: false,
     });
 
-    fireEvent.click(within(dialog).getByRole("button", { name: /delete from this computer/i }));
+    chargeAndPress(within(dialog).getByRole("button", { name: /delete from this computer/i }));
     await waitFor(() => {
       expect(screen.queryByRole("alertdialog")).toBeNull();
       expect(invokeMock).toHaveBeenCalledWith("delete_document", { docId: fixture.doc1 });
@@ -1936,7 +1939,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     fireEvent.keyDown(notesButton, { key: "Delete" });
     dialog = await screen.findByRole("alertdialog", { name: /field notes/i });
     expect(dialog).not.toHaveTextContent(/stops sharing/i);
-    fireEvent.click(within(dialog).getByRole("button", { name: /delete from this computer/i }));
+    chargeAndPress(within(dialog).getByRole("button", { name: /delete from this computer/i }));
     expect(await within(sidebar).findByText("No documents yet")).toBeInTheDocument();
     expect(within(sidebar).getByRole("button", { name: "Join a live document" })).toBeEnabled();
     expect(within(screen.getByRole("navigation", { name: /section path/i })).getByText("Home")).toBeInTheDocument();
@@ -1959,7 +1962,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     const notesButton = await within(sidebar).findByRole("button", { name: /field notes/i });
     fireEvent.keyDown(notesButton, { key: "Delete" });
     let dialog = await screen.findByRole("alertdialog", { name: /field notes/i });
-    fireEvent.click(within(dialog).getByRole("button", { name: /delete from this computer/i }));
+    chargeAndPress(within(dialog).getByRole("button", { name: /delete from this computer/i }));
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith("delete_document", { docId: fixture.doc2 })
     );
@@ -1974,7 +1977,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     });
     fireEvent.keyDown(archButton, { key: "Delete" });
     dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: /delete from this computer/i }));
+    chargeAndPress(within(dialog).getByRole("button", { name: /delete from this computer/i }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(/delete_document/);
     expect(within(sidebar).getByRole("button", { name: /architecture spec/i })).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: /^cancel$/i }));
@@ -2202,7 +2205,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     archPinned.focus();
     fireEvent.keyDown(archPinned, { key: "Delete" });
     const dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: /delete from this computer/i }));
+    chargeAndPress(within(dialog).getByRole("button", { name: /delete from this computer/i }));
     await waitFor(() => {
       expect(invokeMock).toHaveBeenCalledWith("delete_document", { docId: fixture.doc1 });
       expect(within(sidebarAgain).queryByRole("list", { name: /pinned/i })).toBeNull();

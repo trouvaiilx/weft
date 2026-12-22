@@ -455,16 +455,69 @@ kbd {
   background-color: var(--surface-selected);
 }
 
-.btn-danger {
-  background-color: var(--danger-fill);
+/* Deleting: the button fills while the pointer rests on it, and empties faster. */
+.charge-btn {
+  position: relative;
+  overflow: hidden;
   border-color: var(--danger-fill);
-  color: var(--danger-fill-ink);
+  color: var(--danger-ink);
 }
 
-.btn-danger:hover:not(:disabled) {
+.charge-btn:hover:not(:disabled) {
   background-image: none;
-  background-color: var(--danger-fill-hover);
-  border-color: var(--danger-fill-hover);
+  background-color: var(--danger-bg);
+}
+
+.charge-label,
+.charge-fill {
+  display: inline-flex;
+  align-items: center;
+  gap: inherit;
+}
+
+.charge-fill {
+  position: absolute;
+  inset: -1px;
+  justify-content: center;
+  background: var(--danger-fill);
+  color: var(--danger-fill-ink);
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path 160ms var(--ease-out);
+}
+
+.charge-btn:not([data-charge="idle"]) .charge-fill {
+  clip-path: inset(0);
+}
+
+.charge-btn[data-charge="charging"] {
+  cursor: progress;
+}
+
+.charge-btn[data-charge="charging"] .charge-fill {
+  transition: clip-path var(--charge-time) linear;
+}
+
+.charge-btn[data-charge="ready"] {
+  animation: weft-charge-ready 320ms var(--ease-out);
+}
+
+.charge-btn[data-charge="ready"]:hover .charge-fill {
+  background: var(--danger-fill-hover);
+}
+
+@keyframes weft-charge-ready {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger-fill) 60%, transparent);
+  }
+
+  to {
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+
+/* Without motion there is no filling to watch: it turns solid once a press counts. */
+:root[data-motion="reduce"] .charge-btn[data-charge="charging"] .charge-fill {
+  clip-path: inset(0 100% 0 0);
 }
 
 .btn-danger-ghost {

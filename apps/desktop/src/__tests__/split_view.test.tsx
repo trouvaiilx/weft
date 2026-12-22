@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { bodyEditorFor } from "../bodyEditorRegistry";
 import { liveStore, setFollowing } from "../live/liveStore";
+import { chargeAndPress } from "../test/charge";
 import { createFromHome, openFromHome } from "../test/home";
 
 /**
@@ -347,7 +348,7 @@ describe("panes and the rest of the app", () => {
     const row = within(sidebar).getByRole("button", { name: /^Scratch/ });
     fireEvent.keyDown(row, { key: "Delete" });
     const dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: /^Delete/ }));
+    chargeAndPress(within(dialog).getByRole("button", { name: /^Delete/ }));
     await waitFor(() => expect(paneNames()).toEqual([SPEC]));
     // Nothing of it can be reopened.
     press("t", { shiftKey: true });

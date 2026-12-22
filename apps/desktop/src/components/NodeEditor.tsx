@@ -39,6 +39,7 @@ import type {
   ProjectedTree,
 } from "../types/ipc";
 import { BodyEditor } from "./BodyEditor";
+import { ChargeButton } from "./ChargeButton";
 import { menuPositionFromEvent, useContextMenu } from "./ContextMenu";
 import { FieldHighlights } from "./FindHighlights";
 import { ParentPicker, type ParentOption } from "./ParentPicker";
@@ -870,14 +871,14 @@ function NodeEditorDetail({
               ? It stays recoverable as a tombstone in document history.
             </p>
             <div className="inline-panel-row">
-              <button
-                type="button"
-                className="btn btn-danger btn-sm"
+              <ChargeButton
+                className="btn-sm"
                 disabled={deleting}
-                onClick={() => void handleConfirmDelete()}
+                readyText="You can delete the section now."
+                onPress={() => void handleConfirmDelete()}
               >
                 {deleting ? "Deleting…" : "Confirm delete"}
-              </button>
+              </ChargeButton>
               <button
                 ref={deleteCancelRef}
                 type="button"
