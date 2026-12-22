@@ -199,7 +199,7 @@ export function ParentPicker({ id, labelId, value, options, onChange }: ParentPi
         aria-labelledby={labelId}
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-controls={listboxId}
+        aria-controls={open ? listboxId : undefined}
         aria-activedescendant={open ? optionId(activeIndex) : undefined}
         data-truncate-host=""
         onClick={() => (open ? close() : openAt(selectedIndex))}
