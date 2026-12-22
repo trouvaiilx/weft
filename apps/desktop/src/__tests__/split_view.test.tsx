@@ -1,8 +1,9 @@
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { bodyEditorFor } from "../bodyEditorRegistry";
+import { liveStore, setFollowing } from "../live/liveStore";
 
 /**
  * Split view through the whole app, over the browser preview's in-memory
@@ -19,6 +20,8 @@ const bodyOf = (pane: HTMLElement) => within(pane).getByLabelText("Node content"
 const titleOf = (pane: HTMLElement) => within(pane).getByLabelText<HTMLInputElement>("Node title").value;
 const outline = () => screen.getByRole("tree", { name: "Document outline" });
 const announced = () => document.querySelector("[data-announcer]")?.textContent;
+/** What is shown on screen when a command did nothing. */
+const explained = () => document.querySelector(".shell-note")?.textContent ?? null;
 
 function press(key: string, options: KeyboardEventInit = {}) {
   fireEvent.keyDown(window, { key, ctrlKey: true, ...options });
@@ -103,6 +106,7 @@ describe("split view", () => {
     await waitFor(() => expect(panes().indexOf(first)).toBe(1));
     expect(bodyOf(first)).toBe(text);
     expect(focusedPane()).toBe(first);
+    expect(announced()).toBe("Panes swapped.");
 
     press("w", { shiftKey: true });
     await waitFor(() => expect(panes()).toHaveLength(2));
@@ -117,9 +121,11 @@ describe("split view", () => {
     splitDown();
     expect(panes()).toHaveLength(4);
     expect(announced()).toMatch(/4 panes/);
+    expect(explained()).toBeNull();
     splitRight();
     expect(panes()).toHaveLength(4);
     expect(announced()).toMatch(/Four panes are open/);
+    expect(explained()).toMatch(/Four panes are open/);
 
     fireEvent.click(within(focusedPane()).getByRole("button", { name: "Pane options" }));
     const item = await screen.findByRole("menuitem", { name: /^Split right/ });
@@ -142,6 +148,69 @@ describe("split view", () => {
     press("t", { shiftKey: true });
     await waitFor(() => expect(paneNames()).toEqual([SPEC, STUDY]));
     expect(focusedPane()).toHaveAttribute("aria-label", STUDY);
+  });
+
+  it("does not reopen a pane where there is no room for it", async () => {
+    await start();
+    splitRight();
+    press("w", { shiftKey: true });
+    await waitFor(() => expect(panes()).toHaveLength(1));
+    const area = document.querySelector<HTMLElement>(".pane-area")!;
+    const size = (width: number) => {
+      Object.defineProperty(area, "offsetWidth", { configurable: true, value: width });
+      Object.defineProperty(area, "offsetHeight", { configurable: true, value: 600 });
+    };
+    size(500);
+    press("t", { shiftKey: true });
+    await waitFor(() => expect(explained()).toMatch(/no room/));
+    expect(panes()).toHaveLength(1);
+
+    size(900);
+    press("t", { shiftKey: true });
+    await waitFor(() => expect(panes()).toHaveLength(2));
+    expect(announced()).toBe("Pane reopened.");
+  });
+
+  it("never docks the digest in a new pane too narrow for it", async () => {
+    await start();
+    const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(560);
+    const docked: Node[] = [];
+    const observer = new MutationObserver((records) => {
+      for (const { addedNodes } of records) {
+        for (const node of addedNodes) {
+          if (node instanceof Element && node.querySelector(".review-drawer")) docked.push(node);
+        }
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    try {
+      splitRight();
+      expect(panes()).toHaveLength(2);
+      await act(async () => {});
+      expect(docked).toEqual([]);
+      const digest = () => within(focusedPane()).queryByRole("complementary", { name: "Review digest" });
+      expect(digest()).toBeNull();
+      // The pane that made room for it lets go of its own.
+      expect(document.querySelectorAll('[data-presence="open"] .review-drawer')).toHaveLength(0);
+
+      // It is still there on request, over the editor.
+      fireEvent.click(within(focusedPane()).getByRole("button", { name: "Expand review digest" }));
+      expect(digest()).toBeInTheDocument();
+    } finally {
+      observer.disconnect();
+      width.mockRestore();
+    }
+  });
+
+  it("stops following someone in a pane that is closed with the others", async () => {
+    await start();
+    splitRight();
+    const [left, right] = panes();
+    act(() => setFollowing({ docId: "doc", peerId: "peer", paneId: right.dataset.paneId! }));
+    fireEvent.click(within(left).getByRole("button", { name: "Pane options" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^Close other panes/ }));
+    await waitFor(() => expect(panes()).toHaveLength(1));
+    expect(liveStore.get().following).toBeNull();
   });
 
   it("comes back with the same panes after a restart", async () => {

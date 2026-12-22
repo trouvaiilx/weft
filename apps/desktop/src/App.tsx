@@ -9,17 +9,13 @@ import {
 import { flushSync } from "react-dom";
 import { AlertCircle, X } from "lucide-react";
 import { isTauriRuntime, weftClient } from "./api/weftClient";
-import {
-  ContextMenuProvider,
-  isMacPlatform,
-  type MenuEntry,
-} from "./components/ContextMenu";
+import { ContextMenuProvider, isMacPlatform } from "./components/ContextMenu";
 import { DeleteDocumentDialog } from "./components/DeleteDocumentDialog";
 import { FirstRunProfileModal } from "./components/FirstRunProfileModal";
 import { LanSyncModal } from "./components/LanSyncModal";
 import { Presence } from "./components/Presence";
 import { SettingsDialog } from "./components/SettingsDialog";
-import { announce, LiveAnnouncer } from "./components/LiveAnnouncer";
+import { LiveAnnouncer } from "./components/LiveAnnouncer";
 import {
   DRAWER_PANEL,
   PanelResizer,
@@ -41,46 +37,29 @@ import { ZoomIndicator, usePageZoom } from "./components/ZoomIndicator";
 import type { EditorCommandKind } from "./components/sectionMenu";
 import { collectBranchIds, collectSubtreeIds } from "./outline";
 import type { DigestCommand } from "./panes/EditorPane";
-import { PaneArea, areaSize } from "./panes/PaneArea";
+import { PaneArea } from "./panes/PaneArea";
 import { WorkspacePane, sectionActionsFor, type PaneActions } from "./panes/WorkspacePane";
 import { step, type PaneLocation } from "./panes/history";
 import { PaneDropLayer } from "./panes/PaneDropLayer";
-import type { DropRegion } from "./panes/dropRegions";
-import {
-  MAX_PANES,
-  fits,
-  layoutRects,
-  neighbourOf,
-  paneIds,
-  type PaneId,
-  type PaneSide,
-} from "./panes/layout";
-import { buildOpenInSplit, buildPaneMenu } from "./panes/paneMenu";
-import { usePaneDrag, type DragSource, type DropPlan } from "./panes/usePaneDrag";
+import { paneIds, type PaneId } from "./panes/layout";
+import { usePaneCommands } from "./panes/usePaneCommands";
 import {
   changeExpanded,
-  closeOtherPanes,
-  closePane,
   focusPane,
   focusedPane,
   initialWorkspace,
   keepDocuments,
-  lastClosed,
-  movePane,
   openDocuments,
   paneShowing,
   placeOf,
   readStoredPanes,
-  reopenPane,
   resizeSplit,
   selectSection,
   setDigestOpen,
   setPlaceFromHistory,
   settleDocument,
   showDocument,
-  splitPane,
   writeStoredPanes,
-  type PaneTarget,
   type PaneWorkspace,
 } from "./panes/workspace";
 import { stepZoom, useDisplayPreferences } from "./preferences";
@@ -430,7 +409,9 @@ export function App() {
         setDocuments(nextDocs);
         updatePanes((current) => {
           const listed = new Set(nextDocs.map((d) => d.doc_id));
-          const gone = (docId: DocumentId) => wanted.has(docId) && !listed.has(docId);
+          // Without a profile there is no list to be missing from.
+          const gone = (docId: DocumentId) =>
+            nextSnapshot.local_profile !== null && wanted.has(docId) && !listed.has(docId);
           let next = keepDocuments(current, (docId) => !gone(docId), active);
           for (const { apply } of changes) next = apply(next, active);
           // An empty workspace shows whatever is open.
@@ -687,21 +668,21 @@ export function App() {
     await refreshAndShowActive();
   }
 
-  /** Opens a document, then changes the panes once its content is here. */
-  async function openThen(docId: DocumentId, apply: PaneChange["apply"]) {
+  /** Opens a document, then changes the panes once its content is here; `false` if it failed. */
+  async function openThen(docId: DocumentId, apply: PaneChange["apply"]): Promise<boolean> {
     try {
       await weftClient.openDocument(docId);
       await refreshWorkspace({ docId, apply });
+      return true;
     } catch (err) {
       reportError(err);
+      return false;
     }
   }
 
-  function handleOpenDocument(
-    docId: DocumentId,
-    paneId: PaneId = panesRef.current.focused
-  ): Promise<void> {
-    return openThen(docId, (ws) => showDocument(ws, paneId, { docId, nodeId: null }));
+  async function handleOpenDocument(docId: DocumentId) {
+    const paneId = panesRef.current.focused;
+    await openThen(docId, (ws) => showDocument(ws, paneId, { docId, nodeId: null }));
   }
 
   /** Renames a document; the pane header, sidebar and LAN list follow from the refresh. */
@@ -1012,33 +993,34 @@ export function App() {
       enabled: Boolean(snapshot?.local_profile),
     },
     {
-    applyTree: (docId, tree) => {
-      updateView(docId, (view) => ({ ...view, projected_tree: tree }));
-      updatePanes((ws) => settleDocument(ws, docId, tree));
-    },
-    applyDigest: (docId, digest) => {
-      updateView(docId, (view) => ({ ...view, review_digest: digest }));
-    },
-    refreshDocuments: () => {
-      void weftClient
-        .listDocuments()
-        .then((docs) => {
-          if (!unmountedRef.current) setDocuments(docs);
-        })
-        .catch(() => {});
-    },
-    refreshWorkspace: () => {
-      void refreshWorkspace().catch(() => {});
-    },
-    codeExpired: (docId, title, name) => {
-      setInvite((current) => (current?.docId === docId ? null : current));
-      // Someone already entering a code needs no telling.
-      if (joinOpen) return;
-      if (!workspaceInert) rememberReturnFocus();
-      setExpiredCode({ docId, title, name });
-    },
-    refreshEpoch: () => treeEpochRef.current,
-  });
+      applyTree: (docId, tree) => {
+        updateView(docId, (view) => ({ ...view, projected_tree: tree }));
+        updatePanes((ws) => settleDocument(ws, docId, tree));
+      },
+      applyDigest: (docId, digest) => {
+        updateView(docId, (view) => ({ ...view, review_digest: digest }));
+      },
+      refreshDocuments: () => {
+        void weftClient
+          .listDocuments()
+          .then((docs) => {
+            if (!unmountedRef.current) setDocuments(docs);
+          })
+          .catch(() => {});
+      },
+      refreshWorkspace: () => {
+        void refreshWorkspace().catch(() => {});
+      },
+      codeExpired: (docId, title, name) => {
+        setInvite((current) => (current?.docId === docId ? null : current));
+        // Someone already entering a code needs no telling.
+        if (joinOpen) return;
+        if (!workspaceInert) rememberReturnFocus();
+        setExpiredCode({ docId, title, name });
+      },
+      refreshEpoch: () => treeEpochRef.current,
+    }
+  );
   liveRefreshTreesRef.current = liveSync.refreshTrees;
 
   // Where this user is, for the room.
@@ -1080,207 +1062,15 @@ export function App() {
 
   // ---- Panes ----
 
-  /** A pane beside `target` on that side, if it is usable there; `null` if not. */
-  function trySplit(ws: PaneWorkspace, target: PaneId, side: PaneSide, open: PaneTarget) {
-    const next = splitPane(ws, target, side, open);
-    return next !== ws && fits(ws.layout, next.layout, areaSize(paneAreaRef.current)) ? next : null;
-  }
-
-  const canSplit = (target: PaneId, side: PaneSide) =>
-    trySplit(panesRef.current, target, side, { docId: "", nodeId: null }) !== null;
-
-  /** Moves the keyboard into a pane: its text, or the pane itself. */
-  function moveFocusTo(paneId: PaneId) {
-    window.setTimeout(() => {
-      const pane = paneAreaRef.current?.querySelector<HTMLElement>(`[data-pane-id="${paneId}"]`);
-      const text = pane?.querySelector<HTMLElement>('[contenteditable="true"]');
-      (text ?? pane)?.focus({ preventScroll: true });
-    }, 0);
-  }
-
-  /** Whether the keyboard is in the editor area, so it should follow a pane. */
-  const focusIsInPanes = () => Boolean(paneAreaRef.current?.contains(document.activeElement));
-
-  /** A second view of what a pane shows, beside it. */
-  function handleSplitPane(paneId: PaneId, side: PaneSide) {
-    const pane = panesRef.current.panes[paneId];
-    if (!pane?.docId) return;
-    const next = trySplit(panesRef.current, paneId, side, {
-      docId: pane.docId,
-      nodeId: placeOf(pane).selected,
-    });
-    if (!next) {
-      announce(
-        paneIds(panesRef.current.layout).length >= MAX_PANES
-          ? "Four panes are open. Close one to split again."
-          : "There is no room for another pane."
-      );
-      return;
-    }
-    const follow = focusIsInPanes();
-    updatePanes(() => next);
-    if (follow) moveFocusTo(next.focused);
-    announce(`Split. ${paneIds(next.layout).length} panes.`);
-  }
-
-  function handleClosePane(paneId: PaneId) {
-    const ws = panesRef.current;
-    if (paneIds(ws.layout).length < 2) return;
-    // A title being edited is saved when its field is left, which removing it skips.
-    const active = document.activeElement;
-    const inside =
-      active instanceof HTMLElement && active.closest("[data-pane-id]")?.getAttribute("data-pane-id") === paneId;
-    if (inside) active.blur();
-    if (liveStore.get().following?.paneId === paneId) setFollowing(null);
-    updatePanes((current) => closePane(current, paneId));
-    if (inside) moveFocusTo(panesRef.current.focused);
-    const left = paneIds(panesRef.current.layout).length;
-    announce(`Pane closed. ${left} ${left === 1 ? "pane" : "panes"} left.`);
-  }
-
-  function handleCloseOtherPanes(paneId: PaneId) {
-    if (document.activeElement instanceof HTMLElement && focusIsInPanes()) {
-      document.activeElement.blur();
-      moveFocusTo(paneId);
-    }
-    updatePanes((ws) => closeOtherPanes(ws, paneId));
-    announce("Other panes closed.");
-  }
-
-  function handleReopenPane() {
-    const target = lastClosed(panesRef.current);
-    if (!target) return;
-    const follow = focusIsInPanes();
-    void openThen(target.docId, reopenPane).then(() => {
-      if (follow) moveFocusTo(panesRef.current.focused);
-      announce("Pane reopened.");
-    });
-  }
-
-  /**
-   * Changes the panes to show a document or section: at once when the document
-   * is on screen already, else when its content is here.
-   */
-  async function openInPanes(target: PaneTarget, apply: (ws: PaneWorkspace) => PaneWorkspace) {
-    const view = viewsRef.current[target.docId];
-    if (!view) return openThen(target.docId, apply);
-    updatePanes((ws) => settleDocument(apply(ws), target.docId, view.projected_tree));
-  }
-
-  /** Another pane that shows this already: for a section, with it selected. */
-  function paneAlreadyOn({ docId, nodeId }: PaneTarget): PaneId | null {
-    const ws = panesRef.current;
-    const isOn = (id: PaneId) =>
-      ws.panes[id].docId === docId && (nodeId === null || placeOf(ws.panes[id]).selected === nodeId);
-    return paneIds(ws.layout).find((id) => id !== ws.focused && isOn(id)) ?? null;
-  }
-
-  /** The focused pane split along its longer side, else the other way. */
-  function splitBesideFocused(ws: PaneWorkspace, target: PaneTarget): PaneWorkspace | null {
-    const area = areaSize(paneAreaRef.current);
-    const rect = layoutRects(ws.layout).panes.get(ws.focused);
-    const tall = rect !== undefined && rect.height * area.height > rect.width * area.width;
-    const [first, second]: PaneSide[] = tall ? ["bottom", "right"] : ["right", "bottom"];
-    return trySplit(ws, ws.focused, first, target) ?? trySplit(ws, ws.focused, second, target);
-  }
-
-  function splitEntry(target: PaneTarget): MenuEntry {
-    return buildOpenInSplit({
-      alreadyOpen: paneAlreadyOn(target) !== null,
-      possible: splitBesideFocused(panesRef.current, target) !== null,
-      paneCount: paneIds(panesRef.current.layout).length,
-      // The keyboard stays on the row, to open more from there.
-      onSelect: () => {
-        const shown = paneAlreadyOn(target);
-        if (shown) {
-          updatePanes((ws) => focusPane(ws, shown));
-          paneAreaRef.current
-            ?.querySelector(`[data-pane-id="${shown}"]`)
-            ?.setAttribute("data-flash", "");
-          announce("Already open. Its pane is now the active one.");
-          return;
-        }
-        void openInPanes(target, (ws) => splitBesideFocused(ws, target) ?? ws).then(() =>
-          announce(`Opened in split view. ${paneIds(panesRef.current.layout).length} panes.`)
-        );
-      },
-    });
-  }
-
-  /** What dropping something on a pane, or on one side of it, does. */
-  function planDrop(source: DragSource, paneId: PaneId, region: DropRegion): DropPlan | null {
-    const ws = panesRef.current;
-    const here = layoutRects(ws.layout).panes.get(paneId);
-    if (!here) return null;
-
-    if (source.kind === "pane") {
-      const moved = source.paneId;
-      if (moved === paneId) return null;
-      const next = movePane(ws, moved, paneId, region);
-      if (!fits(ws.layout, next.layout, areaSize(paneAreaRef.current))) return null;
-      return {
-        rect: layoutRects(next.layout).panes.get(moved) ?? here,
-        label: region === "center" ? "Swap" : "Move here",
-        commit: () => {
-          updatePanes((current) => movePane(current, moved, paneId, region));
-          moveFocusTo(moved);
-          announce(region === "center" ? "Panes swapped." : "Pane moved.");
-        },
-      };
-    }
-
-    const { target } = source;
-    const open = (apply: (ws: PaneWorkspace) => PaneWorkspace, done: () => string) => () => {
-      void openInPanes(target, apply).then(() => {
-        moveFocusTo(panesRef.current.focused);
-        announce(done());
-      });
-    };
-    if (region === "center") {
-      return {
-        rect: here,
-        label: "Open here",
-        commit: open(
-          (current) => focusPane(showDocument(current, paneId, target), paneId),
-          () => `Opened ${source.title}.`
-        ),
-      };
-    }
-    const next = trySplit(ws, paneId, region, target);
-    if (!next) return null;
-    return {
-      rect: layoutRects(next.layout).panes.get(next.focused) ?? here,
-      label: "Split",
-      commit: open(
-        (current) => trySplit(current, paneId, region, target) ?? current,
-        () => `Opened ${source.title} in split view. ${paneIds(panesRef.current.layout).length} panes.`
-      ),
-    };
-  }
-
-  const paneDrag = usePaneDrag({
+  const paneCommands = usePaneCommands({
+    panes,
+    panesRef,
+    updatePanes,
     areaRef: paneAreaRef,
-    getLayout: () => panesRef.current.layout,
-    plan: planDrop,
+    getView: (docId) => viewsRef.current[docId],
+    openThen,
   });
-
-  function paneMenu(paneId: PaneId): MenuEntry[] {
-    const { layout } = panesRef.current;
-    return buildPaneMenu({
-      paneCount: paneIds(layout).length,
-      canSplit: (side) => canSplit(paneId, side),
-      hasNeighbour: (side) => neighbourOf(layout, paneId, side) !== null,
-      canReopen: lastClosed(panesRef.current) !== null,
-      onSplit: (side) => handleSplitPane(paneId, side),
-      onMove: (side) => {
-        const neighbour = neighbourOf(panesRef.current.layout, paneId, side);
-        if (neighbour) updatePanes((ws) => movePane(ws, paneId, neighbour, "center"));
-      },
-      onReopen: handleReopenPane,
-      onClose: () => handleClosePane(paneId),
-      onCloseOthers: () => handleCloseOtherPanes(paneId),
-    });
-  }
+  const paneDrag = paneCommands.drag;
 
   function commandDigest(paneId: PaneId, kind: DigestCommand["kind"]) {
     setDigestCommand((last) => ({ paneId, kind, nonce: (last?.nonce ?? 0) + 1 }));
@@ -1296,17 +1086,14 @@ export function App() {
       [DIGEST_SHORTCUT, () => commandDigest(panes.focused, "toggle")],
       [BACK_SHORTCUT, () => travel(backStep)],
       [FORWARD_SHORTCUT, () => travel(forwardStep)],
-      [SPLIT_RIGHT_SHORTCUT, () => handleSplitPane(panes.focused, "right")],
-      [SPLIT_DOWN_SHORTCUT, () => handleSplitPane(panes.focused, "bottom")],
-      [CLOSE_PANE_SHORTCUT, () => handleClosePane(panes.focused)],
-      [REOPEN_PANE_SHORTCUT, handleReopenPane],
+      [SPLIT_RIGHT_SHORTCUT, () => paneCommands.split(panes.focused, "right")],
+      [SPLIT_DOWN_SHORTCUT, () => paneCommands.split(panes.focused, "bottom")],
+      [CLOSE_PANE_SHORTCUT, () => paneCommands.close(panes.focused)],
+      [REOPEN_PANE_SHORTCUT, () => void paneCommands.reopen()],
       ...(order.length > 1
         ? order.map((id, index): [string, () => void] => [
             `mod+${index + 1}`,
-            () => {
-              updatePanes((ws) => focusPane(ws, id));
-              moveFocusTo(id);
-            },
+            () => paneCommands.goToPane(id),
           ])
         : []),
     ];
@@ -1522,8 +1309,8 @@ export function App() {
 
   const paneActions: PaneActions = useStableActions({
     focusPane: (paneId) => updatePanes((ws) => focusPane(ws, paneId)),
-    closePane: handleClosePane,
-    getPaneMenu: paneMenu,
+    closePane: paneCommands.close,
+    getPaneMenu: paneCommands.menu,
     dragPane: (paneId, event) => {
       const { docId } = panesRef.current.panes[paneId];
       const title = documents.find((d) => d.doc_id === docId)?.title ?? "Empty pane";
@@ -1533,7 +1320,7 @@ export function App() {
     getHeaderMenu: (paneId) => {
       const { docId } = panesRef.current.panes[paneId];
       return docId
-        ? [...paneMenu(paneId), { kind: "separator", id: "sep-window" }, ...getWindowMenu()]
+        ? [...paneCommands.menu(paneId), { kind: "separator", id: "sep-window" }, ...getWindowMenu()]
         : getWindowMenu();
     },
     setDigestOpen: (paneId, open) => updatePanes((ws) => setDigestOpen(ws, paneId, open)),
@@ -1659,13 +1446,14 @@ export function App() {
           onShowInvite={(docId) => void handleShowInvite(docId)}
           onStopLive={(docId) => void handleStopLive(docId)}
           canGoLive={Boolean(snapshot?.local_profile)}
-          getSplitEntry={splitEntry}
+          getSplitEntry={paneCommands.openInSplitEntry}
           onDragRow={(event, target, title) =>
             paneDrag.begin(event, { kind: "open", target, title })
           }
           sectionMenuActions={{
             ...sectionActionsFor(paneActions, focused.id, focusedView, activeDocId),
-            openInSplit: (nodeId) => splitEntry({ docId: activeDocId ?? "", nodeId }),
+            openInSplit: (nodeId) =>
+              paneCommands.openInSplitEntry({ docId: activeDocId ?? "", nodeId }),
           }}
           studyMode={studyMode}
           facetsByNodeId={facetsByNodeId}

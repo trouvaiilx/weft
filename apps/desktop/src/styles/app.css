@@ -471,8 +471,7 @@ kbd {
 }
 
 /* Fields */
-.field-input,
-.field-textarea {
+.field-input {
   width: 100%;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
@@ -493,30 +492,21 @@ kbd {
   padding: 0 8px;
 }
 
-.field-textarea {
-  resize: vertical;
-  line-height: var(--leading-ui);
-}
-
-.field-input::placeholder,
-.field-textarea::placeholder {
+.field-input::placeholder {
   color: var(--ink-muted);
 }
 
-.field-input:hover:not(:disabled):not(:focus),
-.field-textarea:hover:not(:disabled):not(:focus) {
+.field-input:hover:not(:disabled):not(:focus) {
   border-color: var(--border-selected);
 }
 
-.field-input:focus,
-.field-textarea:focus {
+.field-input:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-tint);
   outline: none;
 }
 
-.field-input:disabled,
-.field-textarea:disabled {
+.field-input:disabled {
   opacity: 0.6;
 }
 
@@ -4589,6 +4579,10 @@ kbd {
 /*
  * Reduced motion. App.tsx resolves Settings → Accessibility → Motion (or the OS
  * setting) into data-motion; the media query covers the moment before it runs.
+ *
+ * Animations keep 1ms, so those that are waited for still end. Transitions are
+ * off, not short: any duration would apply to every property of every element,
+ * and a size read right after a change would still be the old one.
  */
 :root[data-motion="reduce"] *,
 :root[data-motion="reduce"] *::before,
@@ -4596,7 +4590,7 @@ kbd {
   animation-duration: 1ms !important;
   animation-delay: 0ms !important;
   animation-iteration-count: 1 !important;
-  transition-duration: 1ms !important;
+  transition: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -4606,6 +4600,6 @@ kbd {
     animation-duration: 1ms !important;
     animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 1ms !important;
+    transition: none !important;
   }
 }
