@@ -2,7 +2,7 @@
 title: Non-Functional Requirements
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-21
 tags:
   - weft
   - stage-2
@@ -27,7 +27,7 @@ related:
 
 > **Status:** `Proposed` (Separates `Approved` baseline project/architectural mandates—with zero `OQ-*` or `[Agent call]` dependencies—from `Proposed` requirements relying on `[Agent call]` mechanisms, `OQ-01`..`OQ-08`, or empirical baseline protocols awaiting Stage 3 ADRs and Stage 5–7 characterization. In strict compliance with [[Documentation-Conventions]] §5, [[Scope-and-Boundaries]] §2, and [[2026-12-09-weft-design]] §6, **zero arbitrary numeric pass/fail thresholds** are invented prior to baseline measurement.)
 
-This specification defines 12 verifiable non-functional requirements (`NFR-001`..`NFR-012`). Observable verification criteria (`AC-033`..`AC-044`) reside in [[Acceptance-Criteria]].
+This specification defines 15 verifiable non-functional requirements (`NFR-001`..`NFR-015`; `NFR-013`..`NFR-015` added in Stage 6f). Observable verification criteria (`AC-033`..`AC-044`, `AC-062`..`AC-064`) reside in [[Acceptance-Criteria]].
 
 ---
 
@@ -161,4 +161,40 @@ This specification defines 12 verifiable non-functional requirements (`NFR-001`.
 - **Verification Method:** Ethics-approved usability study protocol capturing per-task elapsed time, structured accuracy scores (identifying `what`, `where`, `who`, and `why` when supplied), mode order counterbalancing, and paired statistical/descriptive comparison documented in Stage 5/7.
 - **Acceptance Criteria:** `AC-044`
 - **Related Actors & Use Cases:** Actors: `ACT-1`, `ACT-5` | Related UCs: `UC-025`, `UC-026`, `UC-028`, `UC-035`
+- **Status:** `Proposed`
+
+  - "[[ADR-0011-Live-Collaboration-over-iroh]]"
+---
+
+### NFR-013: Live Collaboration Access Control and Privacy
+
+- **Category:** Security & Privacy (Stage 6f)
+- **Statement:** The system shall carry all live-collaboration traffic over end-to-end encrypted QUIC connections, so that relays forward only ciphertext; shall exchange no document data with a peer that has not proven possession of the room secret over that connection (`FR-038`); shall publish no address to any lookup service; shall store room secrets and the live identity key only in the local workspace; and shall keep invite codes, room secrets, titles, bodies and notes out of logs and error messages.
+- **Rationale / Source:** Extends `NFR-010` to the internet path chosen in [[ADR-0011-Live-Collaboration-over-iroh]] §2–§3 (`OBJ-3`, `ASM-02` amendment).
+- **MoSCoW Priority:** `Should` — Required for live documents to cross untrusted networks (Release Tier: `MVP`).
+- **Verification Method:** Automated tests of refused wrong-secret joins and replaced invites (`TEST-061`, `TEST-062`), inspection of the endpoint preset and of error mappings, and log-redaction assertions.
+- **Acceptance Criteria:** `AC-062`
+- **Related Actors & Use Cases:** Actors: `ACT-1`, `ACT-2`, `ACT-3`, `ACT-4` | Related UCs: `UC-043`, `UC-044`, `UC-050`
+- **Status:** `Proposed`
+
+### NFR-014: Live Propagation Latency Characterization
+
+- **Category:** Performance (Stage 6f)
+- **Statement:** The system shall make the time from a committed local change to its appearance in a collaborator's editor measurable per connection path (local network, direct, relay), and the Stage 7 evaluation shall report its median and 95th percentile for rooms of 2, 3 and 10 members without a pass threshold fixed before measurement; the design budget on the sending side is a commit interval of 100 ms and a UI coalescing interval of 33 ms.
+- **Rationale / Source:** User priority on latency ([[ADR-0011-Live-Collaboration-over-iroh]] §3); follows the no-invented-threshold rule of this note and `NFR-005`.
+- **MoSCoW Priority:** `Should` — Characterizes `FR-037` (Release Tier: `Evaluation / Extended`).
+- **Verification Method:** Instrumented multi-machine runs recorded in [[Performance-Evaluation]]; the automated command test bounds loopback propagation as a regression guard (`TEST-062`).
+- **Acceptance Criteria:** `AC-063`
+- **Related Actors & Use Cases:** Actors: `ACT-2`, `ACT-4`, `ACT-5` | Related UCs: `UC-045`
+- **Status:** `Proposed`
+
+### NFR-015: Live Bandwidth, CPU, Memory and Rendering Economy at Room Scale
+
+- **Category:** Performance & Scalability (Stage 6f)
+- **Statement:** The system shall send each change once per link without forwarding it on, send presence at most every 40 ms per person and only when it changed, keep an idle room to one heads announcement per link every 5 seconds, coalesce engine events to the UI per room, refresh only the outline per incoming change and the review digest only after incoming changes pause, re-render outline rows only when someone changes section or typing state, and do no live work for documents that are not live; the Stage 7 evaluation shall report traffic, CPU and memory for rooms of 2, 3 and 10 members without a pass threshold fixed before measurement.
+- **Rationale / Source:** User priority on bandwidth, CPU, memory and responsiveness as participants and documents grow ([[ADR-0011-Live-Collaboration-over-iroh]] §3, §5, §6).
+- **MoSCoW Priority:** `Should` — Keeps `FR-037`..`FR-043` usable at 3–10+ members (Release Tier: `Evaluation / Extended`).
+- **Verification Method:** Design inspection and Vitest render-scope tests (`TEST-063`, `TEST-065`); Stage 7 multi-member measurement in [[Performance-Evaluation]].
+- **Acceptance Criteria:** `AC-064`
+- **Related Actors & Use Cases:** Actors: `ACT-2`, `ACT-4`, `ACT-5` | Related UCs: `UC-045`, `UC-046`, `UC-048`
 - **Status:** `Proposed`

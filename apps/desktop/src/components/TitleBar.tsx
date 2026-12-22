@@ -1,4 +1,4 @@
-import type { MouseEvent as ReactMouseEvent } from "react";
+import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { Copy, Minus, Network, Settings, Square, X } from "lucide-react";
 import { isMacPlatform, useContextMenu } from "./ContextMenu";
 
@@ -7,6 +7,8 @@ interface TitleBarProps {
   settingsOpen: boolean;
   onToggleSettings: () => void;
   onOpenLanSync: () => void;
+  /** Go live, or who is here (Stage 6f). */
+  liveControl?: ReactNode;
   isMaximized: boolean;
   onMinimize: () => void | Promise<void>;
   onToggleMaximize: () => void | Promise<void>;
@@ -27,6 +29,7 @@ export function TitleBar({
   settingsOpen,
   onToggleSettings,
   onOpenLanSync,
+  liveControl,
   isMaximized,
   onMinimize,
   onToggleMaximize,
@@ -110,6 +113,7 @@ export function TitleBar({
       </div>
 
       <div className="titlebar-actions">
+        {liveControl}
         <button
           type="button"
           className="titlebar-action-btn"

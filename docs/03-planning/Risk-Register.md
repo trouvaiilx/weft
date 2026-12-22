@@ -32,13 +32,14 @@ related:
   - "[[Definition-of-Done]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
+  - "[[ADR-0011-Live-Collaboration-over-iroh]]"
 ---
 
 # Risk Register
 
-> **Status:** `Proposed` (Tracks technical, operational, schedule, and human-study risks `RISK-01`..`RISK-14` across `WBS-4`..`WBS-7`; mitigations are anchored in Stage 3 ADRs and Stage 5 verification protocols.)
+> **Status:** `Proposed` (Tracks technical, operational, schedule, and human-study risks `RISK-01`..`RISK-18` across `WBS-4`..`WBS-7`; mitigations are anchored in Stage 3 ADRs and Stage 5 verification protocols.)
 
-This register defines 14 prioritized project risks (`RISK-01`..`RISK-14`; `RISK-13` added in Stage 6d, `RISK-14` in Stage 6e) covering CRDT projection edge cases, Automerge scale growth, LAN networking, institutional ethics gating, semantic diff ambiguity, cross-platform desktop packaging, crash recovery, usability study methodology, and epistemic/privacy boundaries.
+This register defines 18 prioritized project risks (`RISK-01`..`RISK-18`; `RISK-13` added in Stage 6d, `RISK-14` in Stage 6e, `RISK-15`..`RISK-18` in Stage 6f) covering CRDT projection edge cases, Automerge scale growth, LAN networking, institutional ethics gating, semantic diff ambiguity, cross-platform desktop packaging, crash recovery, usability study methodology, and epistemic/privacy boundaries.
 
 ---
 
@@ -58,6 +59,8 @@ flowchart LR
     R09["RISK-09: Windows NTFS Atomic Flush Locks"]
     R07["RISK-07: UI Scope Creep and Core Leakage"]
     R14["RISK-14: Rich-Text Scope Growth Before Stage 7"]
+    R15["RISK-15: Relay Metadata and Network Reachability"]
+    R16["RISK-16: Invite Code Leakage"]
     R03["RISK-03: LAN Firewall and mDNS Blocking"]
     R10["RISK-10: Participant Recruitment and Order Bias"]
     R12["RISK-12: Log Privacy and Unauthenticated Identity"]
@@ -67,6 +70,8 @@ flowchart LR
     R06["RISK-06: Cross-OS WebView and Packaging Drift"]
     R11["RISK-11: Fractional order_key Length Growth"]
     R13["RISK-13: Accidental Local Document Deletion"]
+    R17["RISK-17: Full-Mesh Growth Beyond Target Room Size"]
+    R18["RISK-18: Live Work and the Study Condition"]
   end
 
   HIGH --> G1["M5-M7b Gates: proptest, F1 Corpus, and OQ-05"]
@@ -74,11 +79,11 @@ flowchart LR
   LOW --> G3["M5-M7b Gates: Lockfiles, Order Invariants, and Cross-OS Smoke"]
 ```
 
-*Figure 1: Risk exposure grouping across `RISK-01`..`RISK-14` mapped to Stage 5–7 verification gates.*
+*Figure 1: Risk exposure grouping across `RISK-01`..`RISK-18` mapped to Stage 5–7 verification gates.*
 
 ---
 
-## 2. Detailed Risk Register (`RISK-01`..`RISK-14`)
+## 2. Detailed Risk Register (`RISK-01`..`RISK-18`)
 
 | ID | Risk Title & Description | Affected WBS / Reqs | Probability | Impact | Mitigation | Contingency | Owner Role | Trigger |
 |---|---|---|---|---|---|---|---|---|
@@ -96,3 +101,7 @@ flowchart LR
 | **RISK-12** | **Privacy leakage in logs or unauthenticated LAN impersonation confusion:** Accidental debug logging prints node `title`/`body`/rationale strings (`NFR-010`), or users/readers mistake self-asserted `display_name` for cryptographic identity (`NFR-007`). | `WBS-5.1`–`WBS-5.5`, `WBS-7.2`; `FR-015`, `FR-028`, `NFR-007`, `NFR-010`, `ASM-02` | Low | High | Enforce structured redacted tracing helpers (`DocumentId`, `NodeId`, short `ActorId` only) verified by unit assertions and static grep audit (`AC-042`); render `Unknown actor (<short-id>)` and duplicate disambiguation per [[Identity-and-Attribution]] and state unauthenticated LAN limits explicitly. | Strip offending log fields immediately, rerun `AC-042` redaction tests, and highlight trusted-LAN limitation prominently in UI helper copy and `WBS-7` final report. | Core Systems Lead | Log audit discovers plaintext `title`/`body`/`note` strings or UI omits short `ActorId` disambiguation. |
 | **RISK-13** | **Accidental or misunderstood local document deletion:** A user deletes the wrong document, expects Delete to remove it for collaborators, or is surprised when a later Sync from a peer brings it back with a fresh review frontier. | `WBS-5.6`; `FR-034`, `NFR-004`, `UC-039` | Low | High | Confirmation dialog naming the document and stating "removed from this computer only, peers keep their copies, can't be undone", initial focus on Cancel, an "Export .weft first…" option, unshare-and-flush before removal, and an atomic directory rename as the commit point ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]). | Restore from the exported `.weft` (`UC-034`) or re-download from a peer that still shares it (`UC-019`); document the fresh-frontier behaviour in [[Known-Limitations]]. | Desktop UI Lead | User report of an unintended delete, or a delete that fails after unsharing. |
 | **RISK-14** | **Rich-text scope growth destabilizes the frozen build before Stage 7:** Replacing the body editor and adding native formatting (Stage 6e) introduces regressions in editing, find, sync or review; formatted bodies are damaged by a collaborator on a pre-6e build; or the frontend block mapping drifts from `weft-core`'s projection. | `WBS-5.7`; `FR-006`, `FR-035`, `FR-036`, `NFR-001`, `NFR-006`, `NFR-008` | Medium | High | Two phases with a tested checkpoint (Phase A editor first); plain-until-formatted writes so old documents, the sample file and the Stage 5 corpus never change; validation and the plain projection only in `weft-core`, mirrored by shared frontend fixtures; convergence proptest with formatting actions and corpus Category H; the full gate set before the baseline is re-recorded ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]). | Revert to the Phase A commit (TipTap over plain bodies) as the frozen baseline and defer Phase C; state the same-version requirement for collaborators in [[Known-Limitations]]. | Desktop UI Lead | A failing gate after Phase C, a formatted body read back differently on two replicas, or a report of `U+FFFC` characters in a body. |
+| **RISK-15** | **Relay metadata exposure and network reachability:** When no direct path exists, live traffic goes through iroh's public relays (operated by n0), which see endpoint ids, IP addresses, timing and volume though not content; networks that block UDP fall back to the relay, and networks that block both relay and UDP cannot go live. | `WBS-5.8`; `FR-037`, `NFR-013`, `NFR-014` | Medium | Medium | Live is opt-in per document; connections are end-to-end encrypted; addresses are never published to a lookup service; the people panel shows each path (local network, direct, relay) so users can tell; on-demand LAN sync remains available ([[ADR-0011-Live-Collaboration-over-iroh]] §3). | Document the exposure in [[Known-Limitations]]; a self-hosted relay URL is a later option; users who cannot accept it keep documents off live. | Sync & Persistence Lead | A collaborator reports that live never connects, or a privacy concern about relay metadata. |
+| **RISK-16** | **Invite code leakage:** An invite pasted into the wrong chat or forwarded gives its holder full read and write access to the document until it is replaced; names are self-asserted, so a holder can join under any name. | `WBS-5.8`; `FR-038`, `NFR-013`, `ASM-02` | Medium | High | 256-bit random secrets proven per connection; New invite revokes earlier codes and closes current links; joins and leaves raise notices in every member's window; the invite dialog states that the code grants access ([[ADR-0011-Live-Collaboration-over-iroh]] §2). | Replace the invite and stop live; review the digest (attribution by `ActorId`) for unexpected changes; restore from a `.weft` backup if needed. | Sync & Persistence Lead | An unexpected "joined" notice, an unknown name in the people panel, or a report of a shared code. |
+| **RISK-17** | **Full-mesh growth beyond the target room size:** Links grow as n·(n−1)/2 and presence fan-out as n, so rooms well above 10 members raise traffic, CPU and connection setup time. | `WBS-5.8`; `NFR-014`, `NFR-015` | Low | Medium | Change frames sent once per link without forwarding; heads announcements instead of rebroadcast; presence throttled to the latest position at most every 40 ms; UI events coalesced every 33 ms; room sizes of 2, 3 and 10 characterized in Stage 7 ([[ADR-0011-Live-Collaboration-over-iroh]] §3, §5). | State the measured room size in [[Known-Limitations]]; move to a gossip or partial-mesh topology in a later stage if needed. | Sync & Persistence Lead | Stage 7 measurements show traffic or CPU rising faster than linearly per member at 10 members. |
+| **RISK-18** | **Live work changes the study condition or destabilizes the frozen build before Stage 7:** Live sync could alter what the Review vs Silent-Merge study measures, or new networking code could regress editing, sync or review. | `WBS-5.8`, `WBS-6.5`; `NFR-012`, `FR-037`, `FR-044` | Low | High | Live is opt-in and off for study tasks; on-demand sync is unchanged; base-aware writes are tested at core, command and UI level; the full gate set and a manual two-computer check run before the baseline is re-recorded ([[Usability-Study-Plan]]). | Keep documents off live in the study protocol; revert to the Stage 6e baseline (`eea6e52`) if a regression appears. | Desktop UI Lead | A failing gate after Stage 6f, or a study pilot in which a document was live. |

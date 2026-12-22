@@ -1,14 +1,26 @@
 pub mod commands;
 pub mod error;
+pub mod live;
 pub mod state;
+
+use std::sync::Arc;
 
 pub use error::{parse_heads_hex, IpcError};
 pub use state::{AppState, StudyMode, WorkspaceSnapshot};
 
-use tauri::{Manager, RunEvent, WindowEvent};
+use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 use weft_core::PeerAddress;
 
-/// Launches the Tauri v2 desktop application shell over `AppState` and the 25 typed IPC commands.
+/// Sends events to the webview (`live::LIVE_EVENT`, `live::SYNC_APPLIED_EVENT`).
+struct TauriEmitter(tauri::AppHandle);
+
+impl live::UiEmitter for TauriEmitter {
+    fn emit_json(&self, event: &str, payload: serde_json::Value) {
+        let _ = self.0.emit(event, payload);
+    }
+}
+
+/// Launches the Tauri v2 desktop application shell over `AppState` and the 35 typed IPC commands.
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -25,7 +37,17 @@ pub fn run() {
                     port: 0,
                 },
             ))?;
+            state
+                .events
+                .attach(Arc::new(TauriEmitter(app.handle().clone())));
             app.manage(state);
+            // Documents that were live when Weft closed go live again (`FR-037`); with none,
+            // nothing touches the network.
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let state = handle.state::<AppState>();
+                state.live.resume_saved().await;
+            });
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -61,6 +83,16 @@ pub fn run() {
             commands::export_weft_archive,
             commands::import_weft_archive,
             commands::set_study_mode,
+            commands::get_projected_tree,
+            commands::live_go,
+            commands::live_join,
+            commands::live_stop,
+            commands::live_invite,
+            commands::live_reset_invite,
+            commands::preview_invite,
+            commands::live_overview,
+            commands::live_presence,
+            commands::live_update_presence,
         ])
         .build(tauri::generate_context!());
 

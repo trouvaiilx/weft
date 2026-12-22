@@ -14,6 +14,7 @@ related:
   - "[[Stakeholders-and-Actors]]"
   - "[[2026-12-09-weft-design]]"
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
+  - "[[ADR-0011-Live-Collaboration-over-iroh]]"
 ---
 
 # Project Glossary
@@ -48,3 +49,13 @@ Canonical definitions for technical, CRDT, and review-layer terms used across th
 | **Span** | `Proposed` | One run of a rich `Text` as Automerge reports it: either text with one set of marks, or a block marker. A rich body is read and written as a list of spans. |
 | **Plain projection** | `Proposed` | The plain string of a section body: its block texts joined with line breaks, without markers or marks. Find, search, excerpts, export summaries and the review digest's before/after text all read this string, so they behave the same for plain and rich bodies. |
 | **Plain-until-formatted** | `Proposed` | Weft's write rule for section bodies: a body stays a plain `Text` with no markers until someone first applies a format or a non-paragraph block, so older documents, the sample file and the Stage 5 corpus are unchanged ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]). |
+| **Live document** | `Proposed` | A document whose owner chose Go live (or that was joined from an invite): its changes are sent to the other members as they are made, over iroh, until someone stops it. It stays a complete local document ([[ADR-0011-Live-Collaboration-over-iroh]], `FR-037`). |
+| **Room** | `Proposed` | The members of one live document and the room secret they share. Each member's Weft holds one room per live document. |
+| **Link** | `Proposed` | One QUIC stream between two members of a room, running the Automerge sync protocol continuously, with its own `sync::State`. A room of n members has up to n·(n−1)/2 links. |
+| **Invite code** | `Proposed` | A `weft:` code carrying a live document's id, title, the inviter's name and address, and the room secret. Holding it is the only access check; New invite replaces it (`FR-038`). |
+| **Room proof** | `Proposed` | A BLAKE3 keyed hash of the connection's TLS exported keying material under the room secret, which both ends of a link send before any document data (`NFR-013`, `SRC-35`, `SRC-36`). |
+| **iroh** | `Confirmed` | A Rust networking library (MIT OR Apache-2.0) that connects endpoints by public key over QUIC, hole-punching direct paths and falling back to encrypted relays (`SRC-34`). |
+| **Relay** | `Confirmed` | A server, by default one of n0's public relays, that forwards iroh's end-to-end encrypted packets when two endpoints cannot reach each other directly; it cannot read them (`SRC-34`, `RISK-15`). |
+| **Presence** | `Proposed` | Where each member of a live document is: section, title or body, caret and selection, and whether they are typing. Shown as carets, outline dots and avatars; never stored in the document (`FR-040`..`FR-042`). |
+| **Heads announcement** | `Proposed` | A `Heads` frame a member sends on every link after a remote change and every 5 s, so a member missing changes notices and pulls them; it replaces forwarding ([[Synchronization-Design]] §6.3). |
+| **Base-aware write** | `Proposed` | A body save that carries the body the editor started from, so `weft-core` can merge the user's change with changes that arrived since instead of overwriting them (`FR-044`). |

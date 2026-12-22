@@ -15,6 +15,7 @@ use weft_sync::{
 };
 
 use crate::error::IpcError;
+use crate::live::{EventBridge, LiveHub, LiveOptions};
 
 const DEFAULT_DEBOUNCE_MS: u64 = 600;
 const DEFAULT_CONNECT_TIMEOUT_MS: u64 = 3_000;
@@ -66,6 +67,10 @@ pub struct AppState {
     runtime: Handle,
     debounce: Arc<Mutex<DebounceFlushState>>,
     debounce_delay: Duration,
+    /// Events for the webview (`weft://live`, `weft://sync-applied`).
+    pub events: Arc<EventBridge>,
+    /// Live collaboration (Stage 6f); the iroh node starts on first use.
+    pub live: LiveHub,
 }
 
 impl AppState {
@@ -74,14 +79,34 @@ impl AppState {
         workspace_dir: PathBuf,
         bind_addr: PeerAddress,
     ) -> Result<Self, WeftError> {
-        let store = FsLocalStore::new(workspace_dir)?;
+        Self::bootstrap_with(workspace_dir, bind_addr, LiveOptions::default()).await
+    }
+
+    /// As [`Self::bootstrap`], with explicit live-node options (tests turn relays off).
+    pub async fn bootstrap_with(
+        workspace_dir: PathBuf,
+        bind_addr: PeerAddress,
+        live_options: LiveOptions,
+    ) -> Result<Self, WeftError> {
+        let store = FsLocalStore::new(workspace_dir.clone())?;
         let service = Arc::new(Mutex::new(WeftService::new(store)?));
-        let server = LanSyncServer::bind(bind_addr, Arc::clone(&service)).await?;
+        let events = Arc::new(EventBridge::default());
+        // The server reports finished inbound syncs so the webview refreshes (`FR-045`).
+        let server = LanSyncServer::bind(bind_addr, Arc::clone(&service))
+            .await?
+            .with_diagnostic_sink(Arc::clone(&events) as Arc<dyn weft_sync::SyncDiagnosticSink>);
         let bound_addr = server.local_addr().clone();
         let listen_port = bound_addr.port;
         let local_listen_addr = format_endpoint(&bound_addr);
         let server_handle = server.spawn();
         let runtime = Handle::current();
+        let live = LiveHub::new(
+            &workspace_dir,
+            live_options,
+            Arc::clone(&service),
+            Arc::clone(&events),
+            runtime.clone(),
+        );
 
         Ok(Self {
             service,
@@ -95,6 +120,8 @@ impl AppState {
             runtime,
             debounce: Arc::new(Mutex::new(DebounceFlushState::default())),
             debounce_delay: Duration::from_millis(DEFAULT_DEBOUNCE_MS),
+            events,
+            live,
         })
     }
 
@@ -103,8 +130,10 @@ impl AppState {
         self.listen_port
     }
 
-    /// Schedules or resets the per-document debounced auto-commit flush (`FR-011`).
+    /// Schedules or resets the per-document debounced auto-commit flush (`FR-011`). A live
+    /// document is also committed and sent every `LIVE_COMMIT_MS` while typing (`FR-039`).
     pub fn schedule_debounced_flush(&self, doc_id: DocumentId) {
+        self.live.schedule_commit(doc_id);
         let Ok(mut guard) = self.debounce.lock() else {
             return;
         };
@@ -202,9 +231,11 @@ impl AppState {
         }
     }
 
-    /// Idempotently flushes pending edits, stops mDNS discovery, and stops the LAN sync listener.
+    /// Idempotently flushes pending edits, takes live documents off live (remembering them for
+    /// next start), stops mDNS discovery, and stops the LAN sync listener.
     pub fn shutdown(&self) {
         self.flush_all_pending();
+        self.live.shutdown();
         if let Ok(mut mdns) = self.mdns.lock() {
             mdns.shutdown();
         }

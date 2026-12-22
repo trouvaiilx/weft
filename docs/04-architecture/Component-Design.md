@@ -23,6 +23,7 @@ related:
   - "[[System-Context]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
+  - "[[ADR-0011-Live-Collaboration-over-iroh]]"
 ---
 
 # Component Design
@@ -42,7 +43,7 @@ weft/
 ├── Cargo.toml                     # Workspace root (crates/weft-core, crates/weft-sync, crates/weft-eval, apps/desktop/src-tauri)
 ├── crates/
 │   ├── weft-core/                 # UI-independent domain model, Automerge 0.12.0 wrapper, projection, semantic diff, traits
-│   ├── weft-sync/                 # Direct LAN WebSocket/TCP SyncTransport + optional mDNS peer discovery
+│   ├── weft-sync/                 # Direct LAN WebSocket/TCP SyncTransport + optional mDNS peer discovery; live rooms over iroh (Stage 6f)
 │   └── weft-eval/                 # Headless proptest, criterion, and diff-accuracy runners (zero Tauri)
 └── apps/
     └── desktop/
@@ -55,7 +56,7 @@ weft/
 flowchart LR
   FE["apps/desktop/src (React + TypeScript + Vite)"] -->|"Tauri IPC invoke"| TAURI["apps/desktop/src-tauri (Thin Tauri Shell)"]
   TAURI --> CORE["crates/weft-core (Domain, CRDT, Projection, Diff, Traits)"]
-  TAURI --> SYNC["crates/weft-sync (LAN SyncTransport + Optional mDNS)"]
+  TAURI --> SYNC["crates/weft-sync (LAN SyncTransport + Optional mDNS + LiveNode over iroh)"]
   SYNC -->|"Implements SyncTransport"| CORE
   EVAL["crates/weft-eval (proptest, criterion, Diff F1)"] -->|"Headless test and bench"| CORE
   EVAL -.->|"Optional transport fault tests"| SYNC
@@ -822,6 +823,9 @@ impl<S: LocalStore> WeftService<S> {
 }
 ```
 
+
+**Live steps (Stage 6f, [[ADR-0011-Live-Collaboration-over-iroh]]).** `WeftService` adds synchronous steps for the live engine, each one Automerge operation under the caller's short lock: `prepare_live_doc` (open, or stage an empty document for a join), `live_sync_state`, `live_generate` and `live_receive` (one sync message out or in on a link), `complete_live_join` / `abandon_live_doc`, `commit_live` (commit pending edits without a disk write), `persist_live` (write the document and links' states when changed), `live_heads`, `live_has_heads`, `live_local_changes_since` (queued edits), `body_cursor` / `resolve_body_cursor` (Automerge cursors for carets), `project_tree` (the tree alone) and `edit_node_body_blocks_from` (base-aware write, `merge_body_blocks` in `body_merge.rs`). No networking enters `weft-core`.
+
 ---
 
 ## 3. Crate `weft-sync` — LAN Peer-to-Peer Sync & Discovery
@@ -928,6 +932,19 @@ impl MdnsDiscovery {
 }
 ```
 
+
+### 3.1 Live Module (`weft_sync::live`, Stage 6f, [[ADR-0011-Live-Collaboration-over-iroh]])
+
+| Type | Responsibility | Key Dependencies | Requirements |
+|---|---|---|---|
+| `LiveNode<S>` | One iroh `Endpoint` per installation (minimal preset, ALPN `weft/live/1`, `LiveRelay::Default` or `Disabled`). `go_live`, `join`, `stop`, `invite`, `reset_invite`, `statuses`, `presence`, `local_change`, `update_presence`, `send_activity`, `records`, `shutdown`. Holds a `Room` per live document with its links, members and presence. | `iroh 1.7.0`, `tokio`, `blake3` | `FR-037`..`FR-043`, `FR-046` |
+| `Invite` | Encodes and decodes `weft:` + base64 JSON invite codes (document id, secret, title, inviter, address), at most 8 KiB. | `base64`, `serde_json` | `FR-038` |
+| `wire::Frame` | Length-prefixed frames (`Hello`, `Welcome`, `Reject`, `Sync`, `Heads`, `Presence`, `Activity`, `Members`, `Bye`), see [[Persistence-and-Transport]] §7.2. | `iroh` streams | `FR-037`, `NFR-013` |
+| `LiveEvent` / `LiveEventSink` | What the engine tells the UI: `DocChanged`, `Joined`, `Presence`, `Status`, `Closed`, `Activity`; coalesced per room every 33 ms. | — | `FR-039`..`FR-043` |
+| `RoomRecord` | What survives a restart: document id, secret, title, members' last addresses. | `serde` | `FR-046` |
+
+`LiveNode` calls only the synchronous live steps of `WeftService` (`prepare_live_doc`, `live_sync_state`, `live_generate`, `live_receive`, `complete_live_join`, `abandon_live_doc`, `persist_live`, `live_heads`, `live_has_heads`, `live_local_changes_since`, `body_cursor`, `resolve_body_cursor`), each under a short lock that is never held across `.await` ([[Synchronization-Design]] §6).
+
 ---
 
 ## 4. Crate `weft-eval` — Headless Verification & Evaluation Harness
@@ -1000,6 +1017,8 @@ pub struct AppState {
 }
 ```
 
+*Stage 6f:* `AppState` also holds `live: LiveHub`, which creates the `LiveNode` lazily on the first Go live or join, keeps `<workspace>/live/` files, commits live typing every 100 ms, and resumes saved rooms at startup; and an `EventBridge` that forwards `LiveEvent`s to the webview as `weft://live` and turns the LAN server's diagnostics for an inbound session that changed a document into `weft://sync-applied` (`FR-045`).
+
 ### 5.2 Tauri Command Surface (`#[tauri::command]`)
 
 `src-tauri` parses hex head vectors (`Vec<String>` -> `Vec<automerge::ChangeHash>`) via a shared `parse_heads_hex(&[String])` helper before delegating to `WeftService`, translating malformed hex strings into `WeftError::InvalidHeads` -> `IpcError`.
@@ -1014,7 +1033,7 @@ pub struct AppState {
 | `open_document(doc_id: DocumentId, state: State<'_, AppState>)` | `WeftService::open_document` | Loads persisted Automerge document, sets `active_doc_id`, and restores `last_seen_heads` (`FR-002`) |
 | `add_node(doc_id, parent_id, title, body, after_sibling, state)` | `WeftService::add_node` | Adds root or child node (`FR-005`) |
 | `edit_node_body(doc_id, node_id, body, state)` | `WeftService::edit_node_body` | Updates Automerge `Text` `body` and schedules debounced auto-commit (`FR-006`, `FR-011`). Since Stage 6e a rich body returns `InvalidOperation` ("This section has formatting; edit it in the section editor."), so a plain write never drops formatting |
-| `edit_node_body_blocks(doc_id, node_id, blocks: Vec<BodyBlock>, state)` | `WeftService::edit_node_body_blocks` | Stage 6e (`FR-035`, [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §3): writes the whole body as blocks and schedules the same debounced auto-commit. Plain content on a plain body stays plain; the first formatted write converts it. A bad heading level, nesting deeper than 6 or a link that is not `http`/`https`/`mailto` returns `InvalidOperation` with a fixed message that quotes no text or link (`NFR-010`). The desktop app sends every body edit through this command |
+| `edit_node_body_blocks(doc_id, node_id, blocks: Vec<BodyBlock>, base: Option<Vec<BodyBlock>>, state) -> Option<Vec<BodyBlock>>` | `WeftService::edit_node_body_blocks` / `edit_node_body_blocks_from` | Stage 6e (`FR-035`, [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §3): writes the whole body as blocks and schedules the same debounced auto-commit. Plain content on a plain body stays plain; the first formatted write converts it. A bad heading level, nesting deeper than 6 or a link that is not `http`/`https`/`mailto` returns `InvalidOperation` with a fixed message that quotes no text or link (`NFR-010`). The desktop app sends every body edit through this command. *Stage 6f (`FR-044`, [[ADR-0011-Live-Collaboration-over-iroh]] §4):* with `base`, the write is merged three ways with whatever reached the body since `base`, and the merged body is returned when it differs from `blocks`; without `base` it writes `blocks` as before. On a live document the commit runs on the 100 ms live timer instead of the debounce |
 | `rename_node(doc_id, node_id, title, state)` | `WeftService::rename_node` | Updates node `title` (`FR-007`) |
 | `delete_node_subtree(doc_id, node_id, state)` | `WeftService::delete_node_subtree` | Sets `deleted = true` tombstone (`FR-008`) |
 | `move_node(doc_id, node_id, new_parent, after_sibling, state)` | `WeftService::move_node` | Reparents node (`FR-009`) |
@@ -1031,6 +1050,16 @@ pub struct AppState {
 | `export_weft_archive(doc_id, path, include_last_seen, state)` | `WeftService::export_weft` | Writes `.weft` archive to user-selected path (`FR-031`) |
 | `import_weft_archive(path, state)` | `WeftService::import_weft` | Imports `.weft` archive into isolated workspace entry (`FR-031`) |
 | `set_study_mode(mode: StudyMode, state)` | `AppState::study_mode` | Toggles `Review` vs. `SilentMerge` study mode (`FR-031`, `NFR-012`) |
+| `get_projected_tree(doc_id, state) -> Option<ProjectedTree>` | `WeftService::project_tree` | Stage 6f (`FR-039`, `NFR-015`): the open document's tree alone, without a digest or a document list, for refreshing after a live change |
+| `live_go(doc_id, state) -> LiveSession` | `LiveHub::ensure_node` + `LiveNode::go_live` | Stage 6f (`FR-037`, `FR-038`): starts the live endpoint on first use, opens the room and returns the invite code; needs a display name |
+| `live_join(code, state) -> DocumentId` | `LiveNode::join` | Stage 6f (`FR-038`): connects to the inviter, proves the secret, copies the document and opens it; a failure leaves nothing behind |
+| `live_stop(doc_id, state)` | `AppState::flush_if_pending` + `LiveHub::forget` | Stage 6f (`FR-046`): closes the room; the document stays local |
+| `live_invite(doc_id, state) -> Option<String>` | `LiveNode::invite` | Stage 6f (`FR-038`): the current invite code |
+| `live_reset_invite(doc_id, state) -> String` | `LiveNode::reset_invite` | Stage 6f (`FR-038`): replaces the secret; earlier codes stop working and current links close |
+| `preview_invite(code, state) -> InvitePreview` | `Invite::decode` | Stage 6f (`FR-038`): title, inviter and whether the document is already here, without connecting |
+| `live_overview(state) -> LiveOverview` | `LiveNode::statuses` | Stage 6f (`FR-042`): every live room's members, paths, round-trip times and queued edits |
+| `live_presence(doc_id, state) -> Vec<PeerPresence>` | `LiveNode::presence` | Stage 6f (`FR-040`): collaborators' carets, resolved to this copy's offsets |
+| `live_update_presence(doc_id, update, state)` | `LiveNode::update_presence` | Stage 6f (`FR-040`): shares where this user is; a no-op for a document that is not live |
 
 ### 5.3 Frontend Presentation Shell (`apps/desktop/src`)
 
@@ -1044,3 +1073,4 @@ The React + TypeScript + Vite frontend strictly consumes `WorkspaceSnapshot`, `P
 - **Find in document and the Parent picker (UX polish before Stage 7):** `FindBar` (`Ctrl+F` / `⌘F`) searches the already-projected `ProjectedTree` in the webview (`find.ts`: plain, case-insensitive matches over titles and bodies in depth-first outline order); it selects each match's section and expands its ancestors through the same handler the review digest uses, and paints highlights in a layer behind the title input (`FindHighlights`) and, since Stage 6e, as ProseMirror decorations on the body's text. `ParentPicker` replaces the native `<select>` for `Parent` with a WAI-ARIA select-only combobox and still calls the existing `move_node` command, only for a real change. Neither adds IPC commands or stores anything.
 - **Rich section text (Stage 6e Phase C, `FR-035`, `FR-036`, [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]):** the body editor's schema (`bodySchema.ts`) is TipTap StarterKit without code blocks, horizontal rules, underline, gap cursor or trailing node: paragraphs, headings 1–3, bulleted and numbered lists that nest, quotes and hard line breaks (Shift+Enter); bold, italic, strikethrough, inline code and links (`autolink`, `linkOnPaste` and `openOnClick` off; `isAllowedUri` is `links.isAllowedLink`, so pasted or inserted HTML keeps a link only when it is `http`, `https` or `mailto`). `richText.ts` maps a body's `BodyBlock` list to the ProseMirror document and back (a list item block opens its own list item; a block's `parents` open or continue lists and quotes, outermost first; neighbouring lists of one kind and neighbouring quotes merge) and mirrors `weft_core::rich_text` exactly: normalisation, the plain projection, the plain-content rule and `projectWrite` (what a write leaves stored). A plain body reads as one paragraph per line. `App.tsx`'s per-node edit queue now carries block lists to `weftClient.editNodeBodyBlocks` and updates the snapshot in flight with `projectWrite`; `NodeEditor` keeps its draft as blocks (`bodyBlocksOf`). A change from outside is still one minimal replace step out of the undo history; when only formatting or a block's type changed, the selection is kept exactly. `FormatToolbar` sits above the text (sticky while it scrolls): Paragraph, Heading 1–3, Bold, Italic, Strikethrough, Code, Link, Bulleted list, Numbered list, Quote, Outdent and Indent, as icon buttons with `aria-pressed`, the standard TipTap shortcuts in their tooltips and `aria-keyshortcuts`, one tab stop with arrow, Home and End movement (WAI-ARIA toolbar), acting on mouse down so the editor keeps its selection. Indent and Outdent are enabled only in a list; Quote is disabled where a quote cannot go (the first line of a list item). `LinkEditor` (`Mod+K` or the Link button) is a small non-modal dialog: it refuses any address `links.linkProblem` rejects with an inline message, links the selection (or inserts the address as linked text when nothing is selected), and for an existing link offers Open and Remove link; Escape returns to the text. A plain click on a link places the caret; Ctrl+click (Cmd+click on macOS) or Open calls `links.openLink`, which uses `openUrl` from `@tauri-apps/plugin-opener` `2.7.3` in the app (capability `opener:allow-open-url` scoped to `http://*`, `https://*` and `mailto:*`) and `window.open(url, "_blank", "noopener,noreferrer")` in the browser preview; the app window never navigates. `ReviewDigestPanel` shows "Formatting changed" on an `Edit` facet with `formatting_changed`, and the text once when only the formatting changed. `previewMock` stores blocks the same way, refuses invalid blocks with the app's messages, and its section 1.1 is formatted.
 - **`BodyEditor` (Stage 6e Phase A, [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]):** the section body is a TipTap `3.35.3` editor on ProseMirror in place of the `<textarea>`, still editing the plain `body` string through the unchanged `edit_node_body` command and the per-node edit queue in `App.tsx`. Each line is one paragraph (the string splits on `\n` and joins back losslessly; `plainBody.ts`). Local edits send the whole plain body; a body that changes outside the editor (a merged peer edit, a refresh) is applied as one minimal ProseMirror replace step (`Fragment.findDiffStart` / `findDiffEnd`) kept out of the undo history, so the caret stays and Undo only takes back the user's own typing. Paste inserts plain text, one paragraph per line, blank lines kept; copy writes one line break between lines. Find tints matches as decorations, and seeds its query from, and selects its match in, the editor through `bodyEditorRegistry.ts`; the right-click Edit menu runs the editor's own Undo, Redo, Cut, Copy, Paste and Select all (`buildBodyEditMenu`). The editable element keeps `id="node-body-editor"` with `role="textbox"`, `aria-multiline` and the `Node content` label. TipTap's injected stylesheet is off; the ProseMirror rules it needs are in `app.css`. TipTap and ProseMirror build as their own `editor` chunk. No IPC, `weft-core` or `src-tauri` change.
+- **Live collaboration (Stage 6f, `FR-037`..`FR-046`, [[ADR-0011-Live-Collaboration-over-iroh]]):** `src/live/` holds the live layer. `liveStore.ts` is an external store (rooms, presence, notices, followed person) read through `useLive(selector, isEqual)`, so a component re-renders only when its slice changes (outline rows only when someone changes section or typing state). `useLiveSync` subscribes to `weft://live` and `weft://sync-applied`: a live change refreshes the open document's outline through `get_projected_tree` (one request at a time, refetched if a full refresh or a save raced it), the digest after 600 ms without changes and only in `Review`, and the document list after 1.5 s; an inbound on-demand sync reloads the workspace if that document is open. `presence.ts` sends this user's position at most every 50 ms, only for live documents. `BodyEditor` draws collaborators' carets and selections as ProseMirror decorations (never document content or undo history) and `TitleCarets` overlays the title; both fade 4 s after a collaborator's last move (`useIdleNow`). `LiveTitleControl` (title-bar avatars, count and people panel with path, round-trip time, Follow and queued edits), `OutlinePeers`, `FollowBanner`, `LiveNotices`, `InviteDialog` and `JoinLiveDialog` complete it; colours come from a hash of the Automerge actor, rendered with `oklch`. `NodeEditor` keeps the body the editor started from and sends it as `base`, applying a body from outside only when no save is in flight (`FR-044`). A `?live=demo` browser preview simulates two collaborators.

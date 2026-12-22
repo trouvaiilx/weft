@@ -2,7 +2,7 @@
 title: Performance Evaluation Protocol
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-21
 tags:
   - weft
   - stage-5
@@ -23,6 +23,7 @@ related:
   - "[[Risk-Register]]"
   - "[[Test-Strategy]]"
   - "[[Evaluation-Results]]"
+  - "[[ADR-0011-Live-Collaboration-over-iroh]]"
 ---
 
 # Performance Evaluation Protocol
@@ -89,6 +90,14 @@ For each of the 9 workload cells, `criterion` (`--release`) measures:
 Measured separately using `LanSyncServer` + `LanSyncClient` backed by `FsLocalStore` (`doc.automerge` + `sync_state` atomic writes):
 - **Loopback (`127.0.0.1`):** Captures WebSocket framing + `std::sync::Mutex` lock-free-over-I/O scheduling + `FsLocalStore::save_doc_bytes` (`sync_all` + rename) overhead across representative cells (`W_50_100`, `W_500_1000`, `W_2000_1000`, `W_2000_10000`).
 - **Physical Two-Host LAN (`IP:port`):** Captures real NIC/Wi-Fi/Ethernet round-trip wall time across heterogeneous test hosts (`NFR-009`), keeping network transport conditions documented separately from Track A.
+
+### 3.2a Track D — Live Collaboration Latency and Room-Scale Cost (Stage 6f, `NFR-014`, `NFR-015`, [[ADR-0011-Live-Collaboration-over-iroh]])
+
+Planned for Stage 7; nothing is measured yet and no threshold is set in advance.
+- **Propagation latency:** an instrumented build timestamps a change at `commit_live` on the sender and at `live_receive` on each receiver (clocks aligned by a round-trip handshake before each run, alignment error reported); median and p95 per path (local network, direct internet, relay) and room size (2, 3, 10 members).
+- **Room-scale cost:** per member, bytes sent and received per minute idle and while one or several members type, process CPU time and peak RSS; the number of `Presence` and `Heads` frames per minute.
+- **Frontend cost:** IPC calls and React commits per incoming change with the browser preview's profiler.
+- **Reporting:** with environment metadata (§4), network description (same switch, home NAT, mobile hotspot), and iroh version; never extrapolated to unmeasured room sizes.
 
 ### 3.3 Track C — Peak RSS Memory & On-Disk Byte Growth
 

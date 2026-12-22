@@ -22,7 +22,10 @@ import {
   PinOff,
   Plus,
   Radio,
+  Square,
   Trash2,
+  UserPlus,
+  Users,
 } from "lucide-react";
 import { getErrorMessage } from "../api/weftClient";
 import { splitPinnedDocuments } from "../pinnedDocuments";
@@ -40,6 +43,8 @@ import {
   useContextMenu,
   type MenuEntry,
 } from "./ContextMenu";
+import { LiveDocMark } from "../live/LiveUi";
+import { liveStore } from "../live/liveStore";
 import { DocumentTree } from "./DocumentTree";
 import { buildSectionMenu, type SectionMenuActions } from "./sectionMenu";
 
@@ -65,6 +70,13 @@ interface WorkspaceSidebarProps {
   onExportWeft: (docId: DocumentId, includeLastSeen: boolean) => Promise<void>;
   onImportWeft: () => Promise<void>;
   onOpenLanSync: () => void;
+  /** Live collaboration (Stage 6f). */
+  onJoinLive: () => void;
+  onGoLive: (docId: DocumentId) => void;
+  onShowInvite: (docId: DocumentId) => void;
+  onStopLive: (docId: DocumentId) => void;
+  /** False until a display name exists. */
+  canGoLive: boolean;
   sectionMenuActions: SectionMenuActions;
   studyMode: StudyMode;
   facetsByNodeId: Map<NodeId, SemanticFacet[]>;
@@ -117,6 +129,11 @@ export function WorkspaceSidebar({
   onExportWeft,
   onImportWeft,
   onOpenLanSync,
+  onJoinLive,
+  onGoLive,
+  onShowInvite,
+  onStopLive,
+  canGoLive,
   sectionMenuActions,
   studyMode,
   facetsByNodeId,
@@ -288,6 +305,30 @@ export function WorkspaceSidebar({
         icon: Network,
         onSelect: onOpenLanSync,
       },
+      ...(liveStore.get().rooms[doc.doc_id]
+        ? ([
+            {
+              id: "live-invite",
+              label: "Live invite…",
+              icon: UserPlus,
+              onSelect: () => onShowInvite(doc.doc_id),
+            },
+            {
+              id: "live-stop",
+              label: "Stop live",
+              icon: Square,
+              onSelect: () => onStopLive(doc.doc_id),
+            },
+          ] satisfies MenuEntry[])
+        : ([
+            {
+              id: "live-go",
+              label: "Go live…",
+              icon: Radio,
+              disabled: !canGoLive,
+              onSelect: () => onGoLive(doc.doc_id),
+            },
+          ] satisfies MenuEntry[])),
       { kind: "separator", id: "sep-export" },
       {
         id: "export",
@@ -318,6 +359,14 @@ export function WorkspaceSidebar({
   const documentsMenu: MenuEntry[] = [
     { id: "new", label: "New document", icon: FilePlus2, onSelect: startCreatingDoc },
     { id: "import", label: "Import .weft…", icon: FileInput, onSelect: onImportWeft },
+    { kind: "separator", id: "sep-live" },
+    {
+      id: "join-live",
+      label: "Join live document…",
+      icon: Users,
+      disabled: !canGoLive,
+      onSelect: onJoinLive,
+    },
   ];
 
   const outlineMenu: MenuEntry[] = [
@@ -481,6 +530,8 @@ export function WorkspaceSidebar({
           <span className="doc-list-title-text" data-truncate="">
             {doc.title}
           </span>
+
+          <LiveDocMark docId={doc.doc_id} />
 
           {studyMode === "Review" && unreviewedCount !== null && (
             <span
@@ -762,6 +813,7 @@ export function WorkspaceSidebar({
             </div>
           ) : (
             <DocumentTree
+              docId={activeDocId}
               tree={projectedTree}
               selectedNodeId={selectedNodeId}
               expandedIds={expandedNodeIds}

@@ -5,14 +5,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde::Serialize;
 use tauri::State;
 use weft_core::{
     BodyBlock, CheckpointId, DiffDigest, DocumentId, DocumentSummary, LocalProfile, NodeId,
     PeerAddress, ProjectedTree, SharedDocSummary, SyncSessionOutcome, WeftError, WeftService,
 };
+use weft_sync::live::{ActivityKind, Invite, PeerPresence, PresenceUpdate, RoomStatus};
 use weft_sync::{format_endpoint, DiscoveredPeer, MdnsDiscovery};
 
-use crate::error::{parse_heads_hex, IpcError};
+use crate::error::{live_error, parse_heads_hex, IpcError};
 use crate::state::{AppState, StudyMode, WorkspaceSnapshot};
 
 static EXPORT_TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -104,11 +106,15 @@ pub fn rename_document_impl(
     title: String,
 ) -> Result<String, IpcError> {
     state.flush_if_pending(doc_id)?;
-    let mut svc = state
-        .service
-        .lock()
-        .map_err(|_| IpcError::internal_lock("rename_document"))?;
-    Ok(svc.rename_document(doc_id, &title)?)
+    let stored = {
+        let mut svc = state
+            .service
+            .lock()
+            .map_err(|_| IpcError::internal_lock("rename_document"))?;
+        svc.rename_document(doc_id, &title)?
+    };
+    state.live.notify_change(doc_id);
+    Ok(stored)
 }
 
 /// Removes a document from this computer only (`FR-034`, `ADR-0009`): cancels its debounce
@@ -116,6 +122,7 @@ pub fn rename_document_impl(
 /// Peers keep their copies.
 pub fn delete_document_impl(state: &AppState, doc_id: DocumentId) -> Result<(), IpcError> {
     state.cancel_debounce(doc_id);
+    state.live.forget(doc_id);
     {
         let mut svc = state
             .service
@@ -166,6 +173,8 @@ pub fn add_node_impl(
         .map_err(|_| IpcError::internal_lock("add_node"))?;
     let node_id = svc.add_node(doc_id, parent_id, title, body, after_sibling)?;
     svc.flush_document(doc_id)?;
+    drop(svc);
+    state.live.notify_change(doc_id);
     Ok(node_id)
 }
 
@@ -190,21 +199,32 @@ pub fn edit_node_body_impl(
 /// Writes a node's body as blocks with formatting and schedules the same ~600ms debounced
 /// auto-commit as `edit_node_body_impl` (Stage 6e, `FR-035`, `ADR-0010` §3). Invalid blocks
 /// are refused by `weft-core` before anything is written.
+///
+/// With `base` (the body the editor last had from Weft), the write is merged with whatever
+/// peers changed since, instead of overwriting it (Stage 6f, `FR-044`); the merged body is
+/// returned when it differs from `blocks`, for the editor to show.
 pub fn edit_node_body_blocks_impl(
     state: &AppState,
     doc_id: DocumentId,
     node_id: NodeId,
     blocks: Vec<BodyBlock>,
-) -> Result<(), IpcError> {
-    {
+    base: Option<Vec<BodyBlock>>,
+) -> Result<Option<Vec<BodyBlock>>, IpcError> {
+    let merged = {
         let mut svc = state
             .service
             .lock()
             .map_err(|_| IpcError::internal_lock("edit_node_body_blocks"))?;
-        svc.edit_node_body_blocks(doc_id, node_id, &blocks)?;
-    }
+        match base {
+            Some(base) => svc.edit_node_body_blocks_from(doc_id, node_id, &base, &blocks)?,
+            None => {
+                svc.edit_node_body_blocks(doc_id, node_id, &blocks)?;
+                None
+            }
+        }
+    };
     state.schedule_debounced_flush(doc_id);
-    Ok(())
+    Ok(merged)
 }
 
 /// Updates node `title` (`FR-007`) and commits cleanly.
@@ -221,6 +241,8 @@ pub fn rename_node_impl(
         .map_err(|_| IpcError::internal_lock("rename_node"))?;
     svc.rename_node(doc_id, node_id, title)?;
     svc.flush_document(doc_id)?;
+    drop(svc);
+    state.live.notify_change(doc_id);
     Ok(())
 }
 
@@ -237,6 +259,8 @@ pub fn delete_node_subtree_impl(
         .map_err(|_| IpcError::internal_lock("delete_node_subtree"))?;
     svc.delete_node_subtree(doc_id, node_id)?;
     svc.flush_document(doc_id)?;
+    drop(svc);
+    state.live.notify_change(doc_id);
     Ok(())
 }
 
@@ -255,6 +279,8 @@ pub fn move_node_impl(
         .map_err(|_| IpcError::internal_lock("move_node"))?;
     svc.move_node(doc_id, node_id, new_parent, after_sibling)?;
     svc.flush_document(doc_id)?;
+    drop(svc);
+    state.live.notify_change(doc_id);
     Ok(())
 }
 
@@ -273,6 +299,8 @@ pub fn reorder_node_impl(
         .map_err(|_| IpcError::internal_lock("reorder_node"))?;
     svc.reorder_node(doc_id, node_id, prev_sibling, next_sibling)?;
     svc.flush_document(doc_id)?;
+    drop(svc);
+    state.live.notify_change(doc_id);
     Ok(())
 }
 
@@ -281,11 +309,17 @@ pub fn set_local_profile_impl(
     state: &AppState,
     display_name: String,
 ) -> Result<LocalProfile, IpcError> {
-    let mut svc = state
-        .service
-        .lock()
-        .map_err(|_| IpcError::internal_lock("set_local_profile"))?;
-    Ok(svc.set_local_profile(display_name)?)
+    let profile = {
+        let mut svc = state
+            .service
+            .lock()
+            .map_err(|_| IpcError::internal_lock("set_local_profile"))?;
+        svc.set_local_profile(display_name)?
+    };
+    if let Some(node) = state.live.node() {
+        node.set_identity(profile.display_name.clone(), profile.actor_id_hex.clone());
+    }
+    Ok(profile)
 }
 
 /// Parses optional hex head bounds and attaches a rationale checkpoint (`FR-026`).
@@ -304,9 +338,25 @@ pub fn add_rationale_checkpoint_impl(
             .service
             .lock()
             .map_err(|_| IpcError::internal_lock("add_rationale_checkpoint"))?;
-        svc.add_rationale_checkpoint(doc_id, parsed_start.as_deref(), parsed_end.as_deref(), note)?
+        svc.add_rationale_checkpoint(
+            doc_id,
+            parsed_start.as_deref(),
+            parsed_end.as_deref(),
+            note.clone(),
+        )?
     };
     state.cancel_debounce(doc_id);
+    // Live: the checkpoint reaches every collaborator's digest at once, with a notice
+    // (`FR-043`).
+    if let Some(node) = state.live.node().filter(|n| n.is_live(doc_id)) {
+        node.local_change(doc_id);
+        node.send_activity(
+            doc_id,
+            ActivityKind::Checkpoint {
+                note: note.trim().to_string(),
+            },
+        );
+    }
     Ok(cp_id)
 }
 
@@ -502,6 +552,166 @@ pub fn set_study_mode_impl(state: &AppState, mode: StudyMode) -> Result<StudyMod
     Ok(mode)
 }
 
+/// The projected tree of a document without a review digest: the cheap refresh after live
+/// changes, while the digest is refreshed separately and less often (`NFR-015`).
+pub fn get_projected_tree_impl(
+    state: &AppState,
+    doc_id: DocumentId,
+) -> Result<ProjectedTree, IpcError> {
+    let svc = state
+        .service
+        .lock()
+        .map_err(|_| IpcError::internal_lock("get_projected_tree"))?;
+    Ok(svc.project_tree(doc_id, None)?)
+}
+
+/// A live document and its invite code.
+#[derive(Debug, Clone, Serialize)]
+pub struct LiveSession {
+    pub doc_id: DocumentId,
+    pub invite: String,
+}
+
+/// Everything live, for the title bar and sidebar.
+#[derive(Debug, Clone, Serialize)]
+pub struct LiveOverview {
+    /// This installation's live id; `None` until something has been put live or joined.
+    pub endpoint_id: Option<String>,
+    pub rooms: Vec<RoomStatus>,
+}
+
+/// What an invite code says, shown before joining.
+#[derive(Debug, Clone, Serialize)]
+pub struct InvitePreview {
+    pub doc_id: DocumentId,
+    pub title: String,
+    pub inviter_name: String,
+    /// The document is already stored here (joining continues it).
+    pub already_here: bool,
+}
+
+/// Puts a document live and returns its invite code (`FR-037`, `FR-038`).
+pub async fn live_go_impl(state: &AppState, doc_id: DocumentId) -> Result<LiveSession, IpcError> {
+    state.flush_if_pending(doc_id)?;
+    let title = {
+        let mut svc = state
+            .service
+            .lock()
+            .map_err(|_| IpcError::internal_lock("live_go"))?;
+        if svc.get_local_profile()?.is_none() {
+            return Err(WeftError::MissingLocalProfile.into());
+        }
+        svc.list_documents()?
+            .into_iter()
+            .find(|d| d.doc_id == doc_id)
+            .map(|d| d.title)
+            .ok_or(WeftError::DocumentNotFound(doc_id))?
+    };
+    let node = state.live.ensure_node().await.map_err(live_error)?;
+    let invite = node
+        .go_live(doc_id, title, None)
+        .await
+        .map_err(live_error)?;
+    state.live.save_records();
+    Ok(LiveSession { doc_id, invite })
+}
+
+/// Joins a live document from an invite code and opens it (`FR-038`).
+pub async fn live_join_impl(state: &AppState, code: String) -> Result<DocumentId, IpcError> {
+    state.flush_all_pending();
+    {
+        let svc = state
+            .service
+            .lock()
+            .map_err(|_| IpcError::internal_lock("live_join"))?;
+        if svc.get_local_profile()?.is_none() {
+            return Err(WeftError::MissingLocalProfile.into());
+        }
+    }
+    let node = state.live.ensure_node().await.map_err(live_error)?;
+    let doc_id = node.join(&code).await.map_err(live_error)?;
+    state.live.save_records();
+    *state
+        .active_doc_id
+        .lock()
+        .map_err(|_| IpcError::internal_lock("live_join_active_doc"))? = Some(doc_id);
+    Ok(doc_id)
+}
+
+/// Takes a document off live; it stays here and can still be synced on demand.
+pub fn live_stop_impl(state: &AppState, doc_id: DocumentId) -> Result<(), IpcError> {
+    state.flush_if_pending(doc_id)?;
+    state.live.forget(doc_id);
+    Ok(())
+}
+
+/// The invite code of a live document.
+pub fn live_invite_impl(state: &AppState, doc_id: DocumentId) -> Result<Option<String>, IpcError> {
+    Ok(state.live.node().and_then(|n| n.invite(doc_id)))
+}
+
+/// Replaces a live document's invite: earlier codes stop working and current collaborators
+/// are disconnected until they get the new one (`FR-038`).
+pub fn live_reset_invite_impl(state: &AppState, doc_id: DocumentId) -> Result<String, IpcError> {
+    let invite = state
+        .live
+        .node()
+        .and_then(|n| n.reset_invite(doc_id))
+        .ok_or(WeftError::InvalidOperation("document is not live".into()))?;
+    state.live.save_records();
+    Ok(invite)
+}
+
+/// Reads an invite code without connecting to anyone.
+pub fn preview_invite_impl(state: &AppState, code: String) -> Result<InvitePreview, IpcError> {
+    let invite = Invite::decode(&code).map_err(live_error)?;
+    let already_here = {
+        let mut svc = state
+            .service
+            .lock()
+            .map_err(|_| IpcError::internal_lock("preview_invite"))?;
+        svc.list_documents()?
+            .iter()
+            .any(|d| d.doc_id == invite.doc_id)
+    };
+    Ok(InvitePreview {
+        doc_id: invite.doc_id,
+        title: invite.title,
+        inviter_name: invite.inviter_name,
+        already_here,
+    })
+}
+
+/// Live state of every live document.
+pub fn live_overview_impl(state: &AppState) -> LiveOverview {
+    match state.live.node() {
+        Some(node) => LiveOverview {
+            endpoint_id: Some(node.endpoint_id()),
+            rooms: node.statuses(),
+        },
+        None => LiveOverview {
+            endpoint_id: None,
+            rooms: Vec::new(),
+        },
+    }
+}
+
+/// Collaborators' carets and selections in a live document (`FR-040`).
+pub fn live_presence_impl(state: &AppState, doc_id: DocumentId) -> Vec<PeerPresence> {
+    state
+        .live
+        .node()
+        .map(|n| n.presence(doc_id))
+        .unwrap_or_default()
+}
+
+/// Shares where this user is in a live document (`FR-040`); a no-op otherwise.
+pub fn live_update_presence_impl(state: &AppState, doc_id: DocumentId, update: PresenceUpdate) {
+    if let Some(node) = state.live.node() {
+        node.update_presence(doc_id, update);
+    }
+}
+
 fn atomic_write_export(final_path: &Path, payload: &[u8]) -> io::Result<()> {
     let parent = final_path
         .parent()
@@ -636,9 +846,10 @@ pub fn edit_node_body_blocks(
     doc_id: DocumentId,
     node_id: NodeId,
     blocks: Vec<BodyBlock>,
+    base: Option<Vec<BodyBlock>>,
     state: State<'_, AppState>,
-) -> Result<(), IpcError> {
-    edit_node_body_blocks_impl(&state, doc_id, node_id, blocks)
+) -> Result<Option<Vec<BodyBlock>>, IpcError> {
+    edit_node_body_blocks_impl(&state, doc_id, node_id, blocks, base)
 }
 
 #[tauri::command]
@@ -776,4 +987,70 @@ pub fn import_weft_archive(
 #[tauri::command]
 pub fn set_study_mode(mode: StudyMode, state: State<'_, AppState>) -> Result<StudyMode, IpcError> {
     set_study_mode_impl(&state, mode)
+}
+
+#[tauri::command]
+pub fn get_projected_tree(
+    doc_id: DocumentId,
+    state: State<'_, AppState>,
+) -> Result<ProjectedTree, IpcError> {
+    get_projected_tree_impl(&state, doc_id)
+}
+
+#[tauri::command]
+pub async fn live_go(
+    doc_id: DocumentId,
+    state: State<'_, AppState>,
+) -> Result<LiveSession, IpcError> {
+    live_go_impl(&state, doc_id).await
+}
+
+#[tauri::command]
+pub async fn live_join(code: String, state: State<'_, AppState>) -> Result<DocumentId, IpcError> {
+    live_join_impl(&state, code).await
+}
+
+#[tauri::command]
+pub fn live_stop(doc_id: DocumentId, state: State<'_, AppState>) -> Result<(), IpcError> {
+    live_stop_impl(&state, doc_id)
+}
+
+#[tauri::command]
+pub fn live_invite(
+    doc_id: DocumentId,
+    state: State<'_, AppState>,
+) -> Result<Option<String>, IpcError> {
+    live_invite_impl(&state, doc_id)
+}
+
+#[tauri::command]
+pub fn live_reset_invite(
+    doc_id: DocumentId,
+    state: State<'_, AppState>,
+) -> Result<String, IpcError> {
+    live_reset_invite_impl(&state, doc_id)
+}
+
+#[tauri::command]
+pub fn preview_invite(code: String, state: State<'_, AppState>) -> Result<InvitePreview, IpcError> {
+    preview_invite_impl(&state, code)
+}
+
+#[tauri::command]
+pub fn live_overview(state: State<'_, AppState>) -> LiveOverview {
+    live_overview_impl(&state)
+}
+
+#[tauri::command]
+pub fn live_presence(doc_id: DocumentId, state: State<'_, AppState>) -> Vec<PeerPresence> {
+    live_presence_impl(&state, doc_id)
+}
+
+#[tauri::command]
+pub fn live_update_presence(
+    doc_id: DocumentId,
+    update: PresenceUpdate,
+    state: State<'_, AppState>,
+) {
+    live_update_presence_impl(&state, doc_id, update);
 }
