@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -9,24 +10,23 @@ import {
 import { flushSync } from "react-dom";
 import { AlertCircle, X } from "lucide-react";
 import { isTauriRuntime, weftClient } from "./api/weftClient";
-import { ContextMenuProvider } from "./components/ContextMenu";
+import { ContextMenuProvider, isMacPlatform } from "./components/ContextMenu";
 import { DeleteDocumentDialog } from "./components/DeleteDocumentDialog";
 import { FindBar, useDocumentFind } from "./components/FindBar";
 import { FirstRunProfileModal } from "./components/FirstRunProfileModal";
 import { LanSyncModal } from "./components/LanSyncModal";
-import { NodeEditor } from "./components/NodeEditor";
 import { Presence } from "./components/Presence";
-import { ReviewDigestPanel } from "./components/ReviewDigestPanel";
 import { SettingsDialog } from "./components/SettingsDialog";
 import {
   DRAWER_PANEL,
   PanelResizer,
   SIDEBAR_PANEL,
   usePanelWidth,
+  useSidebarCollapsed,
 } from "./components/PanelResizer";
-import { TitleBar } from "./components/TitleBar";
 import { TombstoneModal } from "./components/TombstoneModal";
 import { TruncationTooltip } from "./components/TruncationTooltip";
+import { WindowControls, buildWindowMenu } from "./components/WindowControls";
 import { WorkspaceSidebar } from "./components/WorkspaceSidebar";
 import { CodeExpiredDialog, InviteDialog, JoinLiveDialog } from "./live/LiveDialogs";
 import { LiveNotices, LiveTitleControl } from "./live/LiveUi";
@@ -37,6 +37,8 @@ import { splitPinnedDocuments, usePinnedDocuments } from "./pinnedDocuments";
 import { ZoomIndicator, usePageZoom } from "./components/ZoomIndicator";
 import type { EditorCommandKind, SectionMenuActions } from "./components/sectionMenu";
 import { ancestorsOf, collectBranchIds, collectSubtreeIds, reorderNeighbors } from "./outline";
+import { EditorPane } from "./panes/EditorPane";
+import { EMPTY_HISTORY, step, visit, type PaneHistory } from "./panes/history";
 import { stepZoom, useDisplayPreferences } from "./preferences";
 import { runDropletTransition, type DropletOrigin } from "./themeTransition";
 import { projectWrite } from "./richText";
@@ -111,7 +113,7 @@ export function App() {
   const settingsOpenRef = useRef(settingsOpen);
   settingsOpenRef.current = settingsOpen;
 
-  // Opening Settings makes the title bar inert, which blurs the trigger before
+  // Opening Settings makes the workspace inert, which blurs the trigger before
   // the dialog mounts, so the place to return focus is captured here.
   const toggleSettings = useCallback(() => {
     if (!settingsOpenRef.current) {
@@ -141,7 +143,11 @@ export function App() {
     doc: DocumentSummary;
     returnFocus: HTMLElement | null;
   } | null>(null);
-  const [drawerCollapsed, setDrawerCollapsed] = useState(false);
+  const [digestOpen, setDigestOpen] = useState(true);
+  const [digestShowNonce, setDigestShowNonce] = useState(0);
+  const [digestToggleNonce, setDigestToggleNonce] = useState(0);
+  const [history, setHistory] = useState<PaneHistory>(EMPTY_HISTORY);
+  const [sidebarCollapsed, toggleSidebar] = useSidebarCollapsed();
   const [sidebarWidth, setSidebarWidth] = usePanelWidth(SIDEBAR_PANEL);
   const [drawerWidth, setDrawerWidth] = usePanelWidth(DRAWER_PANEL);
   const { pinned: pinnedDocIds, togglePin, unpin } = usePinnedDocuments();
@@ -277,7 +283,8 @@ export function App() {
     };
   }, [changeZoom, toggleSettings]);
 
-  const refreshWorkspace = useCallback(async () => {
+  /** `select` is the section to land on, if the document still has it. */
+  const refreshWorkspace = useCallback(async (select: NodeId | null = null) => {
     cancelReconcileTimer();
     const seq = ++refreshSeqRef.current;
     treeEpochRef.current += 1;
@@ -299,9 +306,10 @@ export function App() {
 
     const tree = nextSnapshot.projected_tree;
     if (tree) {
-      setSelectedNodeId((prev) =>
-        prev && tree.nodes[prev] ? prev : (tree.roots[0] ?? null)
-      );
+      setSelectedNodeId((prev) => {
+        const wanted = select ?? prev;
+        return wanted && tree.nodes[wanted] ? wanted : (tree.roots[0] ?? null);
+      });
     } else {
       setSelectedNodeId(null);
     }
@@ -566,16 +574,16 @@ export function App() {
     await refreshWorkspace();
   }
 
-  async function handleOpenDocument(docId: DocumentId) {
+  async function handleOpenDocument(docId: DocumentId, select: NodeId | null = null) {
     try {
       await weftClient.openDocument(docId);
-      await refreshWorkspace();
+      await refreshWorkspace(select);
     } catch (err) {
       reportError(err);
     }
   }
 
-  /** Renames a document; the title bar, sidebar and LAN list follow from the refresh. */
+  /** Renames a document; the pane header, sidebar and LAN list follow from the refresh. */
   async function handleRenameDocument(docId: DocumentId, title: string) {
     await weftClient.renameDocument(docId, title);
     await refreshWorkspace();
@@ -973,6 +981,60 @@ export function App() {
     [followedNodeId]
   );
 
+  // Back and Forward: every section this pane shows, in order. Recorded before
+  // paint, so the buttons never show a step behind.
+  useLayoutEffect(() => {
+    if (activeDocId) {
+      setHistory((current) => visit(current, { docId: activeDocId, nodeId: selectedNodeId }));
+    }
+  }, [activeDocId, selectedNodeId]);
+
+  const placeExists = (place: { docId: DocumentId; nodeId: NodeId | null }) =>
+    documents.some((d) => d.doc_id === place.docId) &&
+    (place.docId !== activeDocId ||
+      place.nodeId === null ||
+      Boolean(snapshot?.projected_tree?.nodes[place.nodeId]));
+  const backStep = step(history, -1, placeExists);
+  const forwardStep = step(history, 1, placeExists);
+
+  function travel(target: ReturnType<typeof step>) {
+    if (!target) return;
+    setFollowing(null);
+    setHistory(target.history);
+    if (target.place.docId !== activeDocId) {
+      void handleOpenDocument(target.place.docId, target.place.nodeId);
+    } else if (target.place.nodeId) {
+      handleRevealNode(target.place.nodeId);
+    }
+  }
+
+  // Shell shortcuts. Read through a ref, so the listener is added once.
+  const shellKeysRef = useRef<(event: KeyboardEvent) => void>(() => {});
+  shellKeysRef.current = (event) => {
+    if (workspaceInert) return;
+    const mod = isMacPlatform() ? event.metaKey : event.ctrlKey;
+    const key = event.key.toLowerCase();
+    if (mod && event.shiftKey && !event.altKey && key === "l") {
+      event.preventDefault();
+      toggleSidebar();
+    } else if (mod && event.shiftKey && !event.altKey && key === "d") {
+      event.preventDefault();
+      setDigestToggleNonce((n) => n + 1);
+    } else if (
+      isMacPlatform()
+        ? event.metaKey && !event.shiftKey && !event.altKey && (key === "[" || key === "]")
+        : event.altKey && !mod && !event.shiftKey && (key === "arrowleft" || key === "arrowright")
+    ) {
+      event.preventDefault();
+      travel(key === "arrowleft" || key === "[" ? backStep : forwardStep);
+    }
+  };
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => shellKeysRef.current(event);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   /** Whose session the invite being shown belongs to, if not ours. */
   const invitedBy = useLive((s) => roomOf(s, invite?.docId ?? null)?.invited_by ?? null);
 
@@ -1049,6 +1111,7 @@ export function App() {
     docId: activeDocId,
     tree: snapshot?.projected_tree ?? null,
     selectedNodeId,
+    paneId: "1",
     enabled: !workspaceInert && activeDocId !== null,
     onReveal: handleRevealNode,
   });
@@ -1198,36 +1261,18 @@ export function App() {
     }
   }
 
-  const showRightDrawer = studyMode === "Review";
-  const gridClassName = showRightDrawer
-    ? drawerCollapsed
-      ? "workspace-grid workspace-grid--drawer-collapsed"
-      : "workspace-grid workspace-grid--with-drawer"
-    : "workspace-grid";
+  const windowActions = {
+    isMaximized,
+    onMinimize: handleMinimizeWindow,
+    onToggleMaximize: handleToggleMaximizeWindow,
+    onClose: handleCloseWindow,
+  };
+  const getWindowMenu = () => buildWindowMenu(windowActions);
 
   return (
     <ContextMenuProvider>
-    <div className="app-shell">
-      <TitleBar
-        activeDocTitle={activeDocSummary?.title ?? null}
-        settingsOpen={settingsOpen}
-        onToggleSettings={toggleSettings}
-        onOpenLanSync={handleOpenLanSync}
-        liveControl={
-          <LiveTitleControl
-            docId={activeDocId}
-            canGoLive={Boolean(snapshot?.local_profile && activeDocId)}
-            onGoLive={(docId) => void handleGoLive(docId)}
-            onShowInvite={(docId) => void handleShowInvite(docId)}
-            onStopLive={(docId) => void handleStopLive(docId)}
-          />
-        }
-        isMaximized={isMaximized}
-        onMinimize={handleMinimizeWindow}
-        onToggleMaximize={handleToggleMaximizeWindow}
-        onClose={handleCloseWindow}
-        inert={workspaceInert}
-      />
+    <div className="app-shell" data-platform={isMacPlatform() ? "macos" : undefined}>
+      <WindowControls {...windowActions} inert={workspaceInert} />
 
       <Presence value={settingsDialogOpen}>
         {() => (
@@ -1259,25 +1304,9 @@ export function App() {
 
       <TruncationTooltip />
 
-      {errorBanner && (
-        <div className="workspace-alert" role="alert" inert={workspaceInert}>
-          <div className="workspace-alert-body">
-            <AlertCircle size={16} aria-hidden="true" />
-            <span>{errorBanner.message}</span>
-          </div>
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="Dismiss alert"
-            onClick={() => setErrorBanner(null)}
-          >
-            <X size={14} aria-hidden="true" />
-          </button>
-        </div>
-      )}
-
       <div
-        className={gridClassName}
+        className="workspace-grid"
+        data-sidebar={sidebarCollapsed ? "collapsed" : undefined}
         inert={workspaceInert}
         style={
           {
@@ -1287,6 +1316,16 @@ export function App() {
         }
       >
         <WorkspaceSidebar
+          collapsed={sidebarCollapsed}
+          onToggleCollapsed={toggleSidebar}
+          canGoBack={backStep !== null}
+          canGoForward={forwardStep !== null}
+          onGoBack={() => travel(backStep)}
+          onGoForward={() => travel(forwardStep)}
+          localProfile={snapshot?.local_profile ?? null}
+          settingsOpen={settingsOpen}
+          onToggleSettings={toggleSettings}
+          getWindowMenu={getWindowMenu}
           documents={documents}
           pinnedDocIds={pinnedDocIds}
           onTogglePin={togglePin}
@@ -1313,66 +1352,92 @@ export function App() {
           sectionMenuActions={sectionMenuActions}
           studyMode={studyMode}
           facetsByNodeId={facetsByNodeId}
-          localListenAddr={snapshot?.local_listen_addr ?? "0.0.0.0:0"}
-          mdnsEnabled={snapshot?.mdns_enabled ?? false}
         />
 
-        <PanelResizer
-          config={SIDEBAR_PANEL}
-          width={sidebarWidth}
-          onChange={setSidebarWidth}
-          controls="workspace-sidebar"
-        />
-
-        <NodeEditor
-          key={activeDocId ?? "no-doc"}
-          docId={activeDocId}
-          docTitle={activeDocSummary?.title ?? null}
-          tree={snapshot?.projected_tree ?? null}
-          selectedNodeId={selectedNodeId}
-          checkpointBaselineHeads={snapshot?.checkpoint_baseline_heads ?? null}
-          onSelectNode={handleSelectNode}
-          onAddNode={handleAddNode}
-          onEditBody={handleEditBody}
-          onRenameNode={handleRenameNode}
-          onDeleteSubtree={handleDeleteSubtree}
-          onMoveNode={handleMoveNode}
-          onReorderNode={handleReorderNode}
-          onAddRationaleCheckpoint={handleAddRationaleCheckpoint}
-          editorCommand={editorCommand}
-          onEditorCommandHandled={handleEditorCommandHandled}
-          sectionMenuActions={sectionMenuActions}
-          onCreateDocument={handleCreateDocument}
-          onImportWeft={handleImportWeft}
-          hasDocuments={documents.length > 0}
-          find={documentFind.highlight}
-        />
-
-        <Presence value={documentFind.open}>
-          {() => <FindBar {...documentFind.barProps} />}
-        </Presence>
-
-        {showRightDrawer && (
-          <ReviewDigestPanel
-            docId={activeDocId}
-            digest={snapshot?.review_digest ?? null}
-            tree={snapshot?.projected_tree ?? null}
-            collapsed={drawerCollapsed}
-            onToggleCollapsed={() => setDrawerCollapsed((prev) => !prev)}
-            onSelectNode={handleRevealNode}
-            onInspectTombstone={handleInspectTombstone}
-            onMarkReviewed={handleMarkReviewed}
-            onRefreshDigest={handleRefreshDigest}
+        {!sidebarCollapsed && (
+          <PanelResizer
+            config={SIDEBAR_PANEL}
+            width={sidebarWidth}
+            onChange={setSidebarWidth}
+            controls="workspace-sidebar"
           />
         )}
 
-        {showRightDrawer && !drawerCollapsed && (
-          <PanelResizer
-            config={DRAWER_PANEL}
-            width={drawerWidth}
-            onChange={setDrawerWidth}
-            controls="review-drawer"
-          />
+        <main className="pane-area" aria-label="Editor">
+          <EditorPane
+            paneId="1"
+            edges={{ top: true, right: true, left: true }}
+            getHeaderMenu={getWindowMenu}
+            liveControl={
+              <LiveTitleControl
+                docId={activeDocId}
+                canGoLive={Boolean(snapshot?.local_profile && activeDocId)}
+                onGoLive={(docId) => void handleGoLive(docId)}
+                onShowInvite={(docId) => void handleShowInvite(docId)}
+                onStopLive={(docId) => void handleStopLive(docId)}
+              />
+            }
+            editor={{
+              docId: activeDocId,
+              docTitle: activeDocSummary?.title ?? null,
+              tree: snapshot?.projected_tree ?? null,
+              selectedNodeId,
+              checkpointBaselineHeads: snapshot?.checkpoint_baseline_heads ?? null,
+              onSelectNode: handleSelectNode,
+              onAddNode: handleAddNode,
+              onEditBody: handleEditBody,
+              onRenameNode: handleRenameNode,
+              onDeleteSubtree: handleDeleteSubtree,
+              onMoveNode: handleMoveNode,
+              onReorderNode: handleReorderNode,
+              onAddRationaleCheckpoint: handleAddRationaleCheckpoint,
+              editorCommand,
+              onEditorCommandHandled: handleEditorCommandHandled,
+              sectionMenuActions,
+              onCreateDocument: handleCreateDocument,
+              onImportWeft: handleImportWeft,
+              hasDocuments: documents.length > 0,
+              find: documentFind.highlight,
+            }}
+            digest={
+              studyMode === "Review"
+                ? {
+                    digest: snapshot?.review_digest ?? null,
+                    open: digestOpen,
+                    onOpenChange: setDigestOpen,
+                    showNonce: digestShowNonce,
+                    toggleNonce: digestToggleNonce,
+                    width: drawerWidth,
+                    onWidthChange: setDrawerWidth,
+                    onOpenSection: handleRevealNode,
+                    onInspectTombstone: handleInspectTombstone,
+                    onMarkReviewed: handleMarkReviewed,
+                    onRefresh: handleRefreshDigest,
+                  }
+                : null
+            }
+          >
+            <Presence value={documentFind.open}>
+              {() => <FindBar {...documentFind.barProps} />}
+            </Presence>
+          </EditorPane>
+        </main>
+
+        {errorBanner && (
+          <div className="workspace-alert" role="alert">
+            <div className="workspace-alert-body">
+              <AlertCircle size={16} aria-hidden="true" />
+              <span>{errorBanner.message}</span>
+            </div>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Dismiss alert"
+              onClick={() => setErrorBanner(null)}
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
         )}
       </div>
 
@@ -1454,7 +1519,7 @@ export function App() {
       <LiveNotices
         activeDocId={activeDocId}
         titleOf={(docId) => documents.find((d) => d.doc_id === docId)?.title ?? null}
-        onOpenDigest={studyMode === "Review" ? () => setDrawerCollapsed(false) : undefined}
+        onOpenDigest={studyMode === "Review" ? () => setDigestShowNonce((n) => n + 1) : undefined}
       />
 
       <Presence value={tombstoneInspect}>

@@ -17,6 +17,7 @@ import {
   TextQuote,
   type LucideIcon,
 } from "lucide-react";
+import { usePaneDomId } from "../panes/paneDom";
 import { ariaShortcut, formatShortcut } from "./ContextMenu";
 
 /**
@@ -46,6 +47,7 @@ export interface FormatToolbarProps {
 }
 
 export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatToolbarProps) {
+  const domId = usePaneDomId();
   const state = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -189,7 +191,7 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
       className="format-toolbar"
       role="toolbar"
       aria-label="Formatting"
-      aria-controls="node-body-editor"
+      aria-controls={domId("node-body-editor")}
       onKeyDown={moveFocus}
     >
       {groups.map((group) => (
@@ -211,7 +213,8 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
                 aria-label={button.label}
                 aria-keyshortcuts={ariaShortcut(button.keys)}
                 aria-pressed={button.pressed === undefined ? undefined : button.pressed}
-                title={`${button.label} (${shortcut})`}
+                data-tooltip={button.label}
+                data-tooltip-keys={shortcut}
                 disabled={button.disabled}
                 tabIndex={button.id === tabStop.id ? 0 : -1}
                 // Act on mouse down so the editor keeps its selection and focus.

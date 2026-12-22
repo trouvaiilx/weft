@@ -9,7 +9,7 @@ import { firstName } from "./identity";
 /**
  * `returnFocusTo` is what opened the dialog: the workspace goes inert as the
  * dialog mounts, which blurs it before this can look. Going live replaces the
- * button that was pressed, so the title bar's live button stands in for it.
+ * button that was pressed, so the pane header's live button stands in for it.
  */
 function useDialogFocus(
   onClose: () => void,

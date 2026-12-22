@@ -456,14 +456,19 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     });
   });
 
-  it("renders custom frameless TitleBar controls and the Settings dialog without StudyMode chrome banners", async () => {
+  it("renders window controls, drag regions and the Settings dialog without StudyMode chrome banners", async () => {
     buildFixtureState({ studyMode: "Review" });
     const { container } = render(<App />);
 
     const titlebar = await screen.findByRole("banner");
-    expect(titlebar.querySelector("[data-tauri-drag-region]")).not.toBeNull();
-    expect(within(titlebar).queryByText(/review mode/i)).not.toBeInTheDocument();
-    expect(within(titlebar).queryByText(/silentmerge/i)).not.toBeInTheDocument();
+    // No title bar: the sidebar's top row and the pane header drag the window.
+    expect(container.querySelector(".sidebar-top")).toHaveAttribute("data-tauri-drag-region");
+    const header = container.querySelector(".pane-header") as HTMLElement;
+    expect(header).toHaveAttribute("data-tauri-drag-region");
+    expect(within(header).queryByText(/review mode/i)).not.toBeInTheDocument();
+    expect(within(header).queryByText(/silentmerge/i)).not.toBeInTheDocument();
+    const sidebar = screen.getByRole("complementary", { name: /workspace/i });
+    expect(within(sidebar).queryByText(/^weft$/i)).not.toBeInTheDocument();
 
     fireEvent.click(within(titlebar).getByRole("button", { name: /minimize window/i }));
     fireEvent.click(within(titlebar).getByRole("button", { name: /maximize window/i }));
@@ -475,7 +480,13 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       expect(closeWindowMock).toHaveBeenCalledTimes(1);
     });
 
-    fireEvent.click(within(titlebar).getByRole("button", { name: /settings/i }));
+    // Settings opens from the user's own row, at the bottom of the sidebar.
+    const profile = within(container.querySelector(".sidebar-footer") as HTMLElement).getByRole(
+      "button",
+      { name: /settings/i }
+    );
+    expect(profile).toHaveTextContent("Alice");
+    fireEvent.click(profile);
     const popover = await screen.findByRole("dialog", { name: /settings/i });
     expect(popover).toHaveAttribute("aria-modal", "true");
     expect(container.querySelector(".workspace-grid")).toHaveAttribute("inert");
@@ -514,7 +525,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     fireEvent.click(within(popover).getByRole("button", { name: /close settings/i }));
     expect(screen.queryByRole("dialog", { name: /settings/i })).not.toBeInTheDocument();
     expect(container.querySelector(".workspace-grid")).not.toHaveAttribute("inert");
-    expect(within(titlebar).queryByText(/silentmerge/i)).not.toBeInTheDocument();
+    expect(within(header).queryByText(/silentmerge/i)).not.toBeInTheDocument();
   });
 
   it("manages WorkspaceSidebar documents, .weft dialog actions, ARIA DocumentTree navigation, and StudyMode provenance markers", async () => {
@@ -799,8 +810,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
     render(<App />);
 
-    const titlebar = await screen.findByRole("banner");
-    expect(within(titlebar).getByText(/weft/i)).toBeInTheDocument();
+    expect(await screen.findByRole("navigation", { name: /section path/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/node content/i)).toBeInTheDocument();
   });
 
@@ -1009,7 +1019,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     expect(within(sidebar).getByRole("button", { name: /^add$/i })).not.toBeDisabled();
   });
 
-  it("guards TitleBar rejections, applies inert and modal Escape/focus handling, and resets emptyAddingRoot on doc change", async () => {
+  it("guards window control rejections, applies inert and modal Escape/focus handling, and resets emptyAddingRoot on doc change", async () => {
     buildFixtureState({ localProfileNull: true, studyMode: "Review" });
     minimizeMock.mockRejectedValueOnce(new Error("Minimize unavailable"));
     toggleMaximizeMock.mockRejectedValueOnce(new Error("Maximize unavailable"));
@@ -1033,7 +1043,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     });
     expect(container.querySelector(".workspace-grid")).not.toHaveAttribute("inert");
 
-    // TitleBar window controls absorb rejections safely
+    // Window controls absorb rejections safely
     const titlebar = screen.getByRole("banner");
     fireEvent.click(within(titlebar).getByRole("button", { name: /minimize window/i }));
     fireEvent.click(within(titlebar).getByRole("button", { name: /maximize window/i }));
@@ -1047,7 +1057,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     fireEvent.click(screen.getByRole("button", { name: /dismiss alert/i }));
 
     // LAN Sync modal marks background inert, focuses Close, and closes on Escape
-    fireEvent.click(within(titlebar).getByRole("button", { name: /lan sync/i }));
+    fireEvent.click(screen.getByRole("button", { name: /lan sync/i }));
     const lanDialog = await screen.findByRole("dialog", { name: /lan sync/i });
     expect(container.querySelector(".workspace-grid")).toHaveAttribute("inert");
     expect(document.activeElement).toBe(
@@ -1090,8 +1100,8 @@ describe("Weft Desktop 3-pane authoring shell", () => {
   it("opens Settings as a centred dialog with search, fonts, accessibility and zoom by keyboard or Ctrl + scroll", async () => {
     buildFixtureState({ studyMode: "Review" });
     const { container } = render(<App />);
-    const titlebar = await screen.findByRole("banner");
-    const trigger = within(titlebar).getByRole("button", { name: /settings/i });
+    await screen.findByRole("banner");
+    const trigger = screen.getByRole("button", { name: /settings/i });
     await waitFor(() => expect(setZoomMock).toHaveBeenCalledWith(1));
 
     // Ctrl + , opens Settings with focus in the search box.
@@ -1274,12 +1284,12 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     try {
       buildFixtureState({ studyMode: "Review" });
       const { container } = render(<App />);
-      const titlebar = await screen.findByRole("banner");
+      await screen.findByRole("banner");
       const grid = container.querySelector(".workspace-grid");
 
       // Settings: Escape gives focus back and frees the workspace at once,
       // while the dialog fades out over it.
-      const trigger = within(titlebar).getByRole("button", { name: /settings/i });
+      const trigger = screen.getByRole("button", { name: /settings/i });
       trigger.focus();
       fireEvent.keyDown(window, { key: ",", ctrlKey: true });
       const dialog = await screen.findByRole("dialog", { name: /settings/i });
@@ -1306,20 +1316,20 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       await endExit();
       expect(screen.queryByRole("menu")).toBeNull();
 
-      // The review drawer slides out before its column narrows; focus moves to
-      // Expand, and back to Collapse when it opens again.
-      const collapse = screen.getByRole("button", { name: /collapse review digest/i });
-      fireEvent.click(collapse);
-      const drawer = collapse.closest("aside");
-      expect(drawer).toHaveAttribute("data-closing", "true");
-      expect(screen.queryByRole("button", { name: /expand review digest/i })).toBeNull();
+      // The review digest slides out before the editor takes its room; its
+      // switch stays put in the pane header, so focus never has to move.
+      const toggle = screen.getByRole("button", { name: /collapse review digest/i });
+      const drawer = screen.getByRole("complementary", { name: /review digest/i });
+      toggle.focus();
+      fireEvent.click(toggle);
+      expect(drawer.closest(".presence")).toHaveAttribute("data-presence", "closing");
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(toggle).toHaveAccessibleName("Expand review digest");
       await endExit();
-      const expand = screen.getByRole("button", { name: /expand review digest/i });
-      expect(expand).toHaveFocus();
-      expect(grid).toHaveClass("workspace-grid--drawer-collapsed");
-      fireEvent.click(expand);
-      expect(screen.getByRole("button", { name: /collapse review digest/i })).toHaveFocus();
-      expect(grid).toHaveClass("workspace-grid--with-drawer");
+      expect(screen.queryByRole("complementary", { name: /review digest/i })).toBeNull();
+      expect(toggle).toHaveFocus();
+      fireEvent.click(toggle);
+      expect(screen.getByRole("complementary", { name: /review digest/i })).toBeInTheDocument();
     } finally {
       Reflect.deleteProperty(Element.prototype, "getAnimations");
     }
@@ -1441,9 +1451,9 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     await waitFor(() => expect(tip).toHaveTextContent("Transport Protocol"));
     expect(tip).toHaveAttribute("data-state", "open");
 
-    // Inline titles (title bar, breadcrumb) open below the text.
-    const banner = screen.getByRole("banner");
-    expect(banner.querySelector(".titlebar-doc-title")).toHaveAttribute(
+    // Inline titles (the path in the pane header) open below the text.
+    const path = screen.getByRole("navigation", { name: /section path/i });
+    expect(path.firstElementChild).toHaveAttribute(
       "data-truncate-placement",
       "bottom"
     );
@@ -1609,7 +1619,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       localStorage.setItem("weft.theme", "light");
       buildFixtureState({ studyMode: "Review" });
       render(<App />);
-      const titlebar = await screen.findByRole("banner");
+      await screen.findByRole("banner");
       await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
       expect(localStorage.getItem("weft.theme")).toBeNull();
 
@@ -1619,7 +1629,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       });
       await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
 
-      fireEvent.click(within(titlebar).getByRole("button", { name: /settings/i }));
+      fireEvent.click(screen.getByRole("button", { name: /settings/i }));
       const popover = await screen.findByRole("dialog", { name: /settings/i });
       expect(within(popover).getByRole("button", { name: /system theme/i })).toHaveAttribute(
         "aria-pressed",
@@ -1815,11 +1825,11 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       });
     });
 
-    // The new title shows in the row, the title bar and the LAN Sync list.
+    // The new title shows in the row, the pane header and the LAN Sync list.
     const renamedRow = await within(sidebar).findByRole("button", { name: /system design/i });
     await waitFor(() => expect(renamedRow).toHaveFocus());
-    expect(within(screen.getByRole("banner")).getByText("System Design")).toBeInTheDocument();
-    fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: /lan sync/i }));
+    expect(within(screen.getByRole("navigation", { name: /section path/i })).getByText("System Design")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /lan sync/i }));
     const lanDialog = await screen.findByRole("dialog", { name: /lan/i });
     expect(within(lanDialog).getAllByText("System Design").length).toBeGreaterThan(0);
     expect(within(lanDialog).queryByText("Architecture Spec")).toBeNull();
@@ -1891,7 +1901,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     const notesButton = await within(sidebar).findByRole("button", { name: /field notes/i });
     await waitFor(() => expect(notesButton).toHaveFocus());
     expect(within(sidebar).queryByRole("button", { name: /architecture spec/i })).toBeNull();
-    expect(within(screen.getByRole("banner")).getByText("Field Notes")).toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: /section path/i })).getByText("Field Notes")).toBeInTheDocument();
 
     // Deleting the last document leaves the empty state and focuses New document.
     const openCalls = invokeMock.mock.calls.filter(([cmd]) => cmd === "open_document").length;
@@ -1901,7 +1911,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: /delete from this computer/i }));
     expect(await within(sidebar).findByText("No documents yet")).toBeInTheDocument();
     expect(within(sidebar).getByRole("button", { name: "Join live document" })).toBeEnabled();
-    expect(within(screen.getByRole("banner")).getByText("No document open")).toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: /section path/i })).getByText("No document open")).toBeInTheDocument();
     await waitFor(() =>
       expect(within(sidebar).getByRole("button", { name: /^new document$/i })).toHaveFocus()
     );
@@ -1969,6 +1979,79 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     expect(within(digestPanel).getByRole("button", { name: /mark reviewed/i })).toBeEnabled();
   });
 
+  it("collapses the sidebar to a rail that still names and reaches everything, and remembers it", async () => {
+    const fixture = buildFixtureState();
+    const first = render(<App />);
+    const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
+    await within(sidebar).findByRole("tree");
+    const toggle = within(sidebar).getByRole("button", { name: "Collapse sidebar" });
+    toggle.focus();
+    fireEvent.click(toggle);
+
+    // The same button, still focused, now opens it again.
+    expect(toggle).toHaveAccessibleName("Expand sidebar");
+    expect(toggle).toHaveFocus();
+    expect(within(sidebar).queryByRole("tree")).toBeNull();
+    expect(screen.queryByRole("separator", { name: /resize sidebar/i })).toBeNull();
+    for (const name of ["New document", "Join a live document", "LAN Sync", "Documents", "Outline"]) {
+      const button = within(sidebar).getByRole("button", { name });
+      expect(button).toHaveAttribute("data-tooltip", name);
+      expect(button).toHaveAttribute("data-tooltip-side", "right");
+    }
+    expect(within(sidebar).getByRole("button", { name: /settings/i })).toBeInTheDocument();
+
+    // Documents can be switched from the rail.
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Documents" }));
+    const current = await screen.findByRole("menuitemradio", { name: /architecture spec/i });
+    expect(current).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /field notes/i }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("open_document", { docId: fixture.doc2 })
+    );
+
+    // Kept for the next launch; New document opens the sidebar with its form.
+    first.unmount();
+    render(<App />);
+    const again = await screen.findByRole("complementary", { name: /workspace/i });
+    expect(within(again).getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
+    fireEvent.click(within(again).getByRole("button", { name: "New document" }));
+    expect(within(again).getByRole("button", { name: "Collapse sidebar" })).toBeInTheDocument();
+    expect(await within(again).findByLabelText(/new document title/i)).toBeInTheDocument();
+    await waitFor(() => expect(localStorage.getItem("weft.sidebarCollapsed")).toBeNull());
+
+    // Ctrl+Shift+L does the same from anywhere.
+    fireEvent.keyDown(window, { key: "L", ctrlKey: true, shiftKey: true });
+    expect(within(again).getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
+  });
+
+  it("goes back and forward through visited sections by button or Alt+arrows, across documents", async () => {
+    buildFixtureState();
+    render(<App />);
+    const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
+    const tree = await within(sidebar).findByRole("tree");
+    const back = within(sidebar).getByRole("button", { name: "Back" });
+    const forward = within(sidebar).getByRole("button", { name: "Forward" });
+    expect(back).toBeDisabled();
+    expect(forward).toBeDisabled();
+
+    const title = () => screen.queryByLabelText(/node title/i);
+    expect(title()).toHaveValue("Overview");
+    fireEvent.click(within(tree).getByRole("treeitem", { name: /transport protocol/i }));
+    expect(title()).toHaveValue("Transport Protocol");
+    fireEvent.click(back);
+    expect(title()).toHaveValue("Overview");
+    expect(back).toBeDisabled();
+    fireEvent.keyDown(window, { key: "ArrowRight", altKey: true });
+    expect(title()).toHaveValue("Transport Protocol");
+
+    // Another document and back again lands on the section that was open.
+    fireEvent.click(within(sidebar).getByRole("button", { name: /field notes/i }));
+    await waitFor(() => expect(title()).toBeNull());
+    fireEvent.keyDown(window, { key: "ArrowLeft", altKey: true });
+    await waitFor(() => expect(title()).toHaveValue("Transport Protocol"));
+    expect(forward).toBeEnabled();
+  });
+
   it("resizes the review digest from its left edge by drag or keyboard and keeps the width", async () => {
     buildFixtureState({ studyMode: "Review" });
     localStorage.setItem("weft.drawerWidth", "400");
@@ -1976,8 +2059,10 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     const handle = await screen.findByRole("separator", { name: /resize review digest/i });
     const grid = first.container.querySelector<HTMLElement>(".workspace-grid");
     if (!grid) throw new Error("workspace grid missing");
-    expect(handle).toHaveAttribute("aria-controls", "review-drawer");
-    expect(document.getElementById("review-drawer")).toHaveAttribute("aria-label", "Review digest");
+    expect(document.getElementById(handle.getAttribute("aria-controls") ?? "")).toHaveAttribute(
+      "aria-label",
+      "Review digest"
+    );
     expect(handle).toHaveAttribute("aria-valuemin", "280");
     expect(handle).toHaveAttribute("aria-valuemax", "560");
     expect(handle).toHaveAttribute("aria-valuenow", "400");
@@ -2012,9 +2097,8 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       "264"
     );
 
-    // Collapsing the drawer removes its handle; the width is kept for the next launch.
-    const digest = screen.getByRole("complementary", { name: /review digest/i });
-    fireEvent.click(within(digest).getByRole("button", { name: /collapse review digest/i }));
+    // Hiding the digest removes its handle; the width is kept for the next launch.
+    fireEvent.click(screen.getByRole("button", { name: /collapse review digest/i }));
     await waitFor(() =>
       expect(screen.queryByRole("separator", { name: /resize review digest/i })).toBeNull()
     );

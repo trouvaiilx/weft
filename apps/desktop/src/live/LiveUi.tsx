@@ -92,7 +92,7 @@ function AvatarStack({ members, presence }: { members: MemberStatus[]; presence:
   );
 }
 
-// ---- Title bar -------------------------------------------------------------------------------
+// ---- Pane header -----------------------------------------------------------------------------
 
 interface LiveTitleControlProps {
   docId: DocumentId | null;
@@ -136,13 +136,14 @@ export function LiveTitleControl({
     return (
       <button
         type="button"
-        className="titlebar-action-btn live-go-btn"
+        className="header-btn live-go-btn"
+        aria-label="Go live"
         disabled={!canGoLive}
-        title="Edit this document together in real time, on this network or over the internet"
+        data-tooltip="Edit this document together in real time"
         onClick={() => onGoLive(docId)}
       >
         <Radio size={14} aria-hidden="true" />
-        <span>Go live</span>
+        <span className="pane-label">Go live</span>
       </button>
     );
   }
@@ -159,10 +160,10 @@ export function LiveTitleControl({
       <button
         ref={buttonRef}
         type="button"
-        className="titlebar-action-btn live-presence-btn"
+        className="header-btn live-presence-btn"
         data-focus-anchor="live"
         aria-label={label}
-        title={label}
+        data-tooltip={label}
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-controls={open ? panelId : undefined}
