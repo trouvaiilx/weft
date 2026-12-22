@@ -145,9 +145,6 @@
 
 .sidebar-action-label {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .sidebar-action:hover:not(:disabled),
@@ -234,9 +231,6 @@
 .sidebar-profile-name {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .sidebar-profile-gear {
@@ -574,12 +568,6 @@
   color: var(--ink-muted);
 }
 
-.drag-ghost-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .drag-ghost-label {
   flex-shrink: 0;
   color: var(--accent);
@@ -644,9 +632,6 @@
 .pane-path-doc {
   flex: 0 1 auto;
   min-width: 48px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-weight: 500;
   color: var(--ink-primary);
 }
@@ -678,9 +663,6 @@
   min-width: 0;
   height: var(--control-sm);
   padding: 0 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   border: none;
   border-radius: var(--radius-xs);
   background: transparent;
@@ -688,6 +670,10 @@
   font-size: var(--text-ui);
   cursor: pointer;
   transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.pane-path-btn > span {
+  display: block;
 }
 
 .pane-path-btn:hover {
