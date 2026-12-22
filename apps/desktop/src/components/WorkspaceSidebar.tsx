@@ -571,6 +571,17 @@ export function WorkspaceSidebar({
           <div className="sidebar-header-actions">
             <button
               type="button"
+              className="btn btn-ghost btn-sm sidebar-join-btn"
+              aria-label="Join a live document"
+              title="Join a live document with an invite code"
+              aria-haspopup="dialog"
+              disabled={!canGoLive}
+              onClick={onJoinLive}
+            >
+              Join
+            </button>
+            <button
+              type="button"
               className="icon-btn icon-btn--square"
               aria-label="New document"
               title="New document"
@@ -670,6 +681,16 @@ export function WorkspaceSidebar({
             <button type="button" className="btn btn-ghost btn-sm" onClick={onImportWeft}>
               <FileInput size={14} aria-hidden="true" />
               <span>Import .weft</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              aria-haspopup="dialog"
+              disabled={!canGoLive}
+              onClick={onJoinLive}
+            >
+              <Users size={14} aria-hidden="true" />
+              <span>Join live document</span>
             </button>
           </div>
         ) : (

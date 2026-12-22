@@ -959,7 +959,20 @@ export function App() {
     [followedNodeId]
   );
 
+  /** What opened a dialog, read before the workspace goes inert and blurs it. */
+  function rememberReturnFocus() {
+    const active = document.activeElement;
+    modalReturnFocusRef.current =
+      active instanceof HTMLElement && active !== document.body ? active : null;
+  }
+
+  function handleOpenJoin() {
+    rememberReturnFocus();
+    setJoinOpen(true);
+  }
+
   async function handleGoLive(docId: DocumentId) {
+    rememberReturnFocus();
     try {
       const session = await weftClient.liveGo(docId);
       setInvite({ docId: session.doc_id, code: session.invite });
@@ -969,6 +982,7 @@ export function App() {
   }
 
   async function handleShowInvite(docId: DocumentId) {
+    rememberReturnFocus();
     try {
       const code = await weftClient.liveInvite(docId);
       if (code) setInvite({ docId, code });
@@ -1252,7 +1266,7 @@ export function App() {
           onExportWeft={handleExportWeft}
           onImportWeft={handleImportWeft}
           onOpenLanSync={handleOpenLanSync}
-          onJoinLive={() => setJoinOpen(true)}
+          onJoinLive={handleOpenJoin}
           onGoLive={(docId) => void handleGoLive(docId)}
           onShowInvite={(docId) => void handleShowInvite(docId)}
           onStopLive={(docId) => void handleStopLive(docId)}
@@ -1362,12 +1376,19 @@ export function App() {
             onCodeChange={(code) => setInvite({ docId: shown.docId, code })}
             onStopLive={() => void handleStopLive(shown.docId)}
             onClose={() => setInvite(null)}
+            returnFocusTo={modalReturnFocusRef.current}
           />
         )}
       </Presence>
 
       <Presence value={joinOpen}>
-        {() => <JoinLiveDialog onClose={() => setJoinOpen(false)} onJoined={() => void handleJoined()} />}
+        {() => (
+          <JoinLiveDialog
+            onClose={() => setJoinOpen(false)}
+            onJoined={() => void handleJoined()}
+            returnFocusTo={modalReturnFocusRef.current}
+          />
+        )}
       </Presence>
 
       <LiveNotices
