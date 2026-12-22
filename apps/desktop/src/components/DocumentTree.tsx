@@ -5,6 +5,7 @@ import {
   useState,
   type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 import { ChevronRight, MoreHorizontal } from "lucide-react";
 import { OutlinePeers } from "../live/LiveUi";
@@ -30,6 +31,8 @@ interface DocumentTreeProps {
   facetsByNodeId: Map<NodeId, SemanticFacet[]>;
   /** Items for the row's right-click and ⋯ menu. */
   getNodeMenu?: (nodeId: NodeId) => MenuEntry[];
+  /** A press on a row, which may become a drag into the editor area. */
+  onDragNode?: (event: ReactPointerEvent<HTMLElement>, nodeId: NodeId) => void;
 }
 
 export interface FacetSegmentMeta {
@@ -102,6 +105,7 @@ export function DocumentTree({
   studyMode,
   facetsByNodeId,
   getNodeMenu,
+  onDragNode,
 }: DocumentTreeProps) {
   const itemRefs = useRef<Map<NodeId, HTMLLIElement>>(new Map());
   const [focusedNodeId, setFocusedNodeId] = useState<NodeId | null>(null);
@@ -349,6 +353,10 @@ export function DocumentTree({
           <div
             className="doc-tree-row"
             data-truncate-anchor=""
+            onPointerDown={(e) => {
+              if (e.target instanceof Element && e.target.closest("button")) return;
+              onDragNode?.(e, nodeId);
+            }}
             onContextMenu={(e) => {
               if (!getNodeMenu) return;
               e.preventDefault();

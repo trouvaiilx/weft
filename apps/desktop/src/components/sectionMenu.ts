@@ -22,6 +22,8 @@ export interface SectionMenuActions {
   reorder: (nodeId: NodeId, direction: "up" | "down") => void;
   moveToTopLevel: (nodeId: NodeId) => void;
   setBranchExpanded: (rootId: NodeId | null, expanded: boolean) => void;
+  /** "Open in Split View", in the outline's menus. */
+  openInSplit?: (nodeId: NodeId) => MenuEntry;
 }
 
 /**
@@ -50,6 +52,8 @@ export function buildSectionMenu(
       onSelect: () => actions.openSection(nodeId),
     });
   }
+  if (actions.openInSplit) entries.push(actions.openInSplit(nodeId));
+  if (entries.length > 0) entries.push({ kind: "separator", id: "sep-open" });
   entries.push(
     {
       id: "rename",

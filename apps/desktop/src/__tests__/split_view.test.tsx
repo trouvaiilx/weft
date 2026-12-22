@@ -37,6 +37,9 @@ async function start() {
   const view = render(<App />);
   await screen.findByRole("tree", { name: "Document outline" });
   await openDocument(SPEC);
+  for (const item of within(outline()).getAllByRole("treeitem", { expanded: false })) {
+    fireEvent.keyDown(item, { key: "ArrowRight" });
+  }
   return view;
 }
 
@@ -195,5 +198,219 @@ describe("split view", () => {
     fireEvent.pointerUp(divider, { pointerId: 1, clientX: 5000 });
     // As far as the other pane stays usable: 280 of 1200 pixels.
     expect(divider).toHaveAttribute("aria-valuenow", "77");
+  });
+});
+
+describe("dragging into split view", () => {
+  const frame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+  const layer = () => document.querySelector<HTMLElement>(".drop-layer");
+  const indicator = () => document.querySelector<HTMLElement>(".drop-indicator");
+  const chip = () => document.querySelector<HTMLElement>(".drag-ghost");
+  const row = (name: string) =>
+    [...document.querySelectorAll<HTMLElement>(".doc-tree-row, .doc-list-item")].find((el) =>
+      el.textContent?.includes(name)
+    )!;
+  const at = (x: number, y: number) => ({
+    pointerId: 1,
+    pointerType: "mouse",
+    button: 0,
+    clientX: x,
+    clientY: y,
+  });
+
+  /** The editor area is 1200 × 800, with the sidebar to its left (x below 0). */
+  async function ready() {
+    const view = await start();
+    const area = screen.getByRole("main", { name: "Editor" });
+    Object.defineProperty(area, "offsetWidth", { configurable: true, value: 1200 });
+    Object.defineProperty(area, "offsetHeight", { configurable: true, value: 800 });
+    area.getBoundingClientRect = () => new DOMRect(0, 0, 1200, 800);
+    return view;
+  }
+
+  /** Picks something up in the sidebar and carries it to a point. */
+  async function drag(source: HTMLElement, x: number, y: number) {
+    fireEvent.pointerDown(source, at(-100, 300));
+    fireEvent.pointerMove(window, at(-90, 300));
+    fireEvent.pointerMove(window, at(x, y));
+    await frame();
+  }
+
+  function expectNoTrace() {
+    expect(layer()).toBeNull();
+    expect(chip()).toBeNull();
+    expect(document.querySelector("[data-drag-source]")).toBeNull();
+    expect(document.documentElement).not.toHaveAttribute("data-pane-dragging");
+  }
+
+  it("shows a hint until the pointer reaches an editor, then the place it would open", async () => {
+    await ready();
+    const source = row("1.2 Direct LAN");
+    await drag(source, -50, 300);
+    expect(source).toHaveAttribute("data-drag-source");
+    expect(chip()).toHaveTextContent("1.2 Direct LAN WebSocket Sync");
+    expect(document.querySelectorAll(".drop-hint")).toHaveLength(1);
+    expect(layer()).not.toHaveAttribute("data-target");
+
+    fireEvent.pointerMove(window, at(1150, 400));
+    await frame();
+    expect(layer()).toHaveAttribute("data-target");
+    const box = indicator()!;
+    expect(box.style.left).toContain("50%");
+    expect(chip()).toHaveTextContent(/Split$/);
+
+    // The same element moves on to the next region.
+    fireEvent.pointerMove(window, at(600, 780));
+    await frame();
+    expect(indicator()).toBe(box);
+    expect(box.style.top).toContain("50%");
+    expect(box.style.left).toContain("0%");
+
+    fireEvent.pointerUp(window, at(600, 780));
+    await waitFor(() => expect(panes()).toHaveLength(2));
+    expectNoTrace();
+    expect(titleOf(panes()[1])).toMatch(/^1\.2 Direct LAN/);
+    expect(titleOf(panes()[0])).toMatch(/^1\. Offline-First/);
+    expect(panes()[1].style.top).toBe("50%");
+    expect(focusedPane()).toBe(panes()[1]);
+  });
+
+  it("puts the new pane on the side it was dropped, and opens documents too", async () => {
+    await ready();
+    await drag(row(STUDY), 20, 400);
+    fireEvent.pointerUp(window, at(20, 400));
+    await waitFor(() => expect(paneNames()).toEqual([STUDY, SPEC]));
+  });
+
+  it("opens in the pane itself when dropped in its middle, or when there is no room for more", async () => {
+    await ready();
+    await drag(row("2.1 Honest"), 600, 400);
+    expect(chip()).toHaveTextContent(/Open here$/);
+    fireEvent.pointerUp(window, at(600, 400));
+    await waitFor(() => expect(titleOf(panes()[0])).toMatch(/^2\.1 Honest/));
+    expect(panes()).toHaveLength(1);
+
+    splitRight();
+    splitDown();
+    press("1");
+    splitDown();
+    expect(panes()).toHaveLength(4);
+    await drag(row(STUDY), 1190, 700);
+    expect(chip()).toHaveTextContent(/Open here$/);
+    fireEvent.pointerUp(window, at(1190, 700));
+    await waitFor(() => expect(paneNames()).toEqual([SPEC, SPEC, SPEC, STUDY]));
+  });
+
+  it("leaves everything as it was when cancelled or dropped outside", async () => {
+    await ready();
+    const source = row("1.2 Direct LAN");
+    await drag(source, 1150, 400);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expectNoTrace();
+    fireEvent.pointerUp(window, at(1150, 400));
+    fireEvent.click(source);
+    expect(panes()).toHaveLength(1);
+    // The click that ends the drag does not open the row either.
+    expect(titleOf(panes()[0])).toMatch(/^1\. Offline-First/);
+    await act(() => new Promise<void>((done) => setTimeout(done, 5)));
+
+    await drag(source, 1150, 400);
+    fireEvent.pointerMove(window, at(-60, 400));
+    await frame();
+    expect(layer()).not.toHaveAttribute("data-target");
+    fireEvent.pointerUp(window, at(-60, 400));
+    expectNoTrace();
+    expect(panes()).toHaveLength(1);
+
+    await drag(source, 1150, 400);
+    fireEvent(window, new Event("blur"));
+    expectNoTrace();
+    expect(panes()).toHaveLength(1);
+  });
+
+  it("still treats a press without a drag as a click", async () => {
+    await ready();
+    const source = row("2.1 Honest");
+    fireEvent.pointerDown(source, at(-100, 300));
+    fireEvent.pointerMove(window, at(-98, 301));
+    fireEvent.pointerUp(window, at(-98, 301));
+    fireEvent.click(source);
+    expect(layer()).toBeNull();
+    expect(titleOf(panes()[0])).toMatch(/^2\.1 Honest/);
+  });
+
+  it("moves a pane by its grip, and swaps two", async () => {
+    await ready();
+    splitRight();
+    await openDocument(STUDY);
+    expect(paneNames()).toEqual([SPEC, STUDY]);
+    const grip = (index: number) =>
+      within(panes()[index]).getByRole("button", { name: "Pane options" });
+
+    fireEvent.pointerDown(grip(1), at(610, 15));
+    fireEvent.pointerMove(window, at(300, 400));
+    await frame();
+    expect(panes()[1]).toHaveAttribute("data-drag-source");
+    expect(chip()).toHaveTextContent(/Swap$/);
+    fireEvent.pointerUp(window, at(300, 400));
+    expect(paneNames()).toEqual([STUDY, SPEC]);
+
+    fireEvent.pointerDown(grip(0), at(10, 15));
+    fireEvent.pointerMove(window, at(900, 780));
+    await frame();
+    fireEvent.pointerUp(window, at(900, 780));
+    expect(paneNames()).toEqual([SPEC, STUDY]);
+    expect(panes()[1].style.top).toBe("50%");
+    expectNoTrace();
+  });
+});
+
+describe("Open in Split View", () => {
+  async function chooseFor(name: RegExp) {
+    const item = within(outline()).getByRole("treeitem", { name });
+    fireEvent.contextMenu(item.querySelector(".doc-tree-row")!);
+    return screen.findByRole("menuitem", { name: /^Open in Split View/ });
+  }
+
+  it("opens a section or a document beside the focused pane", async () => {
+    await start();
+    fireEvent.click(await chooseFor(/^2\.1 Honest/));
+    await waitFor(() => expect(panes()).toHaveLength(2));
+    expect(titleOf(focusedPane())).toMatch(/^2\.1 Honest/);
+    expect(announced()).toMatch(/2 panes/);
+
+    fireEvent.contextMenu(
+      document.querySelectorAll(".doc-list-item")[paneNames().includes(STUDY) ? 0 : 1]
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^Open in Split View/ }));
+    await waitFor(() => expect(paneNames()).toEqual([SPEC, SPEC, STUDY]));
+  });
+
+  it("goes to the pane that shows it already instead of opening it twice", async () => {
+    await start();
+    fireEvent.click(await chooseFor(/^2\.1 Honest/));
+    await waitFor(() => expect(panes()).toHaveLength(2));
+    press("1");
+    expect(focusedPane()).toBe(panes()[0]);
+    const item = await chooseFor(/^2\.1 Honest/);
+    expect(item).toHaveTextContent("Already open");
+    fireEvent.click(item);
+    await waitFor(() => expect(focusedPane()).toBe(panes()[1]));
+    expect(panes()).toHaveLength(2);
+    expect(panes()[1]).toHaveAttribute("data-flash");
+    expect(announced()).toMatch(/Already open/);
+  });
+
+  it("says why when four panes are open", async () => {
+    await start();
+    splitRight();
+    splitDown();
+    splitDown();
+    expect(panes()).toHaveLength(4);
+    const item = await chooseFor(/^2\.2 Snapshot/);
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).toHaveTextContent("Four panes is the most");
+    fireEvent.click(item);
+    expect(panes()).toHaveLength(4);
   });
 });

@@ -442,6 +442,167 @@
   border-bottom-color: var(--accent);
 }
 
+/* The grip at the start of a pane's header: drag to move, click for options. */
+.pane-grip {
+  margin-left: -8px;
+  color: var(--ink-muted);
+  cursor: grab;
+  touch-action: none;
+}
+
+/* Which pane a command went to, when it was open already. */
+.pane[data-flash]::after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  z-index: var(--z-overlay);
+  border: 1.5px solid var(--drop-edge);
+  border-radius: var(--radius-lg);
+  background: var(--drop-fill);
+  pointer-events: none;
+  animation: pane-flash 700ms var(--ease-out) forwards;
+}
+
+@keyframes pane-flash {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/*
+ * Dragging a document, section or pane. The layer never takes the pointer; what
+ * moves in it is moved by usePaneDrag, one frame at a time.
+ */
+.drop-layer {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-overlay);
+  pointer-events: none;
+}
+
+.drop-hint {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.drop-hint-mark {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border: 1.5px dashed var(--border-selected);
+  border-radius: var(--radius-lg);
+  background: var(--editor-bg);
+  color: var(--ink-muted);
+  animation: weft-fade-in var(--dur-fast) var(--ease-out);
+}
+
+.drop-layer[data-target] .drop-hint {
+  opacity: 0;
+}
+
+.drop-indicator {
+  position: absolute;
+  border: 1.5px solid var(--drop-edge);
+  border-radius: var(--radius-lg);
+  background: var(--drop-fill);
+  opacity: 0;
+  contain: strict;
+  transition:
+    left 180ms var(--ease-out),
+    top 180ms var(--ease-out),
+    width 180ms var(--ease-out),
+    height 180ms var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
+}
+
+.drop-layer[data-target] .drop-indicator {
+  opacity: 1;
+}
+
+/* Beside the pointer: what is being dragged, and what letting go would do. */
+.drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--z-drag);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 280px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface-popover);
+  box-shadow: var(--shadow-popover);
+  color: var(--ink-primary);
+  font-size: var(--text-ui);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.drag-ghost > svg {
+  flex-shrink: 0;
+  color: var(--ink-muted);
+}
+
+.drag-ghost-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drag-ghost-label {
+  flex-shrink: 0;
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.drag-ghost-label:empty {
+  display: none;
+}
+
+/* Where it came from stays, emptied, so the list does not move. */
+.doc-list-item[data-drag-source],
+.doc-tree-row[data-drag-source] {
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: 1px dashed var(--border-selected);
+  outline-offset: -1px;
+}
+
+[data-drag-source]:is(.doc-list-item, .doc-tree-row) > * {
+  visibility: hidden;
+}
+
+.pane[data-drag-source] > * {
+  opacity: 0.4;
+}
+
+.pane[data-drag-source]::after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border: 1.5px dashed var(--border-selected);
+  border-radius: var(--radius-lg);
+  pointer-events: none;
+}
+
+:root[data-pane-dragging],
+:root[data-pane-dragging] * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
+:root[data-pane-dragging] .truncation-tooltip {
+  display: none;
+}
+
 /*
  * Where you are. The document and the section keep their names longest; what
  * lies between gives way first, then folds into an ellipsis.

@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type UIEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  type UIEvent,
+} from "react";
 import type { MenuEntry } from "../components/ContextMenu";
 import { NodeEditor, type NodeEditorProps } from "../components/NodeEditor";
 import { DRAWER_PANEL, PanelResizer } from "../components/PanelResizer";
@@ -58,6 +66,7 @@ interface EditorPaneProps {
   digest: PaneDigestProps | null;
   liveControl: ReactNode;
   getHeaderMenu: () => MenuEntry[];
+  onDragPane: (event: ReactPointerEvent<HTMLElement>) => void;
   /** The find bar, when this is the pane it searches. */
   children?: ReactNode;
 }
@@ -78,6 +87,7 @@ export function EditorPane({
   onActivate,
   onClose,
   getPaneMenu,
+  onDragPane,
   editor,
   digest,
   liveControl,
@@ -153,6 +163,9 @@ export function EditorPane({
         aria-label={docTitle ?? "Empty pane"}
         onPointerDownCapture={focused ? undefined : onActivate}
         onFocusCapture={focused ? undefined : onActivate}
+        onAnimationEnd={(event) => {
+          if (event.animationName === "pane-flash") event.currentTarget.removeAttribute("data-flash");
+        }}
       >
         <PaneHeader
           docId={docId}
@@ -175,6 +188,7 @@ export function EditorPane({
           dragsWindow={atTop}
           split={split}
           getPaneMenu={getPaneMenu}
+          onDragPane={onDragPane}
           onClose={onClose}
         />
         <div className="pane-body">
