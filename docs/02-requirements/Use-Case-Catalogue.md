@@ -24,17 +24,18 @@ related:
   - "[[Requirements-Traceability-Matrix]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
+  - "[[ADR-0011-Live-Collaboration-over-iroh]]"
 ---
 
 # Use-Case Catalogue
 
 > **Status:** `Proposed` (Five purely core authoring/CRDT-convergence use cases—`UC-004`..`UC-007` and `UC-021`—reflect `Approved` [[Project-Charter]] mandates and `[User decision]` rules with zero `Proposed` dependencies; all remaining use cases carry `Proposed` status because they rely on `Proposed` requirements, `Proposed` system actors `ACT-3`/`ACT-4`, or unresolved Stage 3–7 open questions `OQ-01`..`OQ-08` per [[Requirements-Overview]] §6.)
 
-This catalogue defines **42 distinct, non-duplicative actor-goal use cases (`UC-001`..`UC-042`)** aligned with [[Stakeholders-and-Actors]] (`ACT-1`..`ACT-5`), [[Functional-Requirements]] (`FR-001`..`FR-036`), [[Non-Functional-Requirements]] (`NFR-001`..`NFR-012`), and [[Acceptance-Criteria]] (`AC-001`..`AC-051`). Domain 6 (`UC-037`..`UC-039`) was added in Stage 6d (`2026-12-17`) and Domain 7 (`UC-040`..`UC-042`) in Stage 6e (`2026-12-21`). Visual system-boundary grouping appears in [[Use-Case-Diagram]], and forward traceability is compiled in [[Requirements-Traceability-Matrix]].
+This catalogue defines **51 distinct, non-duplicative actor-goal use cases (`UC-001`..`UC-051`)** aligned with [[Stakeholders-and-Actors]] (`ACT-1`..`ACT-5`), [[Functional-Requirements]] (`FR-001`..`FR-046`), [[Non-Functional-Requirements]] (`NFR-001`..`NFR-015`), and [[Acceptance-Criteria]] (`AC-001`..`AC-064`). Domain 6 (`UC-037`..`UC-039`) was added in Stage 6d (`2026-12-17`), Domain 7 (`UC-040`..`UC-042`) in Stage 6e (`2026-12-21`) and Domain 8 (`UC-043`..`UC-051`) in Stage 6f (`2026-12-21`). Visual system-boundary grouping appears in [[Use-Case-Diagram]], and forward traceability is compiled in [[Requirements-Traceability-Matrix]].
 
 ---
 
-## Use-Case Index (`UC-001`..`UC-042`)
+## Use-Case Index (`UC-001`..`UC-051`)
 
 | Domain | ID Range | Count | Focus & Primary Actors |
 |---|---|---|---|
@@ -45,6 +46,7 @@ This catalogue defines **42 distinct, non-duplicative actor-goal use cases (`UC-
 | **5. Data Portability & Evaluation Support** | `UC-033`..`UC-036` | 4 | `.weft` local backup export/import, Silent-Merge Study Mode toggle, headless `weft-eval` verification suites (`ACT-1`, `ACT-3`, `ACT-5`) |
 | **6. Document Lifecycle Maintenance** | `UC-037`..`UC-039` | 3 | Attributed document rename, reviewing a peer's document rename, and local-only document delete (`ACT-1`..`ACT-4`) |
 | **7. Rich Section Text** | `UC-040`..`UC-042` | 3 | Formatting a section body, adding and opening links, and reviewing a peer's formatting change (`ACT-1`..`ACT-3`) |
+| **8. Live Collaboration** | `UC-043`..`UC-051` | 9 | Going live and inviting, joining, real-time co-editing, carets and outline presence, following, connection details, activity and checkpoint notices, stop/re-invite/resume, and seeing a peer's on-demand sync (`ACT-1`..`ACT-4`) |
 
 ---
 
@@ -961,3 +963,184 @@ This catalogue defines **42 distinct, non-duplicative actor-goal use cases (`UC-
 - **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
 - **11. Acceptance Criteria:** `AC-051`
 - **12. Notes and Assumptions:** Detection rule and its blind spot (type changes of empty blocks) are in [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §5.
+
+---
+
+## Domain 8: Live Collaboration (`UC-043`..`UC-051`)
+
+### UC-043: Put a document live and invite collaborators
+
+- **1. ID and Name:** `UC-043` — Put a document live and invite collaborators
+- **2. Goal and Description:** Allow `ACT-1` to start real-time collaboration on a local document and hand collaborators an invite code that works on the LAN and across the internet.
+- **3. Primary and Supporting Actors:** Primary: `ACT-1` (Local Document User); Supporting: `ACT-3` (Local Persistence Subsystem), `ACT-4` (LAN Sync Transport, which also carries live traffic since Stage 6f)
+- **4. Trigger:** `ACT-1` chooses "Go live" in the title bar or "Go live…" in the document menu.
+- **5. Preconditions:** A display name is set (`UC-016`); the document exists locally.
+- **6. Main Success Flow:**
+  1. The system starts this installation's live endpoint (first time only) and opens a room for the document with a new random secret (`FR-037`, `FR-038`).
+  2. The invite dialog shows the invite code; the title bar shows the document is live with no one else yet.
+  3. `ACT-1` copies the code and sends it to collaborators by any channel they already use.
+- **7. Alternate and Exception Flows:**
+  - `7a.` *No display name:* Going live is refused with a message pointing to the name setting.
+  - `7b.` *No network at all:* The room opens; the document stays editable and the code still names this computer's last address.
+  - `7c.` *Invite later:* "Live invite…" in the document menu or "Invite…" in the people panel shows the code again.
+- **8. Postconditions:** The document is live and resumes being live after a restart (`FR-046`).
+- **9. Related FR and NFR:** `FR-037`, `FR-038`, `FR-046`; `NFR-003`, `NFR-013`
+- **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
+- **11. Acceptance Criteria:** `AC-052`, `AC-053`
+- **12. Notes and Assumptions:** The code is a secret; anyone holding it can join until it is replaced (`UC-050`). See [[ADR-0011-Live-Collaboration-over-iroh]] §1–§2.
+
+### UC-044: Join a live document from an invite code
+
+- **1. ID and Name:** `UC-044` — Join a live document from an invite code
+- **2. Goal and Description:** Allow `ACT-1` to get a full local copy of someone else's live document and edit it with them.
+- **3. Primary and Supporting Actors:** Primary: `ACT-1`; Supporting: `ACT-2` (Collaborating LAN Peer, or a collaborator on another network for live documents), `ACT-3`, `ACT-4`
+- **4. Trigger:** `ACT-1` chooses "Join live document…" in the Documents menu and pastes a code.
+- **5. Preconditions:** A display name is set; `ACT-1` received an invite code.
+- **6. Main Success Flow:**
+  1. The dialog shows the document title and who shared it, read from the code without contacting anyone (`FR-038`).
+  2. `ACT-1` chooses Join; the system connects to the inviter, both sides prove the secret, and the document is copied in full.
+  3. The document opens as a normal local document, live, with the other people shown in the title bar.
+- **7. Alternate and Exception Flows:**
+  - `7a.` *Malformed code:* The dialog says the code is not a Weft invite; Join stays disabled.
+  - `7b.` *Code replaced or wrong:* The inviter refuses; nothing of the document is left behind.
+  - `7c.` *Inviter unreachable for 30 s:* The join fails with a message; nothing is left behind.
+  - `7d.` *Own invite, or document already here:* Refused, or the local document is put live instead.
+- **8. Postconditions:** `ACT-1` holds a complete local copy that works offline (`NFR-003`).
+- **9. Related FR and NFR:** `FR-037`, `FR-038`; `NFR-003`, `NFR-013`
+- **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
+- **11. Acceptance Criteria:** `AC-053`
+- **12. Notes and Assumptions:** The joiner connects to the other members through the inviter's member list.
+
+### UC-045: Edit a live document together in real time
+
+- **1. ID and Name:** `UC-045` — Edit a live document together in real time
+- **2. Goal and Description:** Allow several people to edit the same live document at the same time and see each other's changes as they are made, without losing anyone's text.
+- **3. Primary and Supporting Actors:** Primary: `ACT-1`; Supporting: `ACT-2`, `ACT-3`, `ACT-4`
+- **4. Trigger:** Any member edits a title, body, or the outline of a live document.
+- **5. Preconditions:** The document is live on at least two computers (`UC-043`, `UC-044`).
+- **6. Main Success Flow:**
+  1. The change is committed locally and sent to every connected member (`FR-037`).
+  2. Each member merges it; their outline updates, and a section they are not editing shows the new text (`FR-039`).
+  3. When two people edit the same section, each save is merged against the body the editor started from, so both edits stay (`FR-044`).
+- **7. Alternate and Exception Flows:**
+  - `7a.` *A member goes offline:* They keep editing; their changes are counted as waiting and sent when the connection returns.
+  - `7b.` *Two members cannot reach each other directly:* Changes reach them through other members' heads announcements, or iroh's relay.
+- **8. Postconditions:** All connected members converge on the same document (`NFR-001`).
+- **9. Related FR and NFR:** `FR-037`, `FR-039`, `FR-044`, `FR-021`; `NFR-001`, `NFR-014`, `NFR-015`
+- **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
+- **11. Acceptance Criteria:** `AC-052`, `AC-054`, `AC-059`
+- **12. Notes and Assumptions:** The editor never replaces text while the user's own save is in flight.
+
+### UC-046: See where collaborators are working
+
+- **1. ID and Name:** `UC-046` — See where collaborators are working
+- **2. Goal and Description:** Allow `ACT-1` to see each collaborator's caret, selection and section without the markers getting in the way.
+- **3. Primary and Supporting Actors:** Primary: `ACT-1`; Supporting: `ACT-2`
+- **4. Trigger:** A collaborator moves their caret, selects text, types, or opens another section.
+- **5. Preconditions:** The document is live and open on both computers.
+- **6. Main Success Flow:**
+  1. The collaborator's caret appears in the same section's title or body with their first name, in their colour (`FR-040`).
+  2. The outline shows a dot for them on that section, pulsing while they type (`FR-041`).
+  3. After 4 s without movement or typing, their caret and label fade to semi-transparent; they return to full when the collaborator acts again.
+- **7. Alternate and Exception Flows:**
+  - `7a.` *Section inside a collapsed branch:* The dot shows on the nearest visible ancestor.
+  - `7b.` *Text inserted before their caret:* The caret stays on the same character.
+- **8. Postconditions:** No presence data is stored in the document or the undo history.
+- **9. Related FR and NFR:** `FR-040`, `FR-041`; `NFR-015`
+- **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
+- **11. Acceptance Criteria:** `AC-055`, `AC-056`
+- **12. Notes and Assumptions:** Names are self-asserted (`ASM-02`).
+
+### UC-047: Follow a collaborator
+
+- **1. ID and Name:** `UC-047` — Follow a collaborator
+- **2. Goal and Description:** Allow `ACT-1` to let a collaborator lead, for a walkthrough or a review together.
+- **3. Primary and Supporting Actors:** Primary: `ACT-1`; Supporting: `ACT-2`
+- **4. Trigger:** `ACT-1` chooses Follow next to a collaborator in the people panel.
+- **5. Preconditions:** The collaborator is in the live document.
+- **6. Main Success Flow:**
+  1. The editor shows the collaborator's section and keeps their caret in view; a banner says who is being followed (`FR-041`).
+  2. As the collaborator moves, the editor moves with them.
+  3. `ACT-1` chooses "Stop following", picks a section, or types; following stops.
+- **7. Alternate and Exception Flows:**
+  - `7a.` *The collaborator leaves:* Following stops.
+- **8. Postconditions:** Nothing is changed in the document.
+- **9. Related FR and NFR:** `FR-041`
+- **10. Priority and Release:** `Could` (`MVP`) | Status: `Proposed`
+- **11. Acceptance Criteria:** `AC-056`
+- **12. Notes and Assumptions:** None.
+
+### UC-048: See who is connected and how
+
+- **1. ID and Name:** `UC-048` — See who is connected and how
+- **2. Goal and Description:** Allow `ACT-1` to see how many people are in a live document, and diagnose a slow or missing connection.
+- **3. Primary and Supporting Actors:** Primary: `ACT-1`; Supporting: `ACT-2`, `ACT-4`
+- **4. Trigger:** `ACT-1` looks at the title bar or opens its people panel.
+- **5. Preconditions:** The document is live.
+- **6. Main Success Flow:**
+  1. The title bar shows avatars and the number of people here, including `ACT-1` (`FR-042`).
+  2. The panel lists each person with their path (local network, direct, relay or reconnecting), round-trip time, and typing or idle state.
+  3. When this computer has changes no one has confirmed yet, the panel says how many.
+- **7. Alternate and Exception Flows:**
+  - `7a.` *More than four collaborators:* The title bar shows four avatars and "+N".
+- **8. Postconditions:** None.
+- **9. Related FR and NFR:** `FR-042`; `NFR-015`
+- **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
+- **11. Acceptance Criteria:** `AC-057`
+- **12. Notes and Assumptions:** The document list also marks live documents.
+
+### UC-049: Follow activity and checkpoint notes as they happen
+
+- **1. ID and Name:** `UC-049` — Follow activity and checkpoint notes as they happen
+- **2. Goal and Description:** Allow `ACT-1` to learn who joined or left and to read a collaborator's checkpoint note in the review digest as soon as it is saved.
+- **3. Primary and Supporting Actors:** Primary: `ACT-1`; Supporting: `ACT-2`, `ACT-3`
+- **4. Trigger:** A collaborator joins, leaves, or saves a checkpoint with a rationale note (`UC-024`).
+- **5. Preconditions:** The document is live; for the digest, `StudyMode` is `Review`.
+- **6. Main Success Flow:**
+  1. A notice appears in the corner and disappears on its own unless hovered (`FR-043`).
+  2. For a checkpoint, the notice shows the note and a Review button; the digest already lists the collaborator's changes with the note (`FR-039`).
+- **7. Alternate and Exception Flows:**
+  - `7a.` *`SilentMerge`:* Notices appear; there is no digest (`UC-035`).
+  - `7b.` *Many notices:* The oldest beyond four are dropped.
+- **8. Postconditions:** No manual catalog fetch or sync was needed.
+- **9. Related FR and NFR:** `FR-043`, `FR-039`, `FR-026`, `FR-028`; `NFR-007`
+- **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
+- **11. Acceptance Criteria:** `AC-058`, `AC-054`
+- **12. Notes and Assumptions:** The note travels as part of the document, so it survives even if the notice is missed.
+
+### UC-050: Stop, re-invite, or resume a live document
+
+- **1. ID and Name:** `UC-050` — Stop, re-invite, or resume a live document
+- **2. Goal and Description:** Allow `ACT-1` to end live collaboration, revoke old invites, and keep live documents across restarts.
+- **3. Primary and Supporting Actors:** Primary: `ACT-1`; Supporting: `ACT-3`, `ACT-4`
+- **4. Trigger:** `ACT-1` chooses "Stop live" or "New invite…", restarts the app, or deletes the document.
+- **5. Preconditions:** The document is live.
+- **6. Main Success Flow:**
+  1. *Stop live:* Connections close; the document stays local and can still be synced on demand (`FR-046`).
+  2. *New invite:* After confirming, a new secret replaces the old; old codes stop working and current connections close (`FR-038`).
+  3. *Restart:* Live documents resume with the same identity, address and secret.
+  4. *Delete:* Live stops first, then the document is deleted from this computer only (`FR-034`).
+- **7. Alternate and Exception Flows:** None.
+- **8. Postconditions:** Room secrets exist only in the local workspace (`NFR-013`).
+- **9. Related FR and NFR:** `FR-046`, `FR-038`, `FR-034`; `NFR-013`
+- **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
+- **11. Acceptance Criteria:** `AC-061`, `AC-053`
+- **12. Notes and Assumptions:** Others keep their copies; stopping is local, like delete.
+
+### UC-051: See a peer's on-demand sync without syncing back
+
+- **1. ID and Name:** `UC-051` — See a peer's on-demand sync without syncing back
+- **2. Goal and Description:** Allow `ACT-1`, whose document a peer just synced with over the LAN, to see the peer's changes in the outline and digest without fetching the catalog or syncing.
+- **3. Primary and Supporting Actors:** Primary: `ACT-1`; Supporting: `ACT-2`, `ACT-4`
+- **4. Trigger:** A peer completes an on-demand sync (`UC-020`) with a document `ACT-1` shared.
+- **5. Preconditions:** `ACT-1` is sharing the document over the LAN.
+- **6. Main Success Flow:**
+  1. The system notices the inbound session changed the document (`FR-045`).
+  2. If the document is open, its outline and digest are reloaded; otherwise the document list's review badges update.
+- **7. Alternate and Exception Flows:**
+  - `7a.` *The session changed nothing here:* Nothing is reloaded.
+- **8. Postconditions:** The reported defect does not occur.
+- **9. Related FR and NFR:** `FR-045`, `FR-019`, `FR-024`
+- **10. Priority and Release:** `Must` (`MVP`) | Status: `Proposed`
+- **11. Acceptance Criteria:** `AC-060`
+- **12. Notes and Assumptions:** Applies whether or not the document is live.

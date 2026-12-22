@@ -6,7 +6,7 @@ Weft is an offline-first, review-oriented synchronization layer built in Rust on
 
 ## Project Status
 
-- **Current Stage:** Stage 6 implementation is complete (the Rust crates and the desktop app, including document rename and local delete), followed by a UX polish pass and Stage 6e: section text with basic formatting (headings, lists, quotes, bold, italic, strikethrough, code and links that open in your browser on Ctrl+click), stored and synced as Automerge marks and reviewed as part of an edit. Stage 7, the evaluation, is next. See [docs/00-Home.md](docs/00-Home.md) for details.
+- **Current Stage:** Stage 6 implementation is complete (the Rust crates and the desktop app, including document rename and local delete), followed by a UX polish pass and Stage 6e: section text with basic formatting (headings, lists, quotes, bold, italic, strikethrough, code and links that open in your browser on Ctrl+click), stored and synced as Automerge marks and reviewed as part of an edit. Stage 6f (built, not yet committed) adds opt-in live collaboration over the local network and the internet: invite people with a code, see their cursors with first names, who is here and where, and their changes as they type; it also fixes a bug where a colleague's sync did not show up in your review drawer until you synced back. Stage 7, the evaluation, is next. See [docs/00-Home.md](docs/00-Home.md) for details.
 - **Context:** BIT304 Final Year Project I (`E2400077`, `E2400067`, `E2400072`)
 
 ## Repository Layout
@@ -59,6 +59,17 @@ A debug build of `weft-desktop` loads its interface from the dev server, so star
 3. Make edits, then sync. One person opens **LAN Sync** in the title bar and ticks the document under **Share from this device**; sharing lasts until that app closes. Everyone else opens **LAN Sync**, enters that person's IP address (from `ipconfig` on Windows) and the port shown at the bottom of their sidebar (`0.0.0.0:<port>`) under **Connect to a peer**, then chooses **Fetch catalog** and **Sync**. Windows may ask whether `weft-desktop` can use the network: allow it on private networks.
 
 A document can't be imported twice on the same computer. To start over, delete it from the sidebar and import the file again.
+
+### Editing together live
+
+Live collaboration is optional and per document; LAN Sync above keeps working as before.
+
+1. Open a document and choose **Go live** in the title bar (or **Go live…** in the document's menu). Copy the invite code and send it to the people you want to work with. Anyone with the code can join and edit, on the same network or elsewhere on the internet, until you choose **New invite…**.
+2. Each of them opens the **Documents** menu, chooses **Join live document…**, pastes the code and chooses **Join**. The document is copied to their computer and opens live.
+3. Everyone's changes appear as they type. Collaborators' cursors carry their first name and fade after a few seconds without activity; the outline shows where each person is; the people in the title bar open a panel with each person's connection (Local network, Direct or Relay), latency, and **Follow**. In Review mode the review drawer fills in on its own, including checkpoint notes.
+4. **Stop live** in that panel or the document's menu ends it; the document stays on your computer.
+
+When two computers can't reach each other directly, the connection goes through a public relay run by n0, the makers of iroh. The relay forwards encrypted traffic and can't read your documents, but it sees your IP address. Keep a document off live if that matters. Windows may ask whether `weft-desktop` can use the network: allow it.
 
 ## Checks
 

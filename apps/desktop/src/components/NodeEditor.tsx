@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -22,7 +23,10 @@ import { getErrorMessage } from "../api/weftClient";
 import type { EditorCommand } from "../App";
 import type { FindHighlight } from "../find";
 import { collectSubtreeIds, reorderNeighbors, siblingsOf } from "../outline";
-import { bodyBlocksOf } from "../richText";
+import { FollowBanner, TitleCarets } from "../live/LiveUi";
+import { peersIn, samePresence, setFollowing, useLive } from "../live/liveStore";
+import { localPresence } from "../live/presence";
+import { blocksEqual, bodyBlocksOf } from "../richText";
 import type { BodyBlock, DocumentId, NodeId, ProjectedNode, ProjectedTree } from "../types/ipc";
 import { BodyEditor } from "./BodyEditor";
 import { menuPositionFromEvent, useContextMenu } from "./ContextMenu";
@@ -46,7 +50,11 @@ interface NodeEditorProps {
     title: string,
     afterSibling?: NodeId | null
   ) => Promise<void>;
-  onEditBody: (nodeId: NodeId, blocks: BodyBlock[]) => Promise<void>;
+  /**
+   * Saves a section body. `base` is the body the editor's content came from, so
+   * collaborators' changes since are merged in, not overwritten (`FR-044`).
+   */
+  onEditBody: (nodeId: NodeId, blocks: BodyBlock[], base: BodyBlock[]) => Promise<void>;
   onRenameNode: (nodeId: NodeId, title: string) => Promise<void>;
   onDeleteSubtree: (nodeId: NodeId) => Promise<void>;
   onMoveNode: (nodeId: NodeId, newParent: NodeId | null) => Promise<void>;
@@ -320,7 +328,10 @@ function NodeEditorDetail({
   const findBodyCurrent = findHere?.field === "body" ? findHere.occurrence : null;
 
   const prevPropTitleRef = useRef(node.title);
-  const prevPropBodyRef = useRef(node.body_blocks ?? node.body);
+  /** The body the editor's content came from: what a save is merged against (`FR-044`). */
+  const editorBaseRef = useRef(draftBlocks);
+  /** Bumped when a save settles, so a body that arrived meanwhile is applied then. */
+  const [bodySettled, setBodySettled] = useState(0);
   const bodyEditSeqRef = useRef(0);
   const bodyDirtyRef = useRef(false);
   const titleEditSeqRef = useRef(0);
@@ -344,15 +355,39 @@ function NodeEditorDetail({
     }
   }, [node.title]);
 
+  // A body from outside (a collaborator, a merge, a sync) is applied while
+  // nothing is being saved; during a save it waits for the save to settle.
   useEffect(() => {
-    const incoming = node.body_blocks ?? node.body;
-    if (incoming !== prevPropBodyRef.current) {
-      prevPropBodyRef.current = incoming;
-      if (!bodyDirtyRef.current) {
-        setDraftBlocks(bodyBlocksOf(node));
-      }
-    }
-  }, [node]);
+    if (bodyDirtyRef.current) return;
+    const incoming = bodyBlocksOf(node);
+    editorBaseRef.current = incoming;
+    setDraftBlocks((current) => (blocksEqual(current, incoming) ? current : incoming));
+  }, [node, bodySettled]);
+
+  // Live presence (Stage 6f): who else is in this section, and where.
+  const bodyPeers = useLive(
+    useCallback((s) => peersIn(s, docId, node.id, "body"), [docId, node.id]),
+    samePresence
+  );
+  const titlePeers = useLive(
+    useCallback((s) => peersIn(s, docId, node.id, "title"), [docId, node.id]),
+    samePresence
+  );
+  const followPeerId = useLive(
+    useCallback((s) => (s.following?.docId === docId ? s.following.peerId : null), [docId])
+  );
+
+  function reportTitleCaret(input: HTMLInputElement) {
+    const start = input.selectionStart ?? 0;
+    const end = input.selectionEnd ?? start;
+    const backward = input.selectionDirection === "backward";
+    localPresence.caret(node.id, "title", backward ? end : start, backward ? start : end);
+  }
+
+  function noteTyping() {
+    localPresence.typed();
+    if (followPeerId) setFollowing(null);
+  }
 
   const [saveIndicator, setSaveIndicator] = useState<
     "idle" | "saving" | "saved" | "error"
@@ -459,11 +494,12 @@ function NodeEditorDetail({
     setDraftBlocks(nextBlocks);
     setSaveIndicator("saving");
     try {
-      await onEditBody(node.id, nextBlocks);
+      await onEditBody(node.id, nextBlocks, editorBaseRef.current);
       if (!mountedRef.current || seq !== bodyEditSeqRef.current) {
         return;
       }
       bodyDirtyRef.current = false;
+      setBodySettled((n) => n + 1);
       setSaveIndicator("saved");
     } catch {
       if (!mountedRef.current || seq !== bodyEditSeqRef.current) {
@@ -633,6 +669,7 @@ function NodeEditorDetail({
       onContextMenu={handleEditorContextMenu}
     >
       <div className="node-editor-inner">
+        <FollowBanner docId={docId} />
         <div className="editor-meta-row">
           <nav className="editor-breadcrumb" aria-label="Section path">
             <span
@@ -693,6 +730,9 @@ function NodeEditorDetail({
                 current={findTitleCurrent}
               />
             )}
+            {titlePeers.length > 0 && (
+              <TitleCarets fieldRef={titleInputRef} text={draftTitle} peers={titlePeers} />
+            )}
             <input
               ref={titleInputRef}
               id="node-title-input"
@@ -706,7 +746,10 @@ function NodeEditorDetail({
                 titleDirtyRef.current = e.target.value !== node.title;
                 setDraftTitle(e.target.value);
                 if (titleError) setTitleError(null);
+                noteTyping();
               }}
+              onSelect={(e) => reportTitleCaret(e.currentTarget)}
+              onFocus={(e) => reportTitleCaret(e.currentTarget)}
               onKeyDown={(e) => {
                 if (e.key === "Escape" && isTitleDirty) {
                   e.preventDefault();
@@ -717,6 +760,7 @@ function NodeEditorDetail({
                 }
               }}
               onBlur={() => {
+                localPresence.blur(node.id);
                 if (draftTitle.trim() && draftTitle.trim() !== node.title) {
                   void handleTitleSubmit();
                 }
@@ -935,6 +979,11 @@ function NodeEditorDetail({
             onChange={(next) => void handleBodyChange(next)}
             placeholder="Write this section"
             find={find ? { query: find.query, current: findBodyCurrent } : null}
+            remoteCarets={bodyPeers}
+            followPeerId={followPeerId}
+            onCaret={(anchor, head) => localPresence.caret(node.id, "body", anchor, head)}
+            onTyped={noteTyping}
+            onLeave={() => localPresence.blur(node.id)}
           />
         </div>
 

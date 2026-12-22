@@ -61,9 +61,12 @@ To design, implement, and evaluate an offline-first synchronization layer that g
 
 ### 2.2 Non-Goals (Out of Scope)
 - **Cloud backends or hosted relay servers:** No central server, paid cloud storage, or always-online relay dependency. (`Confirmed`)
+  - *Amendment (`2026-12-21`, user decision, Stage 6f):* a document a user puts live may use iroh's public relays (operated by n0) as an encrypted fallback when no direct path exists; relays forward end-to-end encrypted traffic only, nothing is stored on a server, and Weft runs none; see §5.7a. The bullet above is unchanged for everything else.
 - **Accounts, authentication, and access control:** No login system, passwords, roles, permissions, or admin hierarchy. (`Confirmed` / `[Agent call]`)
+  - *Amendment (`2026-12-21`, user decision, Stage 6f):* a live document admits only holders of its invite code, whose random secret each connection must prove (§5.7a); this is access to one document, not an account, and there are still no logins, passwords, roles or admin hierarchy. The bullet originally read as above.
 - **Full collaborative suite features:** No real-time presence/cursors, threaded comments, push notifications, or binary/media attachments. (`Confirmed`)
   - *Amendment (`2026-12-21`, user decision, Stage 6e):* rich-text/WYSIWYG formatting is no longer a non-goal; see §5.1a. The bullet originally read: "No real-time presence/cursors, threaded comments, push notifications, rich-text/WYSIWYG formatting, or binary/media attachments."
+  - *Amendment (`2026-12-21`, user decision, Stage 6f):* real-time presence and cursors, and in-app activity notices for live documents, are no longer non-goals; see §5.7a. Threaded comments, push notifications (outside the app) and binary/media attachments remain out of scope.
 - **Pre-merge gated review (PR-style branch blocking):** Incoming changes are not held in a pre-merge staging queue requiring per-op accept/reject before convergence. (`[User decision]`)
 - **Automated selective per-change revert:** Reverting individual historical operations via compensating CRDT ops is excluded and documented as future work due to concurrent structural-op dependencies. (`[User decision]`)
 - **Automated intention inference:** The system never claims to infer *why* an author made an edit unless the author explicitly supplied an optional rationale note. (`Confirmed` / `[User decision]`)
@@ -167,6 +170,7 @@ Three architectural approaches were evaluated during brainstorming:
   - If an `ActorId` has no entry in `actors`, the UI displays `Unknown actor (<short-id>)`.
   - If multiple actors share a display name, the short `ActorId` suffix disambiguates them.
   - Self-asserted local names, unauthenticated LAN peers, and device-local timestamps are explicitly documented as trust limitations in the architecture and final report.
+  - *Amendment (`2026-12-21`, Stage 6f):* for live documents, each installation also has an iroh endpoint key, used only to address and encrypt connections; attribution still comes from the Automerge `ActorId` and `display_name`. An invite proves a peer was given the code, not who they are.
 
 ### 5.6 Concurrent Structural Operations & Ambiguity Handling (`[User decision]` & `[Agent call]`)
 - **Tombstone subtree deletion (`[User decision]`):** `delete` sets `deleted = true` on the target node rather than purging the map entry, tombstoning/hiding its entire subtree (matching nested-page deletion semantics) while retaining title/body/parent history so reviewers can inspect what was deleted.
@@ -181,6 +185,14 @@ Three architectural approaches were evaluated during brainstorming:
   - **Optional mDNS peer discovery** on the local subnet for convenience.
 - **Sync cadence (`[User decision]`):** Synchronization defaults to **on-demand LAN sync sessions** (explicit user trigger / connect-and-sync), producing clean discrete catch-up digests, preventing mid-typing cursor disruption, and keeping Review Mode vs. Silent-Merge Mode cleanly comparable in the usability study (with an optional auto-sync toggle kept extensible).
 - **Resilience (`[Agent call]`):** Interrupted transfers preserve partial Automerge sync progress safely on disk; reconnecting resumes convergence cleanly from updated heads.
+
+### 5.7a Amendment: Opt-In Live Collaboration over LAN and Internet (`[User decision]`, `2026-12-21`, Stage 6f)
+- **Cadence:** on-demand LAN sync (§5.7) is unchanged and stays the default. A user may put a document **live**; changes to a live document are sent to its other members as they are committed, which is the "optional auto-sync" §5.7 kept extensible, now per document and opt-in.
+- **Transport:** `weft-sync` adds a live engine on iroh: QUIC connections addressed by public key, over the LAN, a hole-punched internet path, or an encrypted relay; a full mesh of links running Automerge's `sync::State` exchange continuously. `weft-core` stays free of networking.
+- **Access:** an invite code carrying a random room secret, proven on every connection, on the LAN and the internet alike. Names stay self-asserted (§5.5).
+- **Presence:** carets with first names that fade when idle, people counts and avatars, outline presence, follow, connection details, and activity notices. Presence is never stored in the document.
+- **Study:** live works in `Review` and `SilentMerge` alike, and only `Review` shows the digest; study tasks run on on-demand sync with documents not live (§5.9).
+- **Records:** [[Scope-and-Boundaries]] §3, [[ADR-0011-Live-Collaboration-over-iroh]], [[2026-12-21-stage-6f-live-collaboration]].
 
 ### 5.8 Workspace & Crate Architecture (`[Agent call]`)
 A Cargo workspace + Tauri desktop app enforcing strict core/UI separation:

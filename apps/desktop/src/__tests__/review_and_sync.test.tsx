@@ -558,6 +558,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
         docId: fixture.doc1,
         nodeId: fixture.nRoot,
         blocks: plainBlocks("Edited while in SilentMerge"),
+        base: expect.any(Array),
       });
     });
 
@@ -977,6 +978,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
         docId: fixture.doc1,
         nodeId: fixture.nRoot,
         blocks: plainBlocks("Authoring stays responsive after peer errors."),
+        base: expect.any(Array),
       });
     });
   });

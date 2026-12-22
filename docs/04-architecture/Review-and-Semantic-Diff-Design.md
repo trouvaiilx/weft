@@ -27,6 +27,7 @@ related:
   - "[[Data-Model]]"
   - "[[Synchronization-Design]]"
   - "[[Identity-and-Attribution]]"
+  - "[[ADR-0011-Live-Collaboration-over-iroh]]"
 ---
 
 # Review and Semantic Diff Design
@@ -241,6 +242,16 @@ Formatting in a section body ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Tex
 - **Excerpts** are computed on the plain projection, so they never contain `U+FFFC`.
 
 Verified by `crates/weft-core/tests/semantic_diff_tests.rs` (`AC-051`: bold, heading, new bold text, deleted bold text, list indent, own formatting excluded; formatting churn; a new section formatted in the window; unformatted block writes) and diff-accuracy corpus Category H (`SC-H01`..`SC-H05`, `TEST-057`).
+
+
+### 2.6 A Digest That Fills In While Others Work (`FR-039`, `FR-043`, `FR-045`, Stage 6f)
+
+The digest algorithm is unchanged; what changed is when it runs.
+
+- **Live documents:** each merged collaborator change emits `doc_changed`; the app recomputes the digest (`compute_digest` with no target, so it is taken at the current heads) once changes have paused for 600 ms, only in `Review`. Live sync never advances `last_seen_heads`, so changes accumulate as unreviewed until "Mark reviewed", which still locks to the `target_heads` the user saw (`FR-030`); changes that arrive while reviewing stay unreviewed (`UC-032`).
+- **Checkpoint notes:** a checkpoint is a document change (`checkpoints` record, [[ADR-0004-Rationale-Batch-Metadata-Schema]]), so it reaches collaborators like any edit, and §2.3 attaches its note to the entries it spans; a note added after the edits it covers updates those entries on the next recompute. The live engine also sends a `Checkpoint` activity so collaborators get a notice with the note at once.
+- **On-demand sync, receiving side:** an inbound session that changed a document emits `weft://sync-applied`, and the app reloads the workspace (tree and digest) if that document is open (`FR-045`), which removes the need to sync back to see a peer's changes.
+- **SilentMerge:** no digest is computed; live editing, carets and presence are the same as in `Review` (`FR-031`, `NFR-012`).
 
 ---
 

@@ -15,13 +15,14 @@ related:
   - "[[Related-Systems-Review]]"
   - "[[Documentation-Conventions]]"
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
+  - "[[ADR-0011-Live-Collaboration-over-iroh]]"
 ---
 
 # Source Register
 
-> **Status:** `Confirmed` (All 33 entries verified via live web queries against primary bibliographic records, DOIs, official crate and package registries, and vendor documentation; recorded access date: **`2026-12-09`** for `SRC-01`–`SRC-28` and **`2026-12-21`** for `SRC-29`–`SRC-33`, added for Stage 6e)
+> **Status:** `Confirmed` (All 36 entries verified via live web queries against primary bibliographic records, DOIs, official crate and package registries, and vendor documentation; recorded access date: **`2026-12-09`** for `SRC-01`–`SRC-28` and **`2026-12-21`** for `SRC-29`–`SRC-33`, added for Stage 6e)
 
-This register provides the single canonical bibliography (`SRC-01`–`SRC-33`) cited across [[Literature-Review]], [[Related-Systems-Review]], and downstream Stage 2–7 documents. No unverified citations appear in this register.
+This register provides the single canonical bibliography (`SRC-01`–`SRC-36`) cited across [[Literature-Review]], [[Related-Systems-Review]], and downstream Stage 2–7 documents. No unverified citations appear in this register.
 
 ---
 
@@ -62,6 +63,9 @@ This register provides the single canonical bibliography (`SRC-01`–`SRC-33`) c
 | **SRC-31** | Automerge Contributors | `v0.12.0` | *`automerge` Rich Text API: `Transactable::{mark, split_block, update_spans, update_text}` and `tests/block_tests.rs`* (MIT) | docs.rs / crates.io source | https://docs.rs/automerge/0.12.0/automerge/transaction/trait.Transactable.html | 2026-12-21 | Tier 2 |
 | **SRC-32** | Litt, Lim, Kleppmann, van Hardenberg | 2022 | *Peritext: A CRDT for Collaborative Rich Text Editing* | Proc. ACM Hum.-Comput. Interact. (PACMHCI), Vol. 6, CSCW2, Article 531 | `10.1145/3555644` / https://www.inkandswitch.com/peritext/ | 2026-12-21 | Tier 1 |
 | **SRC-33** | Tauri Programme | `v2.7.3` | *Tauri v2 Opener Plugin (`tauri-plugin-opener`, `@tauri-apps/plugin-opener`)* (MIT OR Apache-2.0) | v2.tauri.app / crates.io / npm | https://v2.tauri.app/plugin/opener/ | 2026-12-21 | Tier 2 |
+| **SRC-34** | n0 (number 0) & iroh contributors | `v1.7.0` | *`iroh` crate: `Endpoint`, relays, hole punching, `RelayMode`* (MIT OR Apache-2.0) | docs.rs / crates.io | https://docs.rs/iroh/ | 2026-12-21 | Tier 2 |
+| **SRC-35** | BLAKE3 team & contributors | `v1.8.9` | *`blake3` crate: `keyed_hash`* (CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception) | docs.rs / crates.io | https://docs.rs/blake3 | 2026-12-21 | Tier 2 |
+| **SRC-36** | Rescorla, E. (IETF) | RFC 9846, July 2026 (obsoletes RFC 8446) | *The Transport Layer Security (TLS) Protocol Version 1.3*, §7.5 Exporters | IETF RFC Editor | https://www.rfc-editor.org/rfc/rfc9846 | 2026-12-21 | Tier 1 |
 
 ---
 
@@ -150,3 +154,14 @@ Added on `2026-12-21` for the Stage 6e section body editor ([[ADR-0010-Section-B
   - **Relevance:** Explains why inline formatting must be stored as marks anchored to characters with expand rules, rather than as markup characters in plain text, so that concurrent bold, links and edits merge as users expect. Automerge's marks follow this design.
 - **SRC-33 — Tauri v2 Opener Plugin (`v2.7.3`):** Tauri Programme. *Opener* plugin docs: Rust crate `tauri-plugin-opener`, JavaScript `openUrl` from `@tauri-apps/plugin-opener` (`v2.7.3`, MIT OR Apache-2.0), and the `opener:allow-open-url` permission with glob `url` scopes. URL: https://v2.tauri.app/plugin/opener/ (Accessed `2026-12-21`).
   - **Relevance:** Lets a section link open in the system browser while the capability limits it to `http`, `https` and `mailto` URLs (`FR-035`, `AC-050`).
+
+### Group F: Stage 6f Live Collaboration Sources (`SRC-34`..`SRC-36`)
+
+Added on `2026-12-21` for Stage 6f ([[ADR-0011-Live-Collaboration-over-iroh]]). Crate versions and licenses are those in the workspace `Cargo.lock`, read with `cargo metadata --locked`; behaviour was checked against the crate documentation on docs.rs.
+
+- **SRC-34 — `iroh` (`v1.7.0`):** n0 and iroh contributors. Crate documentation for `Endpoint`, relay servers and `RelayMode` (MIT OR Apache-2.0). URL: https://docs.rs/iroh/ (Accessed `2026-12-21`). The documentation states that an endpoint uses a home relay to make first contact, tries to hole-punch a direct path and falls back to relays when that fails, that relays forward only encrypted packets addressed to endpoint ids and cannot read traffic, and that n0's relays are the default.
+  - **Relevance:** The transport for live documents across the LAN and the internet without a server Weft runs (`FR-037`, `NFR-013`, `RISK-15`).
+- **SRC-35 — `blake3` (`v1.8.9`):** BLAKE3 team and contributors. Crate documentation for `keyed_hash`, the keyed (MAC) mode taking a 256-bit key (CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception). URL: https://docs.rs/blake3 (Accessed `2026-12-21`).
+  - **Relevance:** The room proof: a keyed hash of the connection's exported keying material under the room secret (`FR-038`).
+- **SRC-36 — RFC 9846 (TLS 1.3), §7.5 Exporters:** E. Rescorla, IETF, July 2026; obsoletes RFC 8446. URL: https://www.rfc-editor.org/rfc/rfc9846 (Accessed `2026-12-21`).
+  - **Relevance:** Keying material exported from a TLS 1.3 session is bound to that session, so a proof computed over it cannot be replayed on another connection (`NFR-013`, `TB-6` in [[System-Context]]).

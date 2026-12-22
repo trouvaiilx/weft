@@ -20,13 +20,14 @@ related:
   - "[[Non-Functional-Requirements]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
+  - "[[ADR-0011-Live-Collaboration-over-iroh]]"
 ---
 
 # Acceptance Criteria
 
-> **Status:** `Proposed` (Defines concrete `Given / When / Then` observable criteria `AC-001`..`AC-051` covering every requirement in [[Functional-Requirements]] and [[Non-Functional-Requirements]]; specific test cases and evaluation runs bind to these IDs in Stages 5–7.)
+> **Status:** `Proposed` (Defines concrete `Given / When / Then` observable criteria `AC-001`..`AC-064` covering every requirement in [[Functional-Requirements]] and [[Non-Functional-Requirements]]; specific test cases and evaluation runs bind to these IDs in Stages 5–7.)
 
-`AC-001`..`AC-032` verify `FR-001`..`FR-032` respectively; `AC-033`..`AC-044` verify `NFR-001`..`NFR-012` respectively. Stage 6d added `AC-045` and `AC-046` (verifying `FR-033`) and `AC-047` (verifying `FR-034`). Stage 6e amended `AC-006` and added `AC-048`..`AC-050` (verifying `FR-035`) and `AC-051` (verifying `FR-036`).
+`AC-001`..`AC-032` verify `FR-001`..`FR-032` respectively; `AC-033`..`AC-044` verify `NFR-001`..`NFR-012` respectively. Stage 6d added `AC-045` and `AC-046` (verifying `FR-033`) and `AC-047` (verifying `FR-034`). Stage 6e amended `AC-006` and added `AC-048`..`AC-050` (verifying `FR-035`) and `AC-051` (verifying `FR-036`). Stage 6f added `AC-052`..`AC-061` (verifying `FR-037`..`FR-046` respectively) and `AC-062`..`AC-064` (verifying `NFR-013`..`NFR-015` respectively).
 
 ---
 
@@ -452,3 +453,111 @@ related:
 - **When:** Peer A (a) bolds a word in `N1`, (b) turns a paragraph of `N2` into a heading and edits a word in it, (c) types a new bold sentence in `N3`, (d) deletes a bold word in `N4`, and Peer B syncs; separately, Peer B formats `N5` themself.
 - **Then:** Peer B's digest has `edit` entries for `N1`..`N4` attributed to Peer A; `N1` and `N2` carry `formatting_changed = true` (shown as "Formatting changed"), `N3` and `N4` carry `false`; `N1`'s before and after excerpts are equal plain text; there is no entry for `N5`; no new category appears and "Mark reviewed" clears the entries.
 - **Verification Mode:** `weft-core` semantic-diff unit tests + `weft-eval` diff-accuracy corpus Category H (`TEST-057`) + `apps/desktop` Vitest (`TEST-058`).
+
+---
+
+## Stage 6f Live Collaboration Criteria (`AC-052`..`AC-064`)
+
+### AC-052: Going Live Sends Each Change to Every Member, and Only After Opt-In
+
+- **Verifies:** `FR-037` (`UC-043`, `UC-045`)
+- **Given:** Peers A, B and C with display names; A has Doc1 and no live document; on-demand LAN sharing of Doc2 is active.
+- **When:** A starts the app, edits Doc1, then puts Doc1 live; B and C join from A's invite; each of A, B and C edits a different section; then C goes offline, edits, and reconnects.
+- **Then:** No live endpoint exists and no live connection is opened before A goes live; after the joins every peer holds the same Doc1 with all three edits; C's offline edits are kept while offline and reach A and B after reconnecting; Doc2's on-demand sharing behaves as before; Doc1 remains a complete local document on every peer.
+- **Verification Mode:** `weft-sync` loopback tests (`TEST-061`) + desktop command tests (`TEST-062`); the offline-and-reconnect step by the manual two-computer check ([[Test-Strategy]] §Stage 6f).
+
+### AC-053: Invite Codes Admit Only Holders of the Current Secret
+
+- **Verifies:** `FR-038` (`UC-043`, `UC-044`, `UC-050`); `NFR-013`
+- **Given:** A has Doc1 live with invite `I1`.
+- **When:** B previews `I1`; B joins with `I1`; D joins with `I1` altered to carry another secret; A chooses New invite (`I2`); E joins with `I1`; F joins with `I2`; A pastes `I2` into their own Join dialog; someone pastes `"hello"`.
+- **Then:** The preview shows Doc1's title and A's name without any connection being made; B joins and receives all of Doc1; D is refused and no Doc1 directory remains on D's computer; after the reset B's link closes, E is refused, F joins; A's own invite is refused; `"hello"` is reported as not a Weft invite code.
+- **Verification Mode:** `weft-sync` loopback tests (`TEST-061`) + desktop command tests (`TEST-062`).
+
+### AC-054: The Open Document Catches Up Without a Manual Sync
+
+- **Verifies:** `FR-039` (`UC-045`, `UC-049`)
+- **Given:** A and B have Doc1 live; B has Doc1 open in `Review` mode with `N1` selected.
+- **When:** A edits `N2`'s body and adds a node.
+- **Then:** Without B fetching a catalog or syncing, B's outline shows the new node, `N2` shows A's text, B's digest lists A's changes once changes pause, and the document list's review badge updates; the frontend fetches the projected tree per change and the full workspace snapshot never; in `SilentMerge` mode no digest is computed.
+- **Verification Mode:** desktop command tests (`TEST-062`) + `apps/desktop` Vitest (`TEST-065`).
+
+### AC-055: Carets Carry First Names, Follow the Text, and Fade When Idle
+
+- **Verifies:** `FR-040` (`UC-046`)
+- **Given:** A (`"Noor Haddad"`) and B (`"Kai"`) in live Doc1; Noor's caret is after `"Pizza"` in `N1`'s body, Kai selects `"Pizza"` in `N2`.
+- **When:** A third member inserts `"Hot "` at the start of `N1`'s body; then neither Noor nor Kai acts for 4 seconds; then Noor types.
+- **Then:** Each viewer sees Noor's caret labelled `Noor` and Kai's selection labelled `Kai`, each in a colour that is the same on every computer; Noor's caret stays after `"Pizza"`; after 4 seconds both are semi-transparent; when Noor types her caret is opaque again; carets are hidden from assistive technology, are not part of the document text, and undo does not touch them; the local caret is sent at most once per 50 ms.
+- **Verification Mode:** `weft-core` cursor test (`TEST-060`), `weft-sync` presence test (`TEST-061`), `apps/desktop` Vitest (`TEST-063`, `TEST-064`).
+
+### AC-056: Outline Presence and Following
+
+- **Verifies:** `FR-041` (`UC-046`, `UC-047`)
+- **Given:** Live Doc1 where Kai is in `N3` (child of collapsed `N2`) and Noor is typing in `N1`.
+- **When:** The viewer looks at the outline, then chooses Follow for Kai; Kai moves to `N4`; the viewer then types.
+- **Then:** `N2` shows Kai's dot and `N1` a pulsing dot for Noor; outline rows re-render only when someone changes section or typing state; following selects `N3`, then `N4`, with a "Following Kai" banner; typing stops following; following also stops if Kai leaves.
+- **Verification Mode:** `apps/desktop` Vitest (`TEST-063`, `TEST-065`).
+
+### AC-057: People Count and Connection Details
+
+- **Verifies:** `FR-042` (`UC-048`)
+- **Given:** Live Doc1 with Noor on the local network (3 ms, typing) and Kai through a relay (84 ms, idle); the viewer has 2 changes no one has confirmed.
+- **When:** The viewer looks at the title bar and opens its people panel; later 4 more people join.
+- **Then:** The title bar shows 3 people (including the viewer) with Noor's and Kai's avatars; the panel lists `Local network · 3 ms · typing` for Noor and `Relay · 84 ms · idle` for Kai and says 2 edits are waiting to send; with 6 collaborators the title bar shows four avatars and `+2`; the document list marks Doc1 as live.
+- **Verification Mode:** `apps/desktop` Vitest (`TEST-065`) + browser preview (`?live=demo`); the `+N` overflow by inspection.
+
+### AC-058: Notices, and Checkpoint Notes in Every Digest
+
+- **Verifies:** `FR-043` (`UC-049`)
+- **Given:** A, B and C in live Doc1; B in `Review` mode with Doc1 open.
+- **When:** A edits `N1` and saves a checkpoint with the note `"Budget agreed"`; D joins; C leaves.
+- **Then:** B sees notices `"A saved a checkpoint"` with `"Budget agreed"` and a Review button, `"D joined"`, and `"C left"`, each disappearing on its own unless hovered or focused; B's digest entry for `N1` carries the note `"Budget agreed"` attributed to A, without a catalog fetch or sync; at most four notices are shown at once.
+- **Verification Mode:** `weft-sync` loopback tests (`TEST-061`) + desktop command tests (`TEST-062`) + `apps/desktop` Vitest (`TEST-065`).
+
+### AC-059: A Stale Editor Does Not Undo a Collaborator's Edit
+
+- **Verifies:** `FR-044` (`UC-045`)
+- **Given:** `N1`'s body is `"Pizza"` on A and B; B's editor shows `"Pizza"`.
+- **When:** A's change to `"Pizza for 40"` reaches B; then B, whose editor still started from `"Pizza"`, types `", vegan"`.
+- **Then:** `N1`'s body becomes `"Pizza for 40, vegan"` on both; B's save returns that merged body and B's editor shows it once B's save has settled; a save whose base equals the stored body returns nothing to apply.
+- **Verification Mode:** `weft-core` integration tests (`TEST-060`) + desktop command tests (`TEST-062`) + `apps/desktop` Vitest (`TEST-066`).
+
+### AC-060: An Inbound On-Demand Sync Refreshes the Receiving Window
+
+- **Verifies:** `FR-045` (`UC-051`)
+- **Given:** B shares Doc1 over the LAN (not live) and has it open in `Review` mode.
+- **When:** A fetches B's catalog and syncs Doc1 with a new edit.
+- **Then:** B's window receives a `weft://sync-applied` event for Doc1, reloads its outline and digest, and shows A's edit in the digest without B fetching A's catalog or syncing; when Doc1 is not open, only B's document list is refreshed.
+- **Verification Mode:** desktop command tests (`TEST-062`) + `apps/desktop` Vitest (`TEST-065`).
+
+### AC-061: Stop, Persist and Resume
+
+- **Verifies:** `FR-046` (`UC-050`)
+- **Given:** A has Doc1 live with B connected.
+- **When:** A restarts the app; then chooses Stop live; then deletes Doc2, which is also live.
+- **Then:** After the restart Doc1 is live again with the same endpoint id, address and secret and B reconnects with the old invite; after Stop live B's link is closed, Doc1 is still editable and shareable on demand, and `rooms.json` no longer lists it; Doc2 stops being live before it is deleted; no log line or error message contains an invite code or secret.
+- **Verification Mode:** desktop command tests (`TEST-062`) + inspection.
+
+### AC-062: Encrypted, Proven, Unpublished
+
+- **Verifies:** `NFR-013` (`UC-043`, `UC-044`, `UC-050`)
+- **Given:** The live endpoint configuration and the error mapping of the desktop shell.
+- **When:** The configuration and error paths are inspected and the wrong-secret and reset tests run.
+- **Then:** Every live connection is iroh QUIC with TLS 1.3; the room proof is keyed by the secret and bound to the connection's exported keying material; the endpoint uses the minimal preset with no address lookup publishing; room secrets and the identity key are stored only under `<workspace>/live/`; error messages and logs contain no invite code, secret, title, body or note.
+- **Verification Mode:** Inspection + `weft-sync` loopback tests (`TEST-061`) + desktop command tests (`TEST-062`).
+
+### AC-063: Propagation Latency Is Characterized per Path
+
+- **Verifies:** `NFR-014` (`UC-045`)
+- **Given:** Rooms of 2, 3 and 10 members on one LAN, on different networks with a direct path, and through a relay.
+- **When:** Scripted edits are timestamped at commit on the sender and at arrival on each receiver.
+- **Then:** The Stage 7 report gives median and 95th-percentile propagation per path and room size, with environment metadata; as a regression guard, an edit on loopback reaches the other peer in under 600 ms in the automated test.
+- **Verification Mode:** Stage 7 measurement ([[Performance-Evaluation]]) + desktop command tests (`TEST-062`).
+
+### AC-064: Traffic and Rendering Stay Proportional
+
+- **Verifies:** `NFR-015` (`UC-045`, `UC-046`, `UC-048`)
+- **Given:** Rooms of 2, 3 and 10 members, idle and with one or several people typing.
+- **When:** Traffic, CPU and memory are recorded per member, and the frontend's render and IPC calls are counted.
+- **Then:** Each change is sent once per link and not forwarded; an idle room sends one heads frame per link every 5 seconds and presence only on change; the frontend fetches the projected tree per incoming change, computes the digest only after changes pause and only in `Review`, and re-renders outline rows only on section or typing changes; documents that are not live do no live work; the Stage 7 report gives the recorded figures without a threshold fixed before measurement.
+- **Verification Mode:** `apps/desktop` Vitest (`TEST-063`, `TEST-065`) + inspection + Stage 7 measurement ([[Performance-Evaluation]]).

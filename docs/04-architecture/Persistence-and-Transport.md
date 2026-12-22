@@ -2,7 +2,7 @@
 title: Persistence and Transport
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-17
+updated: 2026-12-21
 tags:
   - weft
   - stage-3
@@ -26,6 +26,7 @@ related:
   - "[[Data-Model]]"
   - "[[Synchronization-Design]]"
   - "[[Identity-and-Attribution]]"
+  - "[[ADR-0011-Live-Collaboration-over-iroh]]"
 ---
 
 # Persistence and Transport
@@ -43,12 +44,16 @@ Platform user-data directory discovery (e.g., via Tauri path resolution) occurs 
 ```text
 <workspace_root>/
 ├── local_profile.json                        # LocalProfile JSON (local_user_id, actor_id_hex, display_name, updated_at_ms)
+├── live/                                     # Stage 6f, written by apps/desktop/src-tauri (LiveHub), created on first Go live or join
+│   ├── identity.key                          # iroh endpoint secret key (32 bytes); never leaves this computer
+│   ├── port                                  # UDP port last bound, reused so invite addresses stay valid
+│   └── rooms.json                            # Live documents: doc_id, room secret (hex), title, members' last addresses
 └── docs/
     └── <doc_id_uuid>/                        # Isolated per DocumentId (`FR-004`, `AC-004`)
         ├── doc.automerge                     # Raw automerge::AutoCommit::save() columnar binary bytes
         ├── last_seen.json                    # JSON map: { "<local_user_id_uuid>": ["<change_hash_hex>", ...] }
         └── sync_states/
-            └── <peer_key_hex>.bin            # Raw automerge::sync::State::encode() bytes
+            └── <peer_key_hex>.bin            # Raw automerge::sync::State::encode() bytes (live links use peer key `live:<endpoint_id>`, Stage 6f)
     (transient) <doc_id_uuid>.deleting.<pid>.<counter>/   # Renamed away by delete_document; swept (§2.3)
 ```
 
@@ -187,6 +192,34 @@ To enforce `NFR-010` (`AC-042`) across both adapters:
 | Component | Allowed in Default Logs | Prohibited in Default Logs |
 |---|---|---|
 | `FsLocalStore` | Operation name (`save_doc_bytes`, `save_sync_state`, `save_last_seen`), `DocumentId`, byte length, sanitized `peer_key_hex` prefix, `WeftError` variant | Raw Automerge binary dump, node `title`/`body`, rationale `note`, `display_name`, raw `LocalUserId` |
+| `LiveNode` / `LiveHub` (Stage 6f) | `DocumentId`, short endpoint id, path kind, link counts, frame kinds and byte lengths, `WeftError` code | Invite codes, room secrets, the identity key, titles, bodies, notes and display names |
 | `LanSyncClient` / `LanSyncServer` / `MdnsDiscovery` | Target `IP:port`, `DocumentId`, round count, bytes sent/received, `converged` boolean, `WeftError` code | Document `title` strings (`SharedDocSummary.title`), `Message::Binary` payload bytes, actor `display_name` |
 
 Cross-platform verification targets (`Windows`, `macOS`, `Linux` per `NFR-009`, `AC-041`) cover: (a) Windows NTFS open-handle closure and transient lock retries on `atomic_write`, (b) `peer_key_hex` filename validity across all three filesystems, and (c) manual `IP:port` WebSocket sync when host firewalls block UDP port `5353` multicast (`ASM-05`).
+
+---
+
+## 7. Live Collaboration Files and Wire Framing (Stage 6f, [[ADR-0011-Live-Collaboration-over-iroh]])
+
+### 7.1 Local files
+
+- `live/identity.key`, `live/port` and `live/rooms.json` (§1) are written with a temp-file-and-rename pattern. `rooms.json` holds each live document's room secret in plain form: confidentiality at rest relies on the OS account, as for every other workspace file (`NFR-013`, [[Known-Limitations]]).
+- A live document's bytes and its links' `sync::State`s use the ordinary `docs/<doc_id>/` files. Live commits are kept in memory and written once a second when the document changed; a crash loses at most that second of local typing on this computer, and collaborators already hold whatever was sent.
+- A join stages the document in memory and writes nothing until `complete_live_join`; a failed or refused join leaves no `docs/<doc_id>/` directory.
+- `.weft` export is unchanged and never includes live secrets or `live/` files.
+
+### 7.2 Wire framing (`weft/live/1`)
+
+Each link is one QUIC bidirectional stream on an iroh connection negotiated with ALPN `weft/live/1`. A frame is:
+
+| Bytes | Field |
+|---|---|
+| 4 | Length of kind + body, unsigned big-endian; non-zero and at most the LAN protocol's maximum message size |
+| 1 | Kind: `0x01` Hello, `0x02` Welcome, `0x03` Reject, `0x10` Sync, `0x11` Heads, `0x20` Presence, `0x21` Activity, `0x22` Members, `0x30` Bye |
+| n | Body: raw Automerge sync message bytes for `Sync`; JSON for every other kind |
+
+`Hello` carries the wire version, document id, the sender's card (name, Automerge actor) and its room proof; `Welcome` answers with the acceptor's proof and card and the other members' addresses. The proof is `BLAKE3-keyed(secret, role || EKM)` over keying material exported from the connection's TLS session (label `weft-live/1 room proof`, context the document id). A frame of the wrong size, an unknown kind or malformed JSON is a `ProtocolError` and closes the link.
+
+### 7.3 Addressing and relays
+
+Endpoints are addressed by their public key. iroh's minimal preset is used, so no address is published to a lookup service; addresses travel inside invites, `Welcome` and `Members` frames. With the default relay mode, a connection can start through n0's public relays and moves to a direct path when hole punching succeeds; the people panel reports the path in use (`FR-042`). Tests disable relays.

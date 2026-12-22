@@ -2,7 +2,7 @@
 title: Identity and Attribution
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-21
 tags:
   - weft
   - stage-3
@@ -26,6 +26,7 @@ related:
   - "[[Data-Model]]"
   - "[[Review-and-Semantic-Diff-Design]]"
   - "[[Persistence-and-Transport]]"
+  - "[[ADR-0011-Live-Collaboration-over-iroh]]"
 ---
 
 # Identity and Attribution
@@ -212,3 +213,16 @@ Consistent with [[System-Context]] §3 (`TB-1`) and Kleppmann & Howard (`[SRC-05
 | **Client-local clock skew (`created_at_ms`, `Change::timestamp`)** | Ordering and causal inclusion in `compute_digest` rely exclusively on Automerge DAG ancestry (`changes_between`) and Lamport `(move_seq, move_actor, NodeId)`—never wall-clock comparison (`ADR-0003`, `ADR-0007`). | `first_seen_ms`, `updated_at_ms`, and `created_at_ms` come from unverified client system clocks (`ASM-02`) and are informational only. |
 | **Local private state leakage (`LocalUserId`, `last_seen_heads`)** | `LocalUserId` and `last_seen_heads` reside strictly in `local_profile.json` and `last_seen.json` (`LocalStore`), excluded from `actors`, `Change::author()`, `sync::State`, and default `.weft` exports. | At-rest confidentiality on disk relies on OS user-account permissions (`TB-2`). |
 | **Diagnostic log leakage (`NFR-010`)** | Default structured logs emit `short_id` / truncated `actor_id_hex` and omit `display_name`, node `title`, `body`, and rationale `note` strings (`AC-042`). | Only explicit UI surfaces (`WorkspaceSidebar`, `ReviewDigestPanel`) render contributor labels and rationale notes to `ACT-1`. |
+
+---
+
+## 7. Live Endpoint Identity vs. `ActorId` (Stage 6f, [[ADR-0011-Live-Collaboration-over-iroh]])
+
+| Identifier | Where it lives | What it is for | What it is not |
+|---|---|---|---|
+| iroh `EndpointId` (public key of `live/identity.key`) | Local `live/` folder; inside invites and `Welcome`/`Members` frames | Addressing and encrypting live connections; the link tie-break; the `live:<endpoint_id>` sync-state key | Not shown to users, not written to any document, not used for attribution |
+| Room secret | Local `live/rooms.json`; inside invite codes | Proving a peer was given the invite (`FR-038`) | Not an identity: every holder of the code has the same secret |
+| Automerge `ActorId` + `display_name` | Document (`actors`), local profile | Attribution in the digest (unchanged), and the colour of a collaborator's caret, avatar and outline dot (a hash of the actor, so the same everywhere) | Unchanged by Stage 6f |
+
+- **Names on carets and avatars** are the first word of the `display_name` each peer announces in its card, which is self-asserted like every name in Weft (`ASM-02`). The people panel shows the full name.
+- **Trust:** on the internet, only invite holders can connect, which is stronger than the LAN-only model of §6 but still not authentication: an invite proves possession of a code, not who someone is, and a leaked code admits anyone until it is replaced (`RISK-16`). Attribution remains workspace awareness, not proof of authorship.

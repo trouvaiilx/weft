@@ -25,6 +25,17 @@ pub struct WeftService<S: LocalStore> {
     session_shared: BTreeMap<DocumentId, bool>,
     checkpoint_baselines: BTreeMap<DocumentId, Vec<ChangeHash>>,
     synced_docs: BTreeSet<DocumentId>,
+    /// Documents changed by live sync since they were last written to disk (Stage 6f).
+    live_dirty: BTreeSet<DocumentId>,
+}
+
+/// What applying one live sync message did (Stage 6f, `ADR-0011` §3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveReceipt {
+    /// True when the message brought changes this replica did not have.
+    pub heads_changed: bool,
+    /// True when this replica now holds exactly the heads the peer last announced.
+    pub in_sync: bool,
 }
 
 impl<S: LocalStore> WeftService<S> {
@@ -36,6 +47,7 @@ impl<S: LocalStore> WeftService<S> {
             session_shared: BTreeMap::new(),
             checkpoint_baselines: BTreeMap::new(),
             synced_docs: BTreeSet::new(),
+            live_dirty: BTreeSet::new(),
         })
     }
 
@@ -266,6 +278,7 @@ impl<S: LocalStore> WeftService<S> {
         self.active_docs.remove(&doc_id);
         self.checkpoint_baselines.remove(&doc_id);
         self.synced_docs.remove(&doc_id);
+        self.live_dirty.remove(&doc_id);
         Ok(())
     }
 
@@ -349,6 +362,20 @@ impl<S: LocalStore> WeftService<S> {
         blocks: &[BodyBlock],
     ) -> Result<(), WeftError> {
         self.mutate_doc(doc_id, |doc| doc.edit_node_body_blocks(node_id, blocks))
+    }
+
+    /// Writes the editor's body, merging any change it has not seen yet instead of undoing it
+    /// (Stage 6f, `FR-044`). Returns the merged body when it differs from `blocks`.
+    pub fn edit_node_body_blocks_from(
+        &mut self,
+        doc_id: DocumentId,
+        node_id: NodeId,
+        base: &[BodyBlock],
+        blocks: &[BodyBlock],
+    ) -> Result<Option<Vec<BodyBlock>>, WeftError> {
+        self.mutate_doc(doc_id, |doc| {
+            doc.edit_node_body_blocks_from(node_id, base, blocks)
+        })
     }
 
     /// Renames a live node's `title` (`FR-007`).
@@ -837,6 +864,235 @@ impl<S: LocalStore> WeftService<S> {
                 Err(err)
             }
         }
+    }
+
+    // ---- Stage 6f live sessions (`ADR-0011` §3) -------------------------------------------
+    //
+    // A live link exchanges Automerge sync messages for as long as it stays open, so these
+    // steps do not write to disk on every message: a document they change is marked dirty and
+    // written by `persist_live`, which the live engine calls on a short timer and on close.
+
+    /// Readies `doc_id` for a live link. A document not stored here yet (a join from an invite)
+    /// is staged empty, as for a first pull. Returns true when it has no review frontier yet,
+    /// so the frontier must be set once the first exchange has caught up.
+    pub fn prepare_live_doc(&mut self, doc_id: DocumentId) -> Result<bool, WeftError> {
+        let (profile, actor) = self.require_local_profile()?;
+        if self
+            .active_docs
+            .get(&doc_id)
+            .is_some_and(|d| !d.last_committed_heads().is_empty())
+        {
+            self.ensure_active_doc_mut(doc_id, actor)?;
+        } else if !self.active_docs.contains_key(&doc_id) {
+            match self.store.load_doc_bytes(&doc_id)? {
+                Some(bytes) => {
+                    let doc = WeftDocument::open_document(doc_id, &bytes, actor)?;
+                    self.checkpoint_baselines
+                        .entry(doc_id)
+                        .or_insert_with(|| doc.last_committed_heads().to_vec());
+                    self.active_docs.insert(doc_id, doc);
+                }
+                None => {
+                    self.active_docs
+                        .insert(doc_id, WeftDocument::empty_for_sync(doc_id, actor));
+                }
+            }
+        }
+        Ok(self
+            .store
+            .load_last_seen(&doc_id, &profile.local_user_id)?
+            .is_none())
+    }
+
+    /// The persisted `sync::State` for a live peer, or a fresh one.
+    pub fn live_sync_state(
+        &self,
+        doc_id: DocumentId,
+        peer_key: &str,
+    ) -> Result<automerge::sync::State, WeftError> {
+        self.load_or_recover_sync_state(&doc_id, peer_key)
+    }
+
+    /// The next sync message for a live peer, if it lacks anything. Generating closes any open
+    /// local transaction, so typing that has not been committed yet goes out with it.
+    pub fn live_generate(
+        &mut self,
+        doc_id: DocumentId,
+        sync_state: &mut automerge::sync::State,
+    ) -> Result<Option<Vec<u8>>, WeftError> {
+        let doc = self
+            .active_docs
+            .get_mut(&doc_id)
+            .ok_or(WeftError::DocumentNotFound(doc_id))?;
+        let before = doc.last_committed_heads().to_vec();
+        let msg = doc.generate_sync_message(sync_state);
+        if doc.last_committed_heads() != before.as_slice() {
+            self.live_dirty.insert(doc_id);
+        }
+        Ok(msg)
+    }
+
+    /// Applies a live peer's sync message in memory and marks the document dirty if it changed.
+    pub fn live_receive(
+        &mut self,
+        doc_id: DocumentId,
+        sync_state: &mut automerge::sync::State,
+        msg_bytes: &[u8],
+    ) -> Result<LiveReceipt, WeftError> {
+        let doc = self
+            .active_docs
+            .get_mut(&doc_id)
+            .ok_or(WeftError::DocumentNotFound(doc_id))?;
+        let before = doc.last_committed_heads().to_vec();
+        doc.receive_sync_message(sync_state, msg_bytes)?;
+        let after = doc.last_committed_heads().to_vec();
+        let heads_changed = !same_head_set(&before, &after);
+        if heads_changed {
+            self.live_dirty.insert(doc_id);
+        }
+        let in_sync = !after.is_empty()
+            && sync_state
+                .their_heads
+                .as_deref()
+                .is_some_and(|theirs| same_head_set(theirs, &after));
+        Ok(LiveReceipt {
+            heads_changed,
+            in_sync,
+        })
+    }
+
+    /// Finishes a join: once a staged document has content, writes it and sets the review
+    /// frontier to what was received, as a converged first pull does (`FR-024`). Returns true
+    /// when it did so; false when the document already had a frontier or is still empty.
+    pub fn complete_live_join(&mut self, doc_id: DocumentId) -> Result<bool, WeftError> {
+        let (profile, _) = self.require_local_profile()?;
+        if self
+            .store
+            .load_last_seen(&doc_id, &profile.local_user_id)?
+            .is_some()
+        {
+            return Ok(false);
+        }
+        let Some(doc) = self.active_docs.get_mut(&doc_id) else {
+            return Ok(false);
+        };
+        let heads = doc.last_committed_heads().to_vec();
+        if heads.is_empty() {
+            return Ok(false);
+        }
+        let bytes = doc.save();
+        self.store.save_doc_bytes(&doc_id, &bytes)?;
+        self.store
+            .save_last_seen(&doc_id, &profile.local_user_id, &heads)?;
+        self.checkpoint_baselines.insert(doc_id, heads);
+        self.synced_docs.insert(doc_id);
+        self.live_dirty.remove(&doc_id);
+        Ok(true)
+    }
+
+    /// Drops a staged join that never received anything, writing nothing.
+    pub fn abandon_live_doc(&mut self, doc_id: DocumentId) {
+        if self
+            .active_docs
+            .get(&doc_id)
+            .is_some_and(|d| d.last_committed_heads().is_empty())
+        {
+            self.active_docs.remove(&doc_id);
+        }
+    }
+
+    /// Writes a live document and its peers' sync states if live sync changed it since the
+    /// last write: `doc.automerge` first, then each `sync_state` (`ADR-0005` order). A document
+    /// that is still an empty staged join is skipped.
+    pub fn persist_live(
+        &mut self,
+        doc_id: DocumentId,
+        peer_states: &[(String, Vec<u8>)],
+    ) -> Result<bool, WeftError> {
+        if !self.live_dirty.contains(&doc_id) {
+            return Ok(false);
+        }
+        let Some(doc) = self
+            .active_docs
+            .get_mut(&doc_id)
+            .filter(|d| !d.last_committed_heads().is_empty())
+        else {
+            return Ok(false);
+        };
+        let bytes = doc.save();
+        self.store.save_doc_bytes(&doc_id, &bytes)?;
+        for (peer_key, state) in peer_states {
+            self.store.save_sync_state(&doc_id, peer_key, state)?;
+        }
+        self.live_dirty.remove(&doc_id);
+        Ok(true)
+    }
+
+    /// Commits pending edits of a live document without writing it to disk: live sync sends
+    /// them at once and `persist_live` writes them on its timer, so typing does not rewrite
+    /// the whole document every tenth of a second. Returns true when something was committed.
+    pub fn commit_live(&mut self, doc_id: DocumentId) -> Result<bool, WeftError> {
+        let (_, actor) = self.require_local_profile()?;
+        let doc = self.ensure_active_doc_mut(doc_id, actor)?;
+        if doc.pending_ops() == 0 {
+            return Ok(false);
+        }
+        doc.flush_commit()?;
+        self.live_dirty.insert(doc_id);
+        Ok(true)
+    }
+
+    /// True when every hash in `heads` is already in the loaded document.
+    pub fn live_has_heads(&self, doc_id: DocumentId, heads: &[ChangeHash]) -> bool {
+        self.active_docs
+            .get(&doc_id)
+            .is_some_and(|d| d.has_heads(heads))
+    }
+
+    /// How many of this installation's changes are not ancestors of `since`, the heads last
+    /// known to be shared with a peer (the "edits waiting to send" count).
+    pub fn live_local_changes_since(&mut self, doc_id: DocumentId, since: &[ChangeHash]) -> usize {
+        let Ok(Some((_, actor))) = self.optional_local_actor() else {
+            return 0;
+        };
+        match self.active_docs.get_mut(&doc_id) {
+            Some(doc) if doc.has_heads(since) => doc.count_changes_by_since(&actor, since),
+            _ => 0,
+        }
+    }
+
+    /// The committed heads of a loaded document, hex-encoded.
+    pub fn live_heads(&self, doc_id: DocumentId) -> Option<Vec<String>> {
+        self.active_docs.get(&doc_id).map(|d| {
+            d.last_committed_heads()
+                .iter()
+                .map(ToString::to_string)
+                .collect()
+        })
+    }
+
+    /// See [`WeftDocument::body_cursor`].
+    pub fn body_cursor(
+        &self,
+        doc_id: DocumentId,
+        node_id: NodeId,
+        plain_utf16: usize,
+    ) -> Option<String> {
+        self.active_docs
+            .get(&doc_id)?
+            .body_cursor(node_id, plain_utf16)
+    }
+
+    /// See [`WeftDocument::resolve_body_cursor`].
+    pub fn resolve_body_cursor(
+        &self,
+        doc_id: DocumentId,
+        node_id: NodeId,
+        cursor: &str,
+    ) -> Option<usize> {
+        self.active_docs
+            .get(&doc_id)?
+            .resolve_body_cursor(node_id, cursor)
     }
 
     fn require_local_profile(&self) -> Result<(LocalProfile, ActorId), WeftError> {

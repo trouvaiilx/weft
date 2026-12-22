@@ -33,6 +33,7 @@ related:
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
   - "[[2026-12-21-stage-6e-prosemirror-editor]]"
+  - "[[ADR-0011-Live-Collaboration-over-iroh]]"
 ---
 
 # Known Limitations and Implementation Nuances
@@ -172,3 +173,17 @@ related:
 - **Concurrent splits (confirmed in Task 3):** two people pressing Enter at the same place at the same time can leave an extra empty paragraph after the merge. It is a normal paragraph that either can delete. The same happens when two people format the same plain section for the first time at the same time: each turns its line breaks into block markers, so the merge can hold an empty paragraph where both did (`rich_text_tests::concurrent_first_formatting_on_two_peers_converges`).
 - **Typing at the edge of a run while someone formats it (found in Task 3):** text one person types right after a word at the same time as another person makes that word bold or a link may stay unformatted after the merge. Every replica shows the same result (`rich_text_tests::concurrent_typing_beside_formatted_runs_converges`). Typing after formatted text in your own editor continues the format as usual.
 - **Formatting stays in the body:** the title stays plain text and the rationale note stays plain text, by user decision.
+
+## 18. Live Collaboration (`Stage 6f — Built, Not Yet Committed`)
+
+- **Status (`Proposed`, user decisions `2026-12-21`):** built and verified by the automated suites on loopback ([[ADR-0011-Live-Collaboration-over-iroh]], `TEST-060`..`TEST-066`); the manual two-computer check across networks is still to be run ([[Test-Strategy]] §5). The limits below follow from the design or were seen in development.
+- **Relays see metadata:** when no direct path exists, traffic goes through iroh's public relays (run by n0). They forward end-to-end encrypted packets and cannot read documents, but they see endpoint ids, IP addresses, timing and volume. A connection may start on a relay before switching to a direct path. There is no setting yet for a self-hosted relay (`RISK-15`).
+- **Some networks cannot go live:** networks that block UDP fall back to the relay; networks that block both cannot connect. On-demand LAN sync still works there.
+- **An invite is a bearer secret:** anyone holding a code can join and edit until the owner chooses New invite, and they appear under whatever name they set. Joins raise a notice for everyone, and attribution by `ActorId` still shows what each person changed (`RISK-16`, `ASM-02`).
+- **Secrets at rest:** `live/rooms.json` stores room secrets and `live/identity.key` the endpoint key without encryption, protected by the OS account like the rest of the workspace.
+- **Room size:** every pair of members keeps a link (45 links at 10 people). Rooms well above 10 members have not been measured (`RISK-17`, `NFR-015`).
+- **Last second of typing:** live commits are written to disk once a second; a crash can lose up to that second of local typing that had not yet been sent.
+- **Two rewordings of the same words:** when two people replace the same words at the same time, the three-way merge keeps both replacements side by side (the collaborator's first, then this user's), because it never deletes text the editor did not see. Nothing is lost, but the result can read as duplicated text someone has to tidy. Edits to different parts of a body, or a deletion next to a collaborator's rewording, merge cleanly (`body_merge` unit tests).
+- **Title carets use offsets:** a collaborator's caret in a title is an offset, so it can shift by the length of a concurrent edit before it until their next move; body carets use Automerge cursors and do not.
+- **Peers must run a Stage 6f build:** an older build has no live endpoint; it can still sync the same document on demand.
+- **Not run in a native window yet:** live collaboration was verified through the Rust suites, the desktop command tests, Vitest and the browser preview (`?live=demo`, a simulated room), not yet in two native app windows on separate computers.

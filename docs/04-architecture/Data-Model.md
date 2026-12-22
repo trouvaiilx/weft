@@ -28,6 +28,7 @@ related:
   - "[[Review-and-Semantic-Diff-Design]]"
   - "[[Identity-and-Attribution]]"
   - "[[Persistence-and-Transport]]"
+  - "[[ADR-0011-Live-Collaboration-over-iroh]]"
 ---
 
 # Data Model
@@ -319,3 +320,7 @@ Helper logic for `rescue_ancestor` and `forms_cycle`:
 ## Amendment (2026-12-21, Stage 6e): Reading Rich Bodies
 
 `read_raw_node` reads each body through `rich_text::read_body`. A body is rich only when its text holds `U+FFFC` **and** `spans()` reports a block marker, so a plain body with a literal `U+FFFC` stays plain. For a rich body, text before the first marker reads as a paragraph, an unknown block `type` reads as a paragraph, unknown `parents` entries are dropped and a heading's level is kept within `1..=3`. `ProjectedNode.body` (and `TombstoneRecord.body`) hold the **plain projection**, block texts joined with `\n` (hard breaks stay `\n`); `ProjectedNode.body_blocks` holds the blocks for a rich body and is `None` for a plain one. Historical reads (`at_heads`) use `spans_at`, so a body reads as plain before its first formatting and rich after ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §4).
+
+## Amendment (2026-12-21, Stage 6f): Live Collaboration Adds No Schema
+
+Live collaboration ([[ADR-0011-Live-Collaboration-over-iroh]]) adds no field to the document root, `NodeRecord`, `ActorProfile` or `CheckpointRecord`. Presence (carets, selections, typing), room membership and invite secrets live only in memory and in the local `live/` folder ([[Persistence-and-Transport]] §7). Body carets are carried as Automerge cursors into the existing body `Text` and resolved locally; they are never written. The base-aware body write (`merge_body_blocks`) produces an ordinary `edit_node_body_blocks` write, so the stored marks and block markers are unchanged.

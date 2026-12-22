@@ -1,8 +1,10 @@
 //! Direct LAN WebSocket synchronization transport, wire protocol framing,
-//! privacy-safe diagnostics, and optional mDNS discovery for Weft.
+//! privacy-safe diagnostics, optional mDNS discovery, and live collaboration over iroh
+//! (`live`, Stage 6f) for Weft.
 
 pub mod client;
 pub mod diagnostics;
+pub mod live;
 pub mod mdns;
 pub mod protocol;
 pub mod server;

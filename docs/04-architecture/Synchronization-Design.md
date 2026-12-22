@@ -2,7 +2,7 @@
 title: Synchronization Design
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-17
+updated: 2026-12-21
 tags:
   - weft
   - stage-3
@@ -227,3 +227,84 @@ Weft deliberately triggers synchronization **on demand** upon explicit `ACT-1` a
 - Ensures identical experimental conditions between `StudyMode::Review` and `StudyMode::SilentMerge` (`FR-031`, `NFR-012`).
 
 **Extensibility Path for Future Automatic Sync:** Because all sync coordination passes through `WeftService::sync_with_peer(&Arc<Mutex<Self>>, &dyn SyncTransport, peer, peer_key, doc_id)` without holding locks across network I/O, a future background scheduler (e.g., periodic timer or mDNS peer-arrival listener in `apps/desktop/src-tauri`) can invoke `sync_with_peer` for session-shared documents **with zero changes to `WeftDocument`, `SyncRoundHandler`, `LocalStore`, or the `last_seen_heads` review state machine**. Because `sync_with_peer` never advances `last_seen_heads` on already-joined documents, even automatic background sync preserves every incoming peer edit inside the user's `Unreviewed` catch-up digest.
+
+*Amendment (`2026-12-21`, Stage 6f):* the on-demand cadence above is unchanged and remains the study condition. Automatic sync arrived as an opt-in **live** mode per document (§6), built on the same `sync::State` exchange through new `weft-core` steps rather than repeated `sync_with_peer` sessions, because a session per keystroke would re-handshake on every change. As predicted, live sync never advances `last_seen_heads`, so every collaborator's change still lands in the `Unreviewed` digest.
+
+  - "[[ADR-0011-Live-Collaboration-over-iroh]]"
+---
+
+## 6. Live Sync over iroh (Stage 6f, [[ADR-0011-Live-Collaboration-over-iroh]])
+
+### 6.1 Why the digest did not update (the reported bug)
+
+The user reported that when two people changed a shared document at the same time, neither saw the other's changes in the review digest until they fetched the catalog and synced by hand. Three causes, found in the code:
+
+1. **On demand only:** nothing moves until someone presses Sync (§5), so "simultaneous" work stays apart by design.
+2. **The responder's window was never told:** when Peer A synced with Peer B, B's `LanSyncServer` merged and persisted A's changes, but no event reached B's webview, so B kept showing its old snapshot until B reloaded by syncing back.
+3. **A stale editor could undo a merged change:** the editor saved whole bodies, so B's next keystroke in a section A had changed sent B's old copy plus the keystroke, and `weft-core` turned the difference into deletions of A's text.
+
+Fixes: live documents push changes (§6.2–§6.4); the desktop `EventBridge` now turns the LAN server's "inbound session merged changes" diagnostic into a `weft://sync-applied` event, and the app reloads that document (`FR-045`); body saves carry the editor's base and are merged three ways in `weft-core` (`FR-044`, [[ADR-0011-Live-Collaboration-over-iroh]] §4).
+
+### 6.2 Rooms and links
+
+```mermaid
+flowchart LR
+  subgraph A["Peer A (inviter)"]
+    AE["iroh Endpoint (one per installation)"]
+    AR["Room: doc D, secret S"]
+  end
+  subgraph B["Peer B"]
+    BE["iroh Endpoint"]
+    BR["Room: doc D"]
+  end
+  subgraph C["Peer C"]
+    CE["iroh Endpoint"]
+    CR["Room: doc D"]
+  end
+  AR <-->|"link: QUIC bi stream, sync::State per link"| BR
+  AR <-->|"link"| CR
+  BR <-->|"link (dialled after Members frame)"| CR
+  AE -.->|"LAN, direct internet, or encrypted relay"| BE
+```
+
+*Figure 3: A three-member room. Each pair of members keeps one link; iroh chooses the path for each connection.*
+
+- A **room** exists per live document on each member. A **link** is one bidirectional QUIC stream to one other member for that document (ALPN `weft/live/1`), with its own Automerge `sync::State`.
+- Joining: the joiner dials the inviter from the invite's address, both prove the secret, the inviter's `Welcome` lists the other members, and the joiner dials them (the lower endpoint id dials when both know each other). A duplicate link between one pair keeps the one whose initiator id is smaller.
+- A lost link is redialled every 5 s from the members' last known addresses, which are also saved so a restart can reconnect.
+
+### 6.3 Edit propagation and catch-up
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant UI as A: editor
+  participant H as A: LiveHub
+  participant CORE as A: weft-core
+  participant R as A: room
+  participant B as B: room
+  participant BU as B: webview
+  UI->>H: edit (debounced IPC write)
+  H->>CORE: commit_live (every 100 ms, no disk write)
+  H->>R: local_change(doc)
+  R->>B: Sync frame (live_generate per link)
+  B->>B: live_receive, answer on the same link
+  B-->>BU: doc_changed (coalesced, 33 ms)
+  BU->>BU: get_projected_tree; digest after 600 ms quiet (Review only)
+  Note over B: 1.2 s after a remote change, and every 5 s, announce heads to every link
+```
+
+*Figure 4: The path of one edit. Members never forward changes; a member missing something learns of it from a heads announcement and pulls it.*
+
+- **No forwarding:** a change goes from its author to each link once. Each member answers only on the link a message arrived on. This keeps traffic proportional to links, not to links × members.
+- **Heads announcements** heal everything else: after a remote merge (1.2 s) and every 5 s, a member sends its heads on every link; a receiver that lacks them clears the link's in-flight marker and generates a sync message, pulling what it misses. This covers members that cannot reach each other directly, and messages lost to a dropped link.
+- **Persistence:** commits made while live are kept in memory; once a second, and only if the document changed, the room writes it together with its links' `sync::State`s (`persist_live`), through the same atomic writes as §4.1.
+- **Review state:** live sync never touches `last_seen_heads`. Opening a joined document for the first time starts with nothing to review, as for a first pull (§3).
+
+### 6.4 Presence and activity
+
+Presence frames carry each member's section, field, selection and typing flag; body positions are Automerge cursors, so they survive concurrent inserts. A member sends at most every 40 ms and only the latest position. Activity frames announce checkpoints (with their note); joins and leaves come from link state. None of this is written to the document. The frontend coalesces engine events and re-renders only what changed ([[Component-Design]] §5.3).
+
+### 6.5 Coexistence with on-demand sync
+
+A live document can still be shared and synced on demand; both paths run the Automerge sync protocol on the same document, with separate `sync::State`s (per LAN peer key and per live link), so neither can confuse the other. Study tasks use on-demand sync with documents not live ([[Usability-Study-Plan]]).

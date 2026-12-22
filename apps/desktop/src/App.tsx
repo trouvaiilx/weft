@@ -28,6 +28,11 @@ import { TitleBar } from "./components/TitleBar";
 import { TombstoneModal } from "./components/TombstoneModal";
 import { TruncationTooltip } from "./components/TruncationTooltip";
 import { WorkspaceSidebar } from "./components/WorkspaceSidebar";
+import { InviteDialog, JoinLiveDialog } from "./live/LiveDialogs";
+import { LiveNotices, LiveTitleControl } from "./live/LiveUi";
+import { peersOf, setFollowing, useLive } from "./live/liveStore";
+import { localPresence } from "./live/presence";
+import { useLiveSync } from "./live/useLiveSync";
 import { splitPinnedDocuments, usePinnedDocuments } from "./pinnedDocuments";
 import { ZoomIndicator, usePageZoom } from "./components/ZoomIndicator";
 import type { EditorCommandKind, SectionMenuActions } from "./components/sectionMenu";
@@ -68,6 +73,13 @@ interface PendingNodeEdit {
   latestSeq: number;
   /** The whole body as blocks (Stage 6e); a plain body is paragraphs with no formats. */
   latestBlocks: BodyBlock[];
+  /**
+   * What the next save is merged against (`FR-044`): the editor's starting body,
+   * then each body sent, since weft-core holds that plus collaborators' changes.
+   */
+  base: BodyBlock[] | null;
+  /** The editor's own base when last seen; a new one (a body applied from outside) restarts `base`. */
+  editorBase: BodyBlock[] | null;
   inFlight: boolean;
   waiters: Array<{
     seq: number;
@@ -112,6 +124,9 @@ export function App() {
     setSettingsOpen((open) => !open);
   }, []);
   const [lanSyncOpen, setLanSyncOpen] = useState(false);
+  /** The invite being shown for a live document (Stage 6f). */
+  const [invite, setInvite] = useState<{ docId: DocumentId; code: string } | null>(null);
+  const [joinOpen, setJoinOpen] = useState(false);
   const [tombstoneInspect, setTombstoneInspect] = useState<{
     entry: DiffEntry | null;
     tombstone: TombstoneRecord | null;
@@ -133,6 +148,9 @@ export function App() {
   const activeDocIdRef = useRef<DocumentId | null>(null);
   const refreshSeqRef = useRef(0);
   const pendingEditsRef = useRef<Map<string, PendingNodeEdit>>(new Map());
+  /** Bumped by full refreshes and saved bodies: an outline fetched across one is stale. */
+  const treeEpochRef = useRef(0);
+  const liveRefreshTreeRef = useRef<() => void>(() => {});
   const renameSeqRef = useRef<Map<string, number>>(new Map());
   const reconcileTimerRef = useRef<number | null>(null);
   const reconcileEpochRef = useRef(0);
@@ -256,6 +274,7 @@ export function App() {
   const refreshWorkspace = useCallback(async () => {
     cancelReconcileTimer();
     const seq = ++refreshSeqRef.current;
+    treeEpochRef.current += 1;
     const nextSnapshot = await weftClient.getWorkspaceSnapshot();
     const nextDocs = nextSnapshot.local_profile
       ? await weftClient.listDocuments()
@@ -266,8 +285,11 @@ export function App() {
     }
 
     activeDocIdRef.current = nextSnapshot.active_doc_id;
+    treeEpochRef.current += 1;
     setSnapshot(nextSnapshot);
     setDocuments(nextDocs);
+    // A live change that landed while this was loading would be stepped over.
+    liveRefreshTreeRef.current();
 
     const tree = nextSnapshot.projected_tree;
     if (tree) {
@@ -372,7 +394,9 @@ export function App() {
               }
             }
             activeDocIdRef.current = nextSnapshot.active_doc_id;
+            treeEpochRef.current += 1;
             setSnapshot(nextSnapshot);
+            liveRefreshTreeRef.current();
           } catch {
             // Background reconciliation errors do not clobber active editor state.
           }
@@ -384,7 +408,12 @@ export function App() {
 
   const firstRunModalOpen = Boolean(snapshot && snapshot.local_profile === null);
   const hasBlockingModal =
-    firstRunModalOpen || lanSyncOpen || tombstoneInspect !== null || deleteTarget !== null;
+    firstRunModalOpen ||
+    lanSyncOpen ||
+    tombstoneInspect !== null ||
+    deleteTarget !== null ||
+    invite !== null ||
+    joinOpen;
   const settingsDialogOpen = settingsOpen && !hasBlockingModal;
   const workspaceInert = hasBlockingModal || settingsDialogOpen;
 
@@ -640,8 +669,12 @@ export function App() {
         const seqToSend = entry.latestSeq;
         const blocksToSend = entry.latestBlocks;
 
+        let merged: BodyBlock[] | null;
         try {
-          await weftClient.editNodeBodyBlocks(docId, nodeId, blocksToSend);
+          merged = await weftClient.editNodeBodyBlocks(docId, nodeId, blocksToSend, entry.base);
+          // weft-core now holds what was sent plus what collaborators changed.
+          entry.base = blocksToSend;
+          treeEpochRef.current += 1;
         } catch (err) {
           if (entry.latestSeq > seqToSend && !unmountedRef.current) {
             const superseded = entry.waiters.filter((w) => w.seq <= seqToSend);
@@ -697,8 +730,12 @@ export function App() {
                   ...prev.projected_tree.nodes,
                   [nodeId]: {
                     ...prev.projected_tree.nodes[nodeId],
-                    // What weft-core now holds: plain stays plain until formatted.
-                    ...projectWrite(!!prev.projected_tree.nodes[nodeId].body_blocks, blocksToSend),
+                    // What weft-core now holds: plain stays plain until formatted;
+                    // with collaborators' concurrent changes merged in (`FR-044`).
+                    ...projectWrite(
+                      !!prev.projected_tree.nodes[nodeId].body_blocks,
+                      merged ?? blocksToSend
+                    ),
                   },
                 },
               },
@@ -720,7 +757,11 @@ export function App() {
     }
   }
 
-  function handleEditBody(nodeId: NodeId, blocks: BodyBlock[]): Promise<void> {
+  function handleEditBody(
+    nodeId: NodeId,
+    blocks: BodyBlock[],
+    base: BodyBlock[] | null = null
+  ): Promise<void> {
     const targetDocId = activeDocId;
     if (!targetDocId) return Promise.resolve();
 
@@ -731,10 +772,15 @@ export function App() {
       entry = {
         latestSeq: 0,
         latestBlocks: blocks,
+        base,
+        editorBase: base,
         inFlight: false,
         waiters: [],
       };
       pendingEditsRef.current.set(key, entry);
+    } else if (base !== entry.editorBase) {
+      entry.base = base;
+      entry.editorBase = base;
     }
 
     const seq = ++entry.latestSeq;
@@ -848,6 +894,102 @@ export function App() {
     },
     [snapshot?.projected_tree]
   );
+
+  // ---- Live collaboration (Stage 6f) ----
+
+  const liveSync = useLiveSync(activeDocId, snapshot?.study_mode ?? null, Boolean(snapshot?.local_profile), {
+    applyTree: (docId, tree) => {
+      setSnapshot((prev) =>
+        prev && prev.active_doc_id === docId ? { ...prev, projected_tree: tree } : prev
+      );
+      setSelectedNodeId((prev) => (prev && tree.nodes[prev] ? prev : (tree.roots[0] ?? null)));
+    },
+    applyDigest: (docId, digest) => {
+      setSnapshot((prev) =>
+        prev && prev.active_doc_id === docId && prev.study_mode === "Review"
+          ? { ...prev, review_digest: digest }
+          : prev
+      );
+    },
+    refreshDocuments: () => {
+      void weftClient
+        .listDocuments()
+        .then((docs) => {
+          if (!unmountedRef.current) setDocuments(docs);
+        })
+        .catch(() => {});
+    },
+    refreshWorkspace: () => {
+      void refreshWorkspace().catch(() => {});
+    },
+    refreshEpoch: () => treeEpochRef.current,
+  });
+  liveRefreshTreeRef.current = liveSync.refreshTree;
+
+  // Where this user is, for the room.
+  useEffect(() => {
+    localPresence.selectSection(selectedNodeId);
+  }, [selectedNodeId]);
+
+  // Following someone: go where they go (`FR-041`).
+  const followedNodeId = useLive(
+    useCallback(
+      (s) => {
+        if (!activeDocId || s.following?.docId !== activeDocId) return null;
+        const peer = peersOf(s, activeDocId).find((p) => p.peer_id === s.following?.peerId);
+        return peer?.node_id ?? null;
+      },
+      [activeDocId]
+    )
+  );
+  useEffect(() => {
+    if (followedNodeId && snapshot?.projected_tree?.nodes[followedNodeId]) {
+      handleRevealNode(followedNodeId);
+    }
+    // Only when they move, not on every outline refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [followedNodeId]);
+
+  /** Choosing a section yourself stops following. */
+  const handleSelectNode = useCallback(
+    (nodeId: NodeId) => {
+      if (nodeId !== followedNodeId) setFollowing(null);
+      setSelectedNodeId(nodeId);
+    },
+    [followedNodeId]
+  );
+
+  async function handleGoLive(docId: DocumentId) {
+    try {
+      const session = await weftClient.liveGo(docId);
+      setInvite({ docId: session.doc_id, code: session.invite });
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handleShowInvite(docId: DocumentId) {
+    try {
+      const code = await weftClient.liveInvite(docId);
+      if (code) setInvite({ docId, code });
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handleStopLive(docId: DocumentId) {
+    setInvite((current) => (current?.docId === docId ? null : current));
+    try {
+      await weftClient.liveStop(docId);
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handleJoined() {
+    setJoinOpen(false);
+    await refreshWorkspace().catch(reportError);
+  }
 
   // Ctrl/⌘+F: find in the open document, in place of the webview's own find bar.
   const documentFind = useDocumentFind({
@@ -1018,6 +1160,15 @@ export function App() {
         settingsOpen={settingsOpen}
         onToggleSettings={toggleSettings}
         onOpenLanSync={handleOpenLanSync}
+        liveControl={
+          <LiveTitleControl
+            docId={activeDocId}
+            canGoLive={Boolean(snapshot?.local_profile && activeDocId)}
+            onGoLive={(docId) => void handleGoLive(docId)}
+            onShowInvite={(docId) => void handleShowInvite(docId)}
+            onStopLive={(docId) => void handleStopLive(docId)}
+          />
+        }
         isMaximized={isMaximized}
         onMinimize={handleMinimizeWindow}
         onToggleMaximize={handleToggleMaximizeWindow}
@@ -1092,7 +1243,7 @@ export function App() {
           expandedNodeIds={activeExpandedSet}
           onToggleExpandNode={handleToggleExpandNode}
           onSetExpandNode={handleSetExpandNode}
-          onSelectNode={setSelectedNodeId}
+          onSelectNode={handleSelectNode}
           onCreateDocument={handleCreateDocument}
           onOpenDocument={handleOpenDocument}
           onRenameDocument={handleRenameDocument}
@@ -1101,6 +1252,11 @@ export function App() {
           onExportWeft={handleExportWeft}
           onImportWeft={handleImportWeft}
           onOpenLanSync={handleOpenLanSync}
+          onJoinLive={() => setJoinOpen(true)}
+          onGoLive={(docId) => void handleGoLive(docId)}
+          onShowInvite={(docId) => void handleShowInvite(docId)}
+          onStopLive={(docId) => void handleStopLive(docId)}
+          canGoLive={Boolean(snapshot?.local_profile)}
           sectionMenuActions={sectionMenuActions}
           studyMode={studyMode}
           facetsByNodeId={facetsByNodeId}
@@ -1122,7 +1278,7 @@ export function App() {
           tree={snapshot?.projected_tree ?? null}
           selectedNodeId={selectedNodeId}
           checkpointBaselineHeads={snapshot?.checkpoint_baseline_heads ?? null}
-          onSelectNode={setSelectedNodeId}
+          onSelectNode={handleSelectNode}
           onAddNode={handleAddNode}
           onEditBody={handleEditBody}
           onRenameNode={handleRenameNode}
@@ -1196,6 +1352,29 @@ export function App() {
           />
         )}
       </Presence>
+
+      <Presence value={invite}>
+        {(shown) => (
+          <InviteDialog
+            docId={shown.docId}
+            docTitle={documents.find((d) => d.doc_id === shown.docId)?.title ?? "this document"}
+            code={shown.code}
+            onCodeChange={(code) => setInvite({ docId: shown.docId, code })}
+            onStopLive={() => void handleStopLive(shown.docId)}
+            onClose={() => setInvite(null)}
+          />
+        )}
+      </Presence>
+
+      <Presence value={joinOpen}>
+        {() => <JoinLiveDialog onClose={() => setJoinOpen(false)} onJoined={() => void handleJoined()} />}
+      </Presence>
+
+      <LiveNotices
+        activeDocId={activeDocId}
+        titleOf={(docId) => documents.find((d) => d.doc_id === docId)?.title ?? null}
+        onOpenDigest={studyMode === "Review" ? () => setDrawerCollapsed(false) : undefined}
+      />
 
       <Presence value={tombstoneInspect}>
         {(inspect) => (
