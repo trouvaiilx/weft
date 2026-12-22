@@ -151,7 +151,7 @@ related:
 - **Verifies:** `FR-015` (`UC-016`, `UC-028`)
 - **Given:** A fresh local Weft installation (`ACT-1`).
 - **When:** The user sets `display_name` to `"Alice"` and creates or edits a document.
-- **Then:** The installation pairs `"Alice"` with a stable Automerge `ActorId`, records `"Alice"` in the document's `actors` directory, and tags subsequent local commits with that `ActorId` without external account registration.
+- **Then:** The installation pairs `"Alice"` with a stable Automerge `ActorId`, records `"Alice"` in the document's `actors` directory, and tags subsequent local commits with that `ActorId`, or, in a document that arrived by import, join or sync, with the stable `ActorId` of that copy (amended `2026-12-22`), without external account registration.
 - **Verification Mode:** Automated `weft-core` identity-binding test.
 
 ### AC-016: Direct LAN Peer Connection via Manual `IP:port`
@@ -415,7 +415,7 @@ related:
 - **Verifies:** `FR-034` (`UC-039`)
 - **Given:** Doc1 stored locally with `doc.automerge`, `last_seen.json` and two `sync_states/*.bin` files, shared in the LAN session, open with an uncommitted edit, alongside Doc2.
 - **When:** `ACT-1` confirms Delete on Doc1.
-- **Then:** Doc1 is unshared (an inbound `SyncStart` is refused), its pending edit is flushed before removal, `docs/<doc_id>/` no longer exists, the document list omits it, and Doc2 is untouched; peers' copies are unchanged; an interruption after the commit-point directory rename leaves no listable Doc1 and the leftover is swept on the next start, while a failure before it leaves Doc1 fully loadable with the flushed edit; choosing Sync on Doc1 from a peer's catalog later re-downloads it as `Synced`.
+- **Then:** Doc1 is unshared (an inbound `SyncStart` is refused), its pending edit is flushed before removal, `docs/<doc_id>/` no longer exists, the document list omits it, and Doc2 is untouched; peers' copies are unchanged; an interruption after the commit-point directory rename leaves no listable Doc1 and the leftover is swept on the next start, while a failure before it leaves Doc1 fully loadable with the flushed edit; choosing Sync on Doc1 from a peer's catalog later re-downloads it as `Synced`. If the copy that comes back, by sync, live join or import, lacks edits this computer had sent, Doc1 can still be edited here and syncs with every peer afterwards, and edits from before and after count as this user's own (amended `2026-12-22`).
 - **Verification Mode:** `weft-core` integration and fault-injection tests + `apps/desktop` Vitest.
 
 ---

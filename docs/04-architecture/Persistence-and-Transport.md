@@ -50,6 +50,7 @@ Platform user-data directory discovery (e.g., via Tauri path resolution) occurs 
 │   └── rooms.json                            # Live and stopped sessions: doc_id, room secret (hex), title, members' last addresses, live, invited_by, expired
 └── docs/
     └── <doc_id_uuid>/                        # Isolated per DocumentId (`FR-004`, `AC-004`)
+        ├── actor                             # ActorId (hex) that signs this computer's edits to this copy; absent if saved before 2026-12-22 (ADR-0009 §6)
         ├── doc.automerge                     # Raw automerge::AutoCommit::save() columnar binary bytes
         ├── changes.log                       # Edits made since doc.automerge was written (§2.4); absent or empty most of the time
         ├── last_seen.json                    # JSON map: { "<local_user_id_uuid>": ["<change_hash_hex>", ...] }
@@ -69,7 +70,7 @@ Platform user-data directory discovery (e.g., via Tauri path resolution) occurs 
 
 ### 2.1 Atomic Temp-File + `sync_all` + Close-Before-Rename Protocol
 
-Every `LocalStore` write except the change log's (§2.4) (`save_doc_bytes`, `save_last_seen`, `save_sync_state`, `save_local_profile`) and desktop `.weft` export executes a strict 8-step sequence:
+Every `LocalStore` write except the change log's (§2.4) (`save_doc_bytes`, `save_doc_actor`, `save_last_seen`, `save_sync_state`, `save_local_profile`) and desktop `.weft` export executes a strict 8-step sequence:
 
 1. **Ensure Directory:** `std::fs::create_dir_all(parent_dir)`.
 2. **Create Same-Directory Temp File:** Open `<target_name>.tmp.<pid>.<atomic_counter>` inside the exact same directory (ensuring rename stays on one filesystem volume) using `OpenOptions::new().write(true).create_new(true)`.
@@ -97,6 +98,7 @@ flowchart TD
 
 *Figure 1: Strict three-stage persistence flush pipeline (`doc.automerge` -> `sync_state` -> `last_seen.json`) ensuring crashes between stages never produce `InvalidHeads` pointers or silently skipped unreviewed changes (`FR-014`, `FR-020`, `NFR-004`).*
 
+- **Before Stage 1, the first time a document is saved:** its `actor` ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] §6). A crash in between leaves a folder with only that file, which is not listed, and the next copy to arrive replaces it. The other way round, a copy could be left without its actor and be edited as the profile's.
 - **Debounced Auto-Commit Flush (`FR-011`, `UC-010`):** Local mutations update `WeftDocument` in memory immediately; the outer desktop scheduler triggers `WeftDocument::flush_commit()` + Stage 1 (`save_doc_bytes`) after an idle debounce window, and **immediately** before `add_rationale_checkpoint`, `open_outbound_sync_session`, `open_inbound_sync_session`, `export_weft`, or clean shutdown (`ADR-0004` §1).
 - **Corrupted `sync_states/<peer_key_hex>.bin` Recovery (`UC-014` `7b`):** If `sync::State::decode` returns an error on load, `WeftService` emits a redacted warning (`doc_id`, sanitized `peer_key`), discards the corrupt cache, and initializes `sync::State::new()` without touching `doc.automerge` or `last_seen.json`.
 
@@ -167,7 +169,7 @@ Verified by the unit tests in `crates/weft-core/src/change_log.rs`, `crates/weft
 | **Personal Backup (`include_local_last_seen = true`)** | Populates `optional_local_last_seen_heads: Some(["<hex>", ...])` from local `last_seen.json`. | Restores exact unreviewed frontier on personal backup recovery (`UC-034`). |
 | **Format & Version Validation (`import_weft`)** | Requires `"format" == "weft-archive"` (else `ArchiveDecodeError`) and `"schema_version" == 1` (else `UnsupportedArchiveVersion { found, supported: 1 }`). | Rejects malformed or future-version archives cleanly before touching disk (`AC-031`). |
 | **In-Memory Decode & Duplicate Guard** | Decodes `doc_id`, base64 bytes, `AutoCommit::load(&bytes)`, and validates any embedded `optional_local_last_seen_heads` hashes via `validate_heads` **before** calling `LocalStore`. If `load_doc_bytes(&doc_id)` returns `Some(_)`, aborts with `Err(WeftError::DocumentAlreadyExists(doc_id))`. | Prevents silent overwrite of existing workspace edits (`UC-034` `7b`). |
-| **Import Flush & Initial Frontier** | Flushes `doc.automerge` first, then writes `last_seen.json`: restores embedded `optional_local_last_seen_heads` if `Some`, or initializes `last_seen_heads = loaded_doc.heads()` if `None` (`FR-024` first-join policy). | Ensures clean peer onboarding without 100s of false unread adds (`AC-024`, `AC-031`). |
+| **Import Flush & Initial Frontier** | Gives the copy a new `ActorId` (`2026-12-22`, [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] §6), flushes `actor` and `doc.automerge` first, then writes `last_seen.json`: restores embedded `optional_local_last_seen_heads` if `Some`, or initializes `last_seen_heads = loaded_doc.heads()` if `None` (`FR-024` first-join policy). | Ensures clean peer onboarding without 100s of false unread adds (`AC-024`, `AC-031`). |
 
 ---
 

@@ -23,6 +23,8 @@ const DOCS_DIR: &str = "docs";
 const DOC_FILE: &str = "doc.automerge";
 /// Changes made since [`DOC_FILE`] was last written (`ADR-0011` §9).
 const CHANGE_LOG_FILE: &str = "changes.log";
+/// The actor id of this copy, in hex (`ADR-0009` §6).
+const ACTOR_FILE: &str = "actor";
 const LAST_SEEN_FILE: &str = "last_seen.json";
 const SYNC_STATES_DIR: &str = "sync_states";
 const LOCAL_PROFILE_FILE: &str = "local_profile.json";
@@ -212,6 +214,17 @@ impl LocalStore for FsLocalStore {
             .map_err(|e| persistence_err("load_doc_bytes", e))?;
         bytes.extend_from_slice(&changes);
         Ok(Some(bytes))
+    }
+
+    fn save_doc_actor(&self, doc_id: &DocumentId, actor_id_hex: &str) -> Result<(), WeftError> {
+        let _guard = self.lock_writes("save_doc_actor")?;
+        let path = self.doc_dir(doc_id).join(ACTOR_FILE);
+        atomic_write("save_doc_actor", &path, actor_id_hex.as_bytes())
+    }
+
+    fn load_doc_actor(&self, doc_id: &DocumentId) -> Result<Option<String>, WeftError> {
+        let bytes = read_optional_bytes("load_doc_actor", &self.doc_dir(doc_id).join(ACTOR_FILE))?;
+        Ok(bytes.map(|b| String::from_utf8_lossy(&b).into_owned()))
     }
 
     fn save_last_seen(

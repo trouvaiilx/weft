@@ -387,7 +387,7 @@ This catalogue defines **51 distinct, non-duplicative actor-goal use cases (`UC-
   1. `ACT-1` enters a non-empty local `display_name` (for example, `"Alice"`).
   2. `weft-core` pairs `display_name` with the installation's persistent Automerge `ActorId`.
   3. `ACT-3` persists the local actor profile outside any network dependency.
-  4. When `ACT-1` creates, joins, or commits to a document, `weft-core` records or updates the entry in that document's in-document `actors` directory (`ActorId -> ActorProfile`) and tags local commits with that `ActorId`.
+  4. When `ACT-1` creates, joins, or commits to a document, `weft-core` records or updates the entry in that document's in-document `actors` directory (`ActorId -> ActorProfile`) and tags local commits with that `ActorId`. A document that arrived by import, join or sync has an `ActorId` of its own for this (`2026-12-22`).
 - **7. Alternate and Exception Flows:**
   - `7a.` *Blank `display_name` submitted:* The UI rejects the blank entry and retains the prior profile or prompts for a valid non-empty string.
   - `7b.` *Two peers independently choose the same `display_name` (e.g., `"Sam"`):* Both distinct `ActorId`s persist cleanly in `actors`; review digests disambiguate them via short `ActorId` suffixes (`UC-028`, `NFR-007`).
@@ -889,7 +889,7 @@ This catalogue defines **51 distinct, non-duplicative actor-goal use cases (`UC-
   - `7a.` *Export first:* `ACT-1` exports a `.weft` backup (`UC-033`), then confirms or cancels.
   - `7b.` *Cancel or `Escape`:* Nothing changes; focus returns to the row.
   - `7c.` *Storage error before the rename:* An error is shown and the document stays fully present.
-  - `7d.` *Later sync from a peer that still shares it:* Choosing Sync on it in the peer's catalog re-downloads it as a fresh join (`UC-019`).
+  - `7d.` *Later sync from a peer that still shares it:* Choosing Sync on it in the peer's catalog re-downloads it as a fresh join (`UC-019`). The peer may be behind; the document still syncs with everyone afterwards (`2026-12-22`).
 - **8. Postconditions:** No file of the document remains in the local workspace; collaborators are unaffected.
 - **9. Related FR and NFR:** `FR-034`; `NFR-004`, `NFR-010`
 - **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`

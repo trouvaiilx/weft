@@ -370,13 +370,35 @@ On `stage-6f-live-collaboration`, after `7a03731`, in the working tree. [[Known-
 
 **Baseline:** unchanged, `55b2468`, until a new one is recorded on the user's word.
 
+### 8.10 A Document Brought Back After a Delete Still Syncs (`2026-12-22`)
+
+On `stage-6f-live-collaboration`, after `6e4dfd4` (§8.9), in the working tree. Found while fixing §8.9: a document deleted here and brought back as an older copy reached the same `duplicate seq` fault without any crash. This computer edited it as the same actor as before, from an earlier point in that actor's numbering.
+
+**Reproduced first**, on the real file store, in four tests that failed before the fix: importing an older `.weft`, joining live again from someone who is behind, joining from someone who has none of this person's edits, and LAN Sync from someone who is behind.
+
+**Fix** ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] §6, where the alternatives are compared): every copy that arrives by import, join or sync gets an actor of its own, stored beside the document. Documents created here, and those saved by earlier builds, are edited as the profile's actor, as before. The user approved it together with §8.9. Typing reads and writes nothing more than it did.
+
+| Area | Files | Scope |
+|---|---|---|
+| **`weft-core`** | `src/{service,traits,fs_store,memory_store,document}.rs`, `tests/returning_copy_tests.rs` (new, `9`), `tests/{document_lifecycle_tests,live_crash_tests,service_and_sync_tests}.rs` (`TEST-052`, `TEST-060`) | `docs/<doc_id>/actor`; `LocalStore::save_doc_actor` and `load_doc_actor`; both of a person's actors count as their own in the digest and the document list. |
+| **`weft-sync`** | `tests/live_tests.rs` | Its test store passes the two new methods on. |
+| **Desktop** | `src/components/SettingsDialog.tsx` | The Actor ID row in Settings now says "Marks your edits in documents created on this device". |
+
+**Changed on purpose:** a test that expected a peer's rename to carry the peer's profile actor now expects the actor of their copy. Someone who comes back to a document they had worked on, and edits it, is shown with a short id behind their name there ([[Known-Limitations]] §15).
+
+**Do the tests notice?** Eight parts of the fix were taken out one at a time: the new actor on import, on a live join and on LAN Sync, storing it, using it after a name change, replacing a damaged one, and each of the two actors in the filter for one's own edits. Each time at least one test failed.
+
+**Gates (`2026-12-22`, working tree, `Confirmed`):** `cargo fmt --all -- --check` exit `0`; `cargo clippy --workspace --all-targets --locked -- -D warnings` exit `0`; every suite of `cargo test --workspace --locked` exit `0`, `191` passed, `0` failed (`+9`; run as five parallel groups); `core_benchmarks -- --test` all `27` smoke cases `Success`; `cargo tree -p weft-core -e normal --locked` has no networking or desktop crates; `pnpm --dir apps/desktop typecheck` exit `0`; `test` exit `0`, `11` files, `114` passed; `build` exit `0`. Not run: the fix in the real app, or between two computers.
+
+**Baseline:** unchanged, `55b2468`, until a new one is recorded on the user's word.
+
 ---
 
 ## 9. Pending Work Beyond Stage 6d (Stage 7)
 
 - **Reproducibility anchor:** every Stage 7 artefact must record that it was produced from the frozen Stage 6 code baseline `55b2468` (§8.7, the visible Join button; it replaced Stage 6f live collaboration's `7669ccf` (§8.6), which replaced Stage 6e rich section text's `eea6e52` (§8.5), which replaced the review digest list, checkpoint confirmation and pinned documents' `7a6ef26` (§8.4), which replaced the truncation tooltip fixes' `e5eb6a0`, which replaced the UX polish pass's `dc63a67`, which replaced Stage 6d's `86b547b`, which replaced `d65bdc2`); a code change after the freeze requires a new recorded baseline.
 
-- **Live collaboration (Stage 6f, §8.6):** built before Stage 7 by user decision (`2026-12-21`) and committed as `7669ccf`, followed by the visible Join button `55b2468` (§8.7), the frozen baseline. The user's first test with another person led to the fixes in §8.8, and the crash hazard found then is fixed in §8.9; both need a new recorded baseline. The manual two-computer check is still to be run in full.
+- **Live collaboration (Stage 6f, §8.6):** built before Stage 7 by user decision (`2026-12-21`) and committed as `7669ccf`, followed by the visible Join button `55b2468` (§8.7), the frozen baseline. The user's first test with another person led to the fixes in §8.8, the crash hazard found then is fixed in §8.9, and the same fault after a delete in §8.10; all three need a new recorded baseline. The manual two-computer check is still to be run in full.
 
 - **Document rename & delete:** moved ahead of Stage 7 by user decision (`2026-12-17`) and built as Stage 6d (§7), which re-recorded the frozen Stage 6 code baseline as `86b547b`. Stage 7 starts only after the user says everything is polished.
 

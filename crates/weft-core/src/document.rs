@@ -109,6 +109,11 @@ impl WeftDocument {
         self.doc_id
     }
 
+    /// The actor that signs edits made to this replica.
+    pub(crate) fn actor(&self) -> &ActorId {
+        self.doc.get_actor()
+    }
+
     /// Returns the lowercase hex encoding of this replica's `ActorId`.
     pub fn actor_id_hex(&self) -> String {
         self.doc.get_actor().to_hex_string()

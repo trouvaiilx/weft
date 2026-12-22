@@ -10,6 +10,7 @@ use crate::types::{DocumentId, LocalProfile, LocalUserId};
 #[derive(Debug, Default)]
 struct InMemoryInner {
     docs: BTreeMap<DocumentId, Vec<u8>>,
+    actors: BTreeMap<DocumentId, String>,
     last_seen: BTreeMap<(DocumentId, LocalUserId), Vec<ChangeHash>>,
     sync_states: BTreeMap<(DocumentId, String), Vec<u8>>,
     local_profile: Option<LocalProfile>,
@@ -62,6 +63,17 @@ impl LocalStore for InMemoryStore {
     fn load_doc_bytes(&self, doc_id: &DocumentId) -> Result<Option<Vec<u8>>, WeftError> {
         let guard = self.lock_inner("load_doc_bytes")?;
         Ok(guard.docs.get(doc_id).cloned())
+    }
+
+    fn save_doc_actor(&self, doc_id: &DocumentId, actor_id_hex: &str) -> Result<(), WeftError> {
+        let mut guard = self.lock_inner("save_doc_actor")?;
+        guard.actors.insert(*doc_id, actor_id_hex.to_string());
+        Ok(())
+    }
+
+    fn load_doc_actor(&self, doc_id: &DocumentId) -> Result<Option<String>, WeftError> {
+        let guard = self.lock_inner("load_doc_actor")?;
+        Ok(guard.actors.get(doc_id).cloned())
     }
 
     fn save_last_seen(
@@ -128,6 +140,7 @@ impl LocalStore for InMemoryStore {
     fn delete_document(&self, doc_id: &DocumentId) -> Result<(), WeftError> {
         let mut guard = self.lock_inner("delete_document")?;
         guard.docs.remove(doc_id);
+        guard.actors.remove(doc_id);
         guard.last_seen.retain(|(id, _), _| id != doc_id);
         guard.sync_states.retain(|(id, _), _| id != doc_id);
         Ok(())

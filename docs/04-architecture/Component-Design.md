@@ -397,6 +397,13 @@ pub trait LocalStore: Send + Sync {
     /// returning `None` if absent.
     fn load_doc_bytes(&self, doc_id: &DocumentId) -> Result<Option<Vec<u8>>, WeftError>;
 
+    /// Persists the Automerge actor id that signs this installation's edits to its copy of
+    /// `doc_id` (`ADR-0009` §6). Written before the document itself, and deleted with it.
+    fn save_doc_actor(&self, doc_id: &DocumentId, actor_id_hex: &str) -> Result<(), WeftError>;
+
+    /// Loads that actor id, returning `None` for a copy from before each had its own.
+    fn load_doc_actor(&self, doc_id: &DocumentId) -> Result<Option<String>, WeftError>;
+
     /// Atomically persists external review frontier `last_seen_heads` strictly outside the CRDT.
     fn save_last_seen(
         &self,
@@ -436,7 +443,7 @@ pub trait LocalStore: Send + Sync {
     /// Lists all `DocumentId` values present in local storage (`FR-002`, `FR-004`).
     fn list_document_ids(&self) -> Result<Vec<DocumentId>, WeftError>;
 
-    /// Removes everything stored for `doc_id` on this computer: document bytes, every local
+    /// Removes everything stored for `doc_id` on this computer: document bytes, actor, every local
     /// user's `last_seen_heads` and every per-peer `sync::State` (`FR-034`, `ADR-0009`).
     /// All-or-nothing from a reader's view; removing an absent document succeeds.
     fn delete_document(&self, doc_id: &DocumentId) -> Result<(), WeftError>;
@@ -767,6 +774,7 @@ impl<S: LocalStore> WeftService<S> {
     pub fn export_weft(&mut self, doc_id: DocumentId, include_local_last_seen: bool) -> Result<Vec<u8>, WeftError>;
 
     /// Imports `.weft` archive bytes, persists the document, and initializes `last_seen_heads` (`FR-024`, `FR-031`).
+    /// The copy is edited under a new actor from then on (`ADR-0009` §6).
     pub fn import_weft(&mut self, archive_bytes: &[u8]) -> Result<DocumentId, WeftError>;
 
     /// Prepares an outbound `ServiceSyncSession` by acquiring the service lock briefly to load

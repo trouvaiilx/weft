@@ -178,7 +178,7 @@ This specification defines 46 atomic, testable functional requirements (`FR-001`
 
 ### FR-015: Local `display_name` and `ActorId` Identity Configuration
 
-- **Statement:** The system shall allow the local user (`ACT-1`) to configure a local `display_name` associated with their installation's Automerge `ActorId` and record that profile in an in-document `actors` directory upon authoring or joining without requiring registration or centralized identity infrastructure.
+- **Statement:** The system shall allow the local user (`ACT-1`) to configure a local `display_name` associated with their installation's Automerge `ActorId` (documents that arrive by import, join or sync each get an `ActorId` of their own; amended `2026-12-22`) and record that profile in an in-document `actors` directory upon authoring or joining without requiring registration or centralized identity infrastructure.
 - **Rationale / Source:** Supplies human-readable collaborator names within local-first unauthenticated LAN scope (`OBJ-4`, [[Stakeholders-and-Actors]] §4, `OQ-07`).
 - **MoSCoW Priority:** `Must` — Required for attributed digests (`OBJ-4`) (Release Tier: `MVP`).
 - **Acceptance Criteria:** `AC-015`
@@ -365,7 +365,7 @@ This specification defines 46 atomic, testable functional requirements (`FR-001`
 
 ### FR-034: Delete a Document from This Computer Only
 
-- **Statement:** The system shall allow the local user (`ACT-1`), after an explicit confirmation naming the document, to delete a document from the local workspace only: the system first stops sharing it in the current LAN session and resolves any pending auto-commit, then removes its Automerge bytes, private `last_seen_heads` and every per-peer `sync_state` so that an interruption at any point leaves the document either fully present or fully absent; peers keep their copies, no sync message is sent, and a later explicit sync from a peer that still shares the document re-downloads it as a fresh join.
+- **Statement:** The system shall allow the local user (`ACT-1`), after an explicit confirmation naming the document, to delete a document from the local workspace only: the system first stops sharing it in the current LAN session and resolves any pending auto-commit, then removes its Automerge bytes, private `last_seen_heads` and every per-peer `sync_state` so that an interruption at any point leaves the document either fully present or fully absent; peers keep their copies, no sync message is sent, and a later explicit sync from a peer that still shares the document re-downloads it as a fresh join. However old the copy is that comes back, by sync, live join or import, the document keeps syncing with everyone after it is edited here (amended `2026-12-22`).
 - **Rationale / Source:** User decision of `2026-12-17` ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]): local-first ownership of one's own workspace without affecting collaborators (`OBJ-3`, `OBJ-4`, [[ADR-0005-Local-Persistence-and-Crash-Recovery]]).
 - **MoSCoW Priority:** `Should` — Expected desktop affordance completing the document lifecycle; not part of the Stage 7 evaluation surface (Release Tier: `MVP`).
 - **Acceptance Criteria:** `AC-047`
