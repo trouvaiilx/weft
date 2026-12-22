@@ -347,13 +347,36 @@ On `stage-6f-live-collaboration`, committed after `f967aca` on the user's word o
 
 **Baseline:** `55b2468` stays the recorded frozen Stage 6 code baseline until a new one is recorded on the user's word.
 
+### 8.9 A Crash Right After a Live Edit No Longer Splits a Document (`2026-12-22`)
+
+On `stage-6f-live-collaboration`, after `7a03731`, in the working tree. [[Known-Limitations]] §18 recorded the fault as not fixed: live edits were sent at once but reached this computer's disk only with the next once-a-second write. After a crash in between, the next edit reused a change number collaborators already had, and the document refused to sync for good (`duplicate seq N found for actor …`).
+
+**Reproduced first**, in tests that failed before the fix: on the real file store, for live links and for typing during an on-demand LAN sync, and between two live nodes over loopback. The reload from disk after a panic (§8.8) had the same gap.
+
+**Fix** ([[ADR-0011-Live-Collaboration-over-iroh]] §9, where the alternatives are compared): an edit is appended to a per-document change log before the message that carries it is generated, and the log is flushed to disk before that message leaves. The user chose this over writing the whole document before each send. Typing waits for neither the flush nor the network.
+
+| Area | Files | Scope |
+|---|---|---|
+| **`weft-core`** | `src/change_log.rs` (new), `src/{fs_store,memory_store,traits,document,service,sync_session,lib}.rs`, `tests/live_crash_tests.rs` (new, `11`) and `tests/common/` (new), `tests/service_and_sync_tests.rs`, `5` unit tests (`TEST-060`) | `changes.log`; `LocalStore::append_doc_changes` and `flush_doc_changes`; `log_unsaved_edits` before every generated message; the on-demand session flushes before it sends. |
+| **`weft-sync`** | `src/live/mod.rs`, `tests/live_tests.rs` (`+3`, `TEST-061`) | Link writers flush before a `Sync` frame, without the service lock. |
+
+**Found on the way:** a log left by a crash could have kept a document from opening if an older build had edited it in between, so each log names the `doc.automerge` it extends and is ignored for any other.
+
+**Cost, measured once while choosing the fix** (a scratch program on this Windows computer with an NVMe SSD, not Stage 7 data): appending took 25–42 µs at the median and flushing 2.0–2.3 ms, 43 ms at worst; writing the whole document instead took about 5 ms at the median, plus up to 6 ms to encode one with 20,000 changes.
+
+**Do the tests notice?** Seven parts of the fix were taken out one at a time: the log, both flushes, the order of appending and marking as saved, the document id in the log, and the rules for unfinished joins and received edits. Each time at least one test failed.
+
+**Gates (`2026-12-22`, working tree, `Confirmed`):** `cargo fmt --all -- --check` exit `0`; `cargo clippy --workspace --all-targets --locked -- -D warnings` exit `0`; every suite of `cargo test --workspace --locked` exit `0`, `182` passed, `0` failed (`+19`; run as five parallel groups); `core_benchmarks -- --test` all `27` smoke cases `Success`; `cargo tree -p weft-core -e normal --locked` has no networking or desktop crates; `pnpm --dir apps/desktop typecheck` exit `0`; `test` exit `0`, `11` files, `114` passed; `build` exit `0`. The frontend did not change. Not run: a crash of the real app, a real power loss, and the fix between two computers.
+
+**Baseline:** unchanged, `55b2468`, until a new one is recorded on the user's word.
+
 ---
 
 ## 9. Pending Work Beyond Stage 6d (Stage 7)
 
 - **Reproducibility anchor:** every Stage 7 artefact must record that it was produced from the frozen Stage 6 code baseline `55b2468` (§8.7, the visible Join button; it replaced Stage 6f live collaboration's `7669ccf` (§8.6), which replaced Stage 6e rich section text's `eea6e52` (§8.5), which replaced the review digest list, checkpoint confirmation and pinned documents' `7a6ef26` (§8.4), which replaced the truncation tooltip fixes' `e5eb6a0`, which replaced the UX polish pass's `dc63a67`, which replaced Stage 6d's `86b547b`, which replaced `d65bdc2`); a code change after the freeze requires a new recorded baseline.
 
-- **Live collaboration (Stage 6f, §8.6):** built before Stage 7 by user decision (`2026-12-21`) and committed as `7669ccf`, followed by the visible Join button `55b2468` (§8.7), the frozen baseline. The user's first test with another person led to the fixes in §8.8, which are committed and need a new recorded baseline. The manual two-computer check is still to be run in full.
+- **Live collaboration (Stage 6f, §8.6):** built before Stage 7 by user decision (`2026-12-21`) and committed as `7669ccf`, followed by the visible Join button `55b2468` (§8.7), the frozen baseline. The user's first test with another person led to the fixes in §8.8, and the crash hazard found then is fixed in §8.9; both need a new recorded baseline. The manual two-computer check is still to be run in full.
 
 - **Document rename & delete:** moved ahead of Stage 7 by user decision (`2026-12-17`) and built as Stage 6d (§7), which re-recorded the frozen Stage 6 code baseline as `86b547b`. Stage 7 starts only after the user says everything is polished.
 

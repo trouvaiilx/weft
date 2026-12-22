@@ -3,10 +3,15 @@
 //! notices and review digests that fill in without a manual sync.
 
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use weft_core::{DocumentId, InMemoryStore, NodeId, RationaleStatus, WeftService};
+use automerge::ChangeHash;
+use weft_core::{
+    DocumentId, InMemoryStore, LocalProfile, LocalStore, LocalUserId, NodeId, RationaleStatus,
+    SyncRoundHandler, WeftError, WeftService,
+};
 use weft_sync::live::{
     generate_secret_key, ActivityKind, GoneLive, Invite, LiveConfig, LiveEvent, LiveEventSink,
     LiveNode, LiveRelay, LiveStart, PathKind, PresenceField, PresenceUpdate, REJECT_BAD_INVITE,
@@ -54,11 +59,11 @@ async fn peer(name: &str) -> Peer {
     }
 }
 
-async fn start_node(
-    svc: &Service,
+async fn start_node<S: LocalStore + 'static>(
+    svc: &Arc<Mutex<WeftService<S>>>,
     events: &Arc<Recorder>,
     secret_key: [u8; 32],
-) -> LiveNode<InMemoryStore> {
+) -> LiveNode<S> {
     LiveNode::start(
         LiveConfig {
             secret_key,
@@ -88,13 +93,21 @@ where
     panic!("timed out waiting for: {what}");
 }
 
-fn body(svc: &Service, doc_id: DocumentId, node: NodeId) -> Option<String> {
+fn body<S: LocalStore>(
+    svc: &Mutex<WeftService<S>>,
+    doc_id: DocumentId,
+    node: NodeId,
+) -> Option<String> {
     let svc = svc.lock().unwrap();
     let tree = svc.project_tree(doc_id, None).ok()?;
     tree.nodes.get(&node).map(|n| n.body.clone())
 }
 
-fn title(svc: &Service, doc_id: DocumentId, node: NodeId) -> Option<String> {
+fn title<S: LocalStore>(
+    svc: &Mutex<WeftService<S>>,
+    doc_id: DocumentId,
+    node: NodeId,
+) -> Option<String> {
     let svc = svc.lock().unwrap();
     let tree = svc.project_tree(doc_id, None).ok()?;
     tree.nodes.get(&node).map(|n| n.title.clone())
@@ -680,4 +693,234 @@ async fn people_still_on_a_replaced_code_keep_working_until_they_are_alone() {
     for p in [avery, noor, kai] {
         p.node.shutdown().await;
     }
+}
+
+/// A computer's disk: it outlives the app, and holds only what was written to it. While
+/// `before_save` is set, the once-a-second write of whole documents has not happened yet.
+#[derive(Clone, Default)]
+struct Disk {
+    files: Arc<InMemoryStore>,
+    before_save: Arc<AtomicBool>,
+    /// While set, a flush does not finish, as on a slow disk.
+    slow: Arc<AtomicBool>,
+}
+
+impl LocalStore for Disk {
+    fn save_doc_bytes(&self, doc_id: &DocumentId, bytes: &[u8]) -> Result<(), WeftError> {
+        if self.before_save.load(Ordering::SeqCst) {
+            return Err(WeftError::PersistenceError {
+                operation: "save_doc_bytes".into(),
+                detail: "not yet".into(),
+            });
+        }
+        self.files.save_doc_bytes(doc_id, bytes)
+    }
+    fn append_doc_changes(&self, doc_id: &DocumentId, changes: &[u8]) -> Result<(), WeftError> {
+        self.files.append_doc_changes(doc_id, changes)
+    }
+    fn flush_doc_changes(&self, doc_id: &DocumentId) -> Result<(), WeftError> {
+        while self.slow.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        self.files.flush_doc_changes(doc_id)
+    }
+    fn load_doc_bytes(&self, doc_id: &DocumentId) -> Result<Option<Vec<u8>>, WeftError> {
+        self.files.load_doc_bytes(doc_id)
+    }
+    fn save_last_seen(
+        &self,
+        doc_id: &DocumentId,
+        user_id: &LocalUserId,
+        heads: &[ChangeHash],
+    ) -> Result<(), WeftError> {
+        self.files.save_last_seen(doc_id, user_id, heads)
+    }
+    fn load_last_seen(
+        &self,
+        doc_id: &DocumentId,
+        user_id: &LocalUserId,
+    ) -> Result<Option<Vec<ChangeHash>>, WeftError> {
+        self.files.load_last_seen(doc_id, user_id)
+    }
+    fn save_sync_state(
+        &self,
+        doc_id: &DocumentId,
+        peer_key: &str,
+        state: &[u8],
+    ) -> Result<(), WeftError> {
+        self.files.save_sync_state(doc_id, peer_key, state)
+    }
+    fn load_sync_state(
+        &self,
+        doc_id: &DocumentId,
+        peer_key: &str,
+    ) -> Result<Option<Vec<u8>>, WeftError> {
+        self.files.load_sync_state(doc_id, peer_key)
+    }
+    fn save_local_profile(&self, profile: &LocalProfile) -> Result<(), WeftError> {
+        self.files.save_local_profile(profile)
+    }
+    fn load_local_profile(&self) -> Result<Option<LocalProfile>, WeftError> {
+        self.files.load_local_profile()
+    }
+    fn list_document_ids(&self) -> Result<Vec<DocumentId>, WeftError> {
+        self.files.list_document_ids()
+    }
+    fn delete_document(&self, doc_id: &DocumentId) -> Result<(), WeftError> {
+        self.files.delete_document(doc_id)
+    }
+}
+
+impl Disk {
+    /// Starts Weft on this disk.
+    fn start(&self) -> Arc<Mutex<WeftService<Disk>>> {
+        let svc = WeftService::new(self.clone()).expect("service");
+        Arc::new(Mutex::new(svc))
+    }
+
+    /// As [`hosted`], on this disk.
+    async fn hosted(
+        &self,
+        events: &Arc<Recorder>,
+        key: [u8; 32],
+    ) -> (
+        Arc<Mutex<WeftService<Disk>>>,
+        LiveNode<Disk>,
+        DocumentId,
+        NodeId,
+        String,
+    ) {
+        let avery = self.start();
+        let (doc_id, node) = {
+            let mut svc = avery.lock().unwrap();
+            svc.set_local_profile("Avery".into()).expect("profile");
+            let doc_id = svc.create_document("Hackathon").expect("create");
+            let node = svc
+                .add_node(doc_id, None, "Catering".into(), "Pizza for 40".into(), None)
+                .expect("node");
+            svc.flush_document(doc_id).expect("flush");
+            (doc_id, node)
+        };
+        let live = start_node(&avery, events, key).await;
+        let invite = live
+            .go_live(doc_id, "Hackathon".into(), false)
+            .await
+            .expect("go live")
+            .invite
+            .expect("invite");
+        (avery, live, doc_id, node, invite)
+    }
+}
+
+/// An edit does not leave before it is safe from a power loss, and neither typing nor anything
+/// else that needs the workspace waits for the disk meanwhile.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_edit_waits_for_the_disk_and_typing_does_not() {
+    let noor = peer("Noor").await;
+    let disk = Disk::default();
+    let events = Arc::new(Recorder::default());
+    let (avery, live, doc_id, node, invite) = disk.hosted(&events, generate_secret_key()).await;
+    noor.node.join(&invite).await.expect("join");
+
+    disk.slow.store(true, Ordering::SeqCst);
+    for text in ["Pizza for 50", "Pizza for 60"] {
+        avery
+            .try_lock()
+            .expect("the workspace is free")
+            .edit_node_body(doc_id, node, text)
+            .expect("edit");
+        live.local_change(doc_id);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(
+            body(&noor.svc, doc_id, node).as_deref(),
+            Some("Pizza for 40"),
+            "sent before it was on disk"
+        );
+    }
+    disk.slow.store(false, Ordering::SeqCst);
+    eventually("Noor receives both edits", || async {
+        body(&noor.svc, doc_id, node).as_deref() == Some("Pizza for 60")
+    })
+    .await;
+
+    live.shutdown().await;
+    noor.node.shutdown().await;
+}
+
+/// On-demand sync waits for the disk too before it hands over a message, without the lock.
+#[test]
+fn an_on_demand_sync_message_waits_for_the_disk() {
+    let disk = Disk::default();
+    let avery = disk.start();
+    let doc_id = {
+        let mut svc = avery.lock().unwrap();
+        svc.set_local_profile("Avery".into()).expect("profile");
+        svc.create_document("Hackathon").expect("create")
+    };
+    let mut session =
+        WeftService::open_outbound_sync_session(Arc::clone(&avery), "noor".into(), doc_id)
+            .expect("session");
+    disk.slow.store(true, Ordering::SeqCst);
+    let sending = std::thread::spawn(move || session.generate_next_message().expect("generate"));
+    std::thread::sleep(Duration::from_millis(200));
+    let waits = !sending.is_finished();
+    let free = avery.try_lock().is_ok();
+    disk.slow.store(false, Ordering::SeqCst);
+    assert!(sending.join().expect("thread").is_some());
+    assert!(waits, "sent before it was on disk");
+    assert!(free, "the workspace is free meanwhile");
+}
+
+/// Avery's app dies after Noor received an edit and before the document was written. Avery
+/// edits again before reconnecting: the two copies must still sync.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_edit_sent_just_before_a_crash_still_syncs_after_the_restart() {
+    let noor = peer("Noor").await;
+    let disk = Disk::default();
+    let key = generate_secret_key();
+    let events = Arc::new(Recorder::default());
+    let (avery, live, doc_id, node, invite) = disk.hosted(&events, key).await;
+    noor.node.join(&invite).await.expect("join");
+
+    disk.before_save.store(true, Ordering::SeqCst);
+    avery
+        .lock()
+        .unwrap()
+        .edit_node_body(doc_id, node, "Pizza for 50")
+        .expect("edit");
+    live.local_change(doc_id);
+    eventually("Noor receives the edit", || async {
+        body(&noor.svc, doc_id, node).as_deref() == Some("Pizza for 50")
+    })
+    .await;
+    let records = live.records();
+    live.shutdown().await;
+    drop(avery);
+    disk.before_save.store(false, Ordering::SeqCst);
+
+    // The next start: Avery edits, then the session resumes.
+    let avery = disk.start();
+    {
+        let mut svc = avery.lock().unwrap();
+        svc.rename_node(doc_id, node, "Food".into())
+            .expect("rename");
+        svc.flush_document(doc_id).expect("flush");
+    }
+    let live = start_node(&avery, &events, key).await;
+    live.remember(records);
+    live.go_live(doc_id, "Hackathon".into(), false)
+        .await
+        .expect("go live again");
+    eventually("both have both edits", || async {
+        [body(&avery, doc_id, node), body(&noor.svc, doc_id, node)]
+            .iter()
+            .all(|b| b.as_deref() == Some("Pizza for 50"))
+            && [title(&avery, doc_id, node), title(&noor.svc, doc_id, node)]
+                .iter()
+                .all(|t| t.as_deref() == Some("Food"))
+    })
+    .await;
+
+    live.shutdown().await;
+    noor.node.shutdown().await;
 }

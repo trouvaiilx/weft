@@ -36,6 +36,9 @@ pub struct WeftDocument {
     /// `flush_commit`, `heads`, `save`, `generate_sync_message`, and `receive_sync_message`,
     /// allowing `project_tree(&self, None)` to avoid calling `AutoCommit::get_heads(&mut self)`.
     last_committed_heads: Vec<ChangeHash>,
+    /// The heads as they were last written to disk, by a save or to the change log; empty for a
+    /// document never written. See [`Self::unsaved_changes`].
+    saved_heads: Vec<ChangeHash>,
 }
 
 impl WeftDocument {
@@ -67,6 +70,7 @@ impl WeftDocument {
             doc_id,
             doc,
             last_committed_heads,
+            saved_heads: Vec::new(),
         })
     }
 
@@ -78,6 +82,7 @@ impl WeftDocument {
             doc_id,
             doc,
             last_committed_heads,
+            saved_heads: Vec::new(),
         }
     }
 
@@ -94,6 +99,7 @@ impl WeftDocument {
         Ok(Self {
             doc_id,
             doc,
+            saved_heads: last_committed_heads.clone(),
             last_committed_heads,
         })
     }
@@ -693,6 +699,7 @@ impl WeftDocument {
                 doc_id,
                 doc,
                 last_committed_heads,
+                saved_heads: Vec::new(),
             },
             last_seen,
         ))
@@ -798,10 +805,48 @@ impl WeftDocument {
         catch_unwind(AssertUnwindSafe(move || {
             let actor = self.doc.get_actor().clone();
             let bytes = self.save();
-            Self::open_document(self.doc_id, &bytes, actor).ok()
+            let mut rebuilt = Self::open_document(self.doc_id, &bytes, actor).ok()?;
+            // Read back from memory, not from disk.
+            rebuilt.saved_heads = self.saved_heads;
+            Some(rebuilt)
         }))
         .ok()
         .flatten()
+    }
+
+    /// Notes that everything committed so far is on disk.
+    pub(crate) fn mark_saved(&mut self) {
+        self.saved_heads.clone_from(&self.last_committed_heads);
+    }
+
+    /// True when the document has been written to disk at least once.
+    pub(crate) fn is_stored(&self) -> bool {
+        !self.saved_heads.is_empty()
+    }
+
+    /// True when an edit made here is not on disk yet. Collaborators' changes do not count:
+    /// they can send those again. Nor does anything in a join that is not finished, where even
+    /// this installation's own earlier edits came from a collaborator.
+    pub(crate) fn has_unsaved_local_changes(&mut self) -> bool {
+        if self.doc.pending_ops() > 0 {
+            return true;
+        }
+        if !self.is_stored() || self.last_committed_heads == self.saved_heads {
+            return false;
+        }
+        let actor = self.doc.get_actor().clone();
+        self.doc
+            .get_changes_meta(&self.saved_heads)
+            .iter()
+            .any(|change| *change.actor == actor)
+    }
+
+    /// Every change that is not on disk yet, encoded. Collaborators' changes are included:
+    /// Automerge sets a change aside, without an error, while one it was made on is missing.
+    pub(crate) fn unsaved_changes(&mut self) -> Vec<u8> {
+        let changes = self.doc.save_after(&self.saved_heads);
+        self.last_committed_heads = self.doc.get_heads();
+        changes
     }
 
     /// Generates the next Automerge `sync::Message` bytes for a peer `sync::State`.

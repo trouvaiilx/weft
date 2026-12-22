@@ -385,7 +385,16 @@ pub trait LocalStore: Send + Sync {
     /// Atomically persists raw Automerge document bytes for `doc_id`.
     fn save_doc_bytes(&self, doc_id: &DocumentId, bytes: &[u8]) -> Result<(), WeftError>;
 
-    /// Loads raw Automerge document bytes for `doc_id`, returning `None` if absent.
+    /// Adds encoded Automerge changes to a stored document without rewriting it; the next
+    /// `save_doc_bytes` replaces them (Stage 6f, `ADR-0011` §9).
+    fn append_doc_changes(&self, doc_id: &DocumentId, changes: &[u8]) -> Result<(), WeftError>;
+
+    /// Waits until everything written for `doc_id` survives a power loss. Called without the
+    /// service lock.
+    fn flush_doc_changes(&self, doc_id: &DocumentId) -> Result<(), WeftError>;
+
+    /// Loads raw Automerge document bytes for `doc_id`, followed by any appended changes,
+    /// returning `None` if absent.
     fn load_doc_bytes(&self, doc_id: &DocumentId) -> Result<Option<Vec<u8>>, WeftError>;
 
     /// Atomically persists external review frontier `last_seen_heads` strictly outside the CRDT.
@@ -824,7 +833,7 @@ impl<S: LocalStore> WeftService<S> {
 ```
 
 
-**Live steps (Stage 6f, [[ADR-0011-Live-Collaboration-over-iroh]]).** `WeftService` adds synchronous steps for the live engine, each one Automerge operation under the caller's short lock: `prepare_live_doc` (open, or stage an empty document for a join), `live_sync_state`, `live_generate` and `live_receive` (one sync message out or in on a link), `complete_live_join` / `abandon_live_doc`, `commit_live` (commit pending edits without a disk write), `persist_live` (write the document and links' states when changed), `live_heads`, `live_has_heads`, `live_local_changes_since` (queued edits), `body_cursor` / `resolve_body_cursor` (Automerge cursors for carets), `project_tree` (the tree alone) and `edit_node_body_blocks_from` (base-aware write, `merge_body_blocks` in `body_merge.rs`). No networking enters `weft-core`.
+**Live steps (Stage 6f, [[ADR-0011-Live-Collaboration-over-iroh]]).** `WeftService` adds synchronous steps for the live engine, each one Automerge operation under the caller's short lock: `prepare_live_doc` (open, or stage an empty document for a join), `live_sync_state`, `live_generate` and `live_receive` (one sync message out or in on a link), `complete_live_join` / `abandon_live_doc`, `commit_live` (commit pending edits and append them to the change log), `persist_live` (write the whole document and links' states when changed), `store` (to flush the change log without the service lock), `live_heads`, `live_has_heads`, `live_local_changes_since` (queued edits), `body_cursor` / `resolve_body_cursor` (Automerge cursors for carets), `project_tree` (the tree alone) and `edit_node_body_blocks_from` (base-aware write, `merge_body_blocks` in `body_merge.rs`). No networking enters `weft-core`.
 
 ---
 
@@ -943,7 +952,7 @@ impl MdnsDiscovery {
 | `LiveEvent` / `LiveEventSink` | What the engine tells the UI: `DocChanged`, `Joined`, `Presence`, `Status`, `Closed`, `CodeExpired`, `Activity` (joined, left, lost, code changed, checkpoint); coalesced per room every 33 ms. | — | `FR-039`..`FR-043` |
 | `RoomRecord` | What a session keeps while stopped and across restarts: document id, secret, title, members' last addresses, whether it is live, who gave the code, whether that code was replaced. | `serde` | `FR-046` |
 
-`LiveNode` calls only the synchronous live steps of `WeftService` (`prepare_live_doc`, `live_sync_state`, `live_generate`, `live_receive`, `complete_live_join`, `abandon_live_doc`, `persist_live`, `live_heads`, `live_has_heads`, `live_local_changes_since`, `body_cursor`, `resolve_body_cursor`), each under a short lock that is never held across `.await` ([[Synchronization-Design]] §6). The lock is taken with `WeftService::lock_shared(&Mutex<Self>)`, as everywhere outside `weft-core`: if an earlier holder panicked, it rebuilds the open documents and clears the poison instead of failing every later command ([[ADR-0011-Live-Collaboration-over-iroh]] §8).
+`LiveNode` calls only the synchronous live steps of `WeftService` (`prepare_live_doc`, `live_sync_state`, `live_generate`, `live_receive`, `complete_live_join`, `abandon_live_doc`, `persist_live`, `live_heads`, `live_has_heads`, `live_local_changes_since`, `body_cursor`, `resolve_body_cursor`), each under a short lock that is never held across `.await` ([[Synchronization-Design]] §6). A link's writer calls `LocalStore::flush_doc_changes` without that lock before a frame that may carry local edits ([[ADR-0011-Live-Collaboration-over-iroh]] §9). The lock is taken with `WeftService::lock_shared(&Mutex<Self>)`, as everywhere outside `weft-core`: if an earlier holder panicked, it rebuilds the open documents and clears the poison instead of failing every later command ([[ADR-0011-Live-Collaboration-over-iroh]] §8).
 
 ---
 

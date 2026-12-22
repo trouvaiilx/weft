@@ -8,8 +8,10 @@
 //! change is sent to every linked peer at once, and each incoming message is answered.
 //!
 //! Performance rules, in order of the path an edit takes:
-//! - The desktop commits typing on a short timer (`commit_live`) without writing to disk; the
-//!   room writes the document at most once a second (`persist_live`).
+//! - The desktop commits typing on a short timer (`commit_live`), which appends it to a small
+//!   change log; the room writes the whole document at most once a second (`persist_live`).
+//! - An edit is flushed to disk before it leaves (`write_out`), so a crash cannot take back what
+//!   a peer already has. Only the link's writer waits for that, never typing.
 //! - A change goes straight from its author to every peer (full mesh). Peers never forward it
 //!   eagerly, which would multiply traffic by the room size; instead each peer announces its
 //!   heads a moment after it changes, and a peer missing something pulls it. This also heals
@@ -325,6 +327,8 @@ struct Me {
 struct Inner<S: LocalStore + 'static> {
     endpoint: Endpoint,
     service: Arc<Mutex<WeftService<S>>>,
+    /// The service's store, to flush without its lock.
+    store: Arc<S>,
     sink: Arc<dyn LiveEventSink>,
     rooms: Mutex<HashMap<DocumentId, Arc<Room>>>,
     conns: Mutex<HashMap<EndpointId, Connection>>,
@@ -413,12 +417,19 @@ struct Room {
     closing: watch::Sender<bool>,
 }
 
+/// A frame on its way to a peer.
+struct Outgoing {
+    bytes: Vec<u8>,
+    /// It may carry edits made here, which must be on disk before they leave.
+    edits: bool,
+}
+
 struct Link {
     peer: EndpointId,
     initiator: EndpointId,
     card: PeerCard,
     conn: Connection,
-    tx: mpsc::UnboundedSender<Vec<u8>>,
+    tx: mpsc::UnboundedSender<Outgoing>,
     state: Mutex<automerge::sync::State>,
     closed: AtomicBool,
     stop: watch::Sender<bool>,
@@ -427,7 +438,10 @@ struct Link {
 impl Link {
     fn send(&self, frame: &Frame) {
         if !self.closed.load(Ordering::Relaxed) {
-            let _ = self.tx.send(frame.encode());
+            let _ = self.tx.send(Outgoing {
+                bytes: frame.encode(),
+                edits: matches!(frame, Frame::Sync(_)),
+            });
         }
     }
 
@@ -464,15 +478,18 @@ impl<S: LocalStore + 'static> LiveNode<S> {
             Err(err) => return Err(err),
         };
 
-        let (name, actor_hex) = {
+        let (store, (name, actor_hex)) = {
             let svc = WeftService::lock_shared(&service);
-            svc.get_local_profile()?
+            let me = svc
+                .get_local_profile()?
                 .map(|p| (p.display_name, p.actor_id_hex))
-                .unwrap_or_default()
+                .unwrap_or_default();
+            (svc.store(), me)
         };
         let inner = Arc::new(Inner {
             endpoint,
             service,
+            store,
             sink,
             rooms: Mutex::new(HashMap::new()),
             conns: Mutex::new(HashMap::new()),
@@ -751,8 +768,8 @@ impl<S: LocalStore + 'static> LiveNode<S> {
             .unwrap_or_default()
     }
 
-    /// Tells the room that local edits are ready: commits them (without a disk write) and
-    /// sends them to every linked peer.
+    /// Tells the room that local edits are ready: commits them (to the change log, not by
+    /// rewriting the document) and sends them to every linked peer.
     pub fn local_change(&self, doc_id: DocumentId) {
         let Some(room) = self.room(doc_id) else {
             return;
@@ -1375,7 +1392,7 @@ fn establish<S: LocalStore + 'static>(
         .svc()
         .live_sync_state(room.doc_id, &peer_key)
         .unwrap_or_else(|_| automerge::sync::State::new());
-    let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
+    let (tx, mut rx) = mpsc::unbounded_channel::<Outgoing>();
     let (stop, _) = watch::channel(false);
     let link = Arc::new(Link {
         peer,
@@ -1429,20 +1446,21 @@ fn establish<S: LocalStore + 'static>(
     // Writer: frames go out in order; a failed write ends the link. On close it flushes
     // what is queued (a goodbye, say) and finishes the stream, which ends the peer's reader.
     let mut stopped = link.stop.subscribe();
+    let (store, doc_id) = (Arc::clone(&inner.store), room.doc_id);
     tokio::spawn(async move {
         loop {
             tokio::select! {
                 next = rx.recv() => match next {
-                    Some(bytes) => {
-                        if write_bytes(&mut send, &bytes).await.is_err() {
+                    Some(frame) => {
+                        if write_out(&store, doc_id, &mut send, frame).await.is_err() {
                             break;
                         }
                     }
                     None => break,
                 },
                 _ = stop_requested(&mut stopped) => {
-                    while let Ok(bytes) = rx.try_recv() {
-                        if write_bytes(&mut send, &bytes).await.is_err() {
+                    while let Ok(frame) = rx.try_recv() {
+                        if write_out(&store, doc_id, &mut send, frame).await.is_err() {
                             break;
                         }
                     }
@@ -1485,6 +1503,24 @@ fn establish<S: LocalStore + 'static>(
         f.status = true;
         f.presence = true;
     });
+}
+
+/// Writes a frame to a peer. One that may carry edits first waits until the document's change log
+/// is on the disk itself, so that not even a power loss can take back what a peer has
+/// (`ADR-0011` §9). The wait is here so that typing and the service lock never wait for a disk.
+async fn write_out<S: LocalStore + 'static>(
+    store: &Arc<S>,
+    doc_id: DocumentId,
+    send: &mut SendStream,
+    frame: Outgoing,
+) -> Result<(), WeftError> {
+    if frame.edits {
+        let store = Arc::clone(store);
+        tokio::task::spawn_blocking(move || store.flush_doc_changes(&doc_id))
+            .await
+            .map_err(wire::interrupted)??;
+    }
+    write_bytes(send, &frame.bytes).await
 }
 
 async fn read_loop<S: LocalStore + 'static>(
