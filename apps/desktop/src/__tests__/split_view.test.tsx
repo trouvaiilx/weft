@@ -201,6 +201,89 @@ describe("split view", () => {
   });
 });
 
+describe("panes and the rest of the app", () => {
+  it("goes back and forward within the focused pane only", async () => {
+    await start();
+    splitRight();
+    const [left, right] = panes();
+    fireEvent.click(within(outline()).getByRole("treeitem", { name: /^2\. Post-Merge/ }));
+    fireEvent.click(within(outline()).getByRole("treeitem", { name: /^2\.1 Honest/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(titleOf(right)).toMatch(/^2\. Post-Merge/);
+    expect(titleOf(left)).toMatch(/^1\. Offline-First/);
+
+    fireEvent.pointerDown(left);
+    fireEvent.pointerDown(right);
+    fireEvent.click(screen.getByRole("button", { name: "Forward" }));
+    expect(titleOf(right)).toMatch(/^2\.1 Honest/);
+  });
+
+  it("finds in the focused pane's document", async () => {
+    await start();
+    splitRight();
+    await openDocument(STUDY);
+    press("f");
+    const field = await within(focusedPane()).findByRole("textbox", { name: /find/i });
+    expect(within(panes()[0]).queryByRole("textbox", { name: /find/i })).toBeNull();
+    // Only the other document says this.
+    fireEvent.change(field, { target: { value: "CRDT durability" } });
+    expect(titleOf(panes()[0])).toMatch(/^1\. Offline-First/);
+    expect(focusedPane()).toHaveTextContent(/no results/i);
+  });
+
+  it("gives each pane the digest of its own document", async () => {
+    await start();
+    splitRight();
+    await openDocument(STUDY);
+    const [left, right] = panes();
+    const digestIn = (pane: HTMLElement) =>
+      within(pane).getByRole("complementary", { name: "Review digest" });
+    expect(digestIn(left)).toHaveTextContent(/5 unreviewed changes/);
+    expect(digestIn(right)).toHaveTextContent(/All changes reviewed/);
+
+    // Opening a change shows its section in that pane.
+    const change = within(digestIn(left)).getByRole("button", { name: /^2\.1 Honest/ });
+    fireEvent.click(change);
+    fireEvent.click(
+      within(change.closest("li")!).getByRole("button", { name: "Go to section" })
+    );
+    expect(titleOf(left)).toMatch(/^2\.1 Honest/);
+    expect(right).toHaveAttribute("aria-label", STUDY);
+  });
+
+  it("asks for the digest of the focused pane with its shortcut", async () => {
+    await start();
+    splitRight();
+    const [left, right] = panes();
+    press("d", { shiftKey: true });
+    await waitFor(() =>
+      expect(within(right).queryByRole("complementary", { name: "Review digest" })).toBeNull()
+    );
+    expect(within(left).getByRole("complementary", { name: "Review digest" })).toBeInTheDocument();
+  });
+
+  it("closes the panes of a deleted document and keeps the others", async () => {
+    await start();
+    const sidebar = screen.getByRole("complementary", { name: "Workspace" });
+    fireEvent.click(within(sidebar).getByRole("button", { name: "New document" }));
+    fireEvent.change(await within(sidebar).findByRole("textbox"), { target: { value: "Scratch" } });
+    fireEvent.submit(within(sidebar).getByRole("textbox").closest("form")!);
+    await waitFor(() => expect(paneNames()).toEqual(["Scratch"]));
+
+    splitRight();
+    await openDocument(SPEC);
+    expect(paneNames()).toEqual(["Scratch", SPEC]);
+    const row = within(sidebar).getByRole("button", { name: /^Scratch/ });
+    fireEvent.keyDown(row, { key: "Delete" });
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Delete/ }));
+    await waitFor(() => expect(paneNames()).toEqual([SPEC]));
+    // Nothing of it can be reopened.
+    press("t", { shiftKey: true });
+    expect(panes()).toHaveLength(1);
+  });
+});
+
 describe("dragging into split view", () => {
   const frame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
   const layer = () => document.querySelector<HTMLElement>(".drop-layer");
