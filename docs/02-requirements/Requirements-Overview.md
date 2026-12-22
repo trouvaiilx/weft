@@ -35,7 +35,7 @@ related:
 
 > **Status:** `Proposed` (Separates `Approved` requirements grounded in confirmed [[Project-Charter]] / [[Project-Outline-Reference]] mandates and `[User decision]` rules—with no `OQ-*`, `[Agent call]`, or `Proposed` dependencies—from `Proposed` requirements relying on `[Agent call]` mechanisms, Stage 3 open questions `OQ-01`..`OQ-08`, or `Proposed` upstream requirements.)
 
-This note establishes the taxonomy, MoSCoW prioritization rules, release tiers, epistemic governance, and explicit exclusions governing Weft's Stage 2 requirements suite (`FR-001`..`FR-047`, `NFR-001`..`NFR-015`, and `AC-001`..`AC-065`; `FR-033`, `FR-034`, `AC-045`..`AC-047` and `UC-037`..`UC-039` added in Stage 6d; `FR-035`, `FR-036`, `AC-048`..`AC-051` and `UC-040`..`UC-042` added in Stage 6e; `FR-037`..`FR-046`, `NFR-013`..`NFR-015`, `AC-052`..`AC-064` and `UC-043`..`UC-051` added in Stage 6f). Full actor-goal specifications (`UC-001`..`UC-052`) and forward traceability live in the companion Stage 2b/2c deliverables ([[Use-Case-Catalogue]], [[Use-Case-Diagram]], and [[Requirements-Traceability-Matrix]]).
+This note establishes the taxonomy, MoSCoW prioritization rules, release tiers, epistemic governance, and explicit exclusions governing Weft's Stage 2 requirements suite (`FR-001`..`FR-052`, `NFR-001`..`NFR-015`, and `AC-001`..`AC-070`; `FR-033`, `FR-034`, `AC-045`..`AC-047` and `UC-037`..`UC-039` added in Stage 6d; `FR-035`, `FR-036`, `AC-048`..`AC-051` and `UC-040`..`UC-042` added in Stage 6e; `FR-037`..`FR-046`, `NFR-013`..`NFR-015`, `AC-052`..`AC-064` and `UC-043`..`UC-051` added in Stage 6f; `FR-047`..`FR-052`, `AC-065`..`AC-070` and `UC-052`..`UC-054` added with the interface overhaul). Full actor-goal specifications (`UC-001`..`UC-054`) and forward traceability live in the companion Stage 2b/2c deliverables ([[Use-Case-Catalogue]], [[Use-Case-Diagram]], and [[Requirements-Traceability-Matrix]]).
 
 ---
 
@@ -45,9 +45,9 @@ Weft organizes requirements into three linked specifications grounded in [[Relat
 
 | Artifact | ID Range | Count | Scope & Purpose |
 |---|---|---|---|
-| [[Functional-Requirements]] | `FR-001`..`FR-047` | 47 | Atomic, testable behavioral statements (`"The system shall..."`) spanning workspace lifecycle, tree mutations, offline durability, LAN P2P sync, concurrent projection, review/semantic diff, portability/evaluation support, document rename/local delete, rich section text, and live collaboration. |
+| [[Functional-Requirements]] | `FR-001`..`FR-052` | 52 | Atomic, testable behavioral statements (`"The system shall..."`) spanning workspace lifecycle, tree mutations, offline durability, LAN P2P sync, concurrent projection, review/semantic diff, portability/evaluation support, document rename/local delete, rich section text, live collaboration, and the workspace around them. |
 | [[Non-Functional-Requirements]] | `NFR-001`..`NFR-015` | 15 | Cross-cutting quality properties covering CRDT convergence, tree structural invariants, offline availability, persistence durability, graduated scale characterization, diff accuracy, epistemic honesty, core/UI modularity, cross-platform support, local-first privacy, reproducibility, comparative usability, and live access control, latency and resource economy. |
-| [[Acceptance-Criteria]] | `AC-001`..`AC-065` | 65 | Concrete `Given / When / Then` observable pass/fail criteria verifying every functional requirement (`AC-001`..`AC-032`, `AC-045`..`AC-061`, `AC-065`) and non-functional requirement (`AC-033`..`AC-044`, `AC-062`..`AC-064`). |
+| [[Acceptance-Criteria]] | `AC-001`..`AC-070` | 70 | Concrete `Given / When / Then` observable pass/fail criteria verifying every functional requirement (`AC-001`..`AC-032`, `AC-045`..`AC-061`, `AC-065`..`AC-070`) and non-functional requirement (`AC-033`..`AC-044`, `AC-062`..`AC-064`). |
 
 ```mermaid
 flowchart LR
@@ -63,7 +63,7 @@ flowchart LR
 
 ---
 
-## 2. Functional Requirement Groups (`FR-001`..`FR-047`)
+## 2. Functional Requirement Groups (`FR-001`..`FR-052`)
 
 | Group | ID Range | Domain Focus | Primary Objectives |
 |---|---|---|---|
@@ -77,7 +77,7 @@ flowchart LR
 | **8. Document Lifecycle Maintenance (Stage 6d)** | `FR-033`..`FR-034` | Attributed, synced document rename with a document-level review digest entry; local-only document delete with crash-safe removal ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]) | `OBJ-3`, `OBJ-4` |
 | **9. Rich Section Text (Stage 6e)** | `FR-035`..`FR-036` | Native Automerge marks and block markers in the section body (bold, italic, strikethrough, code, links; headings, nested lists, quotes), plain until formatted; formatting changes reported as part of `edit` ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]) | `OBJ-3`, `OBJ-4` |
 | **10. Live Collaboration (Stage 6f)** | `FR-037`..`FR-046` | Opt-in live documents over iroh on the LAN and internet, invite codes, automatic catch-up of outline and digest, carets with first names and idle fade, outline presence and follow, people counts and connection details, activity notices and live checkpoint notes, base-aware body writes, inbound on-demand sync refresh, stop/persist/resume ([[ADR-0011-Live-Collaboration-over-iroh]]) | `OBJ-3`, `OBJ-4` |
-| **11. Workspace Layout** | `FR-047` | One to four independent panes, each with its own document, section and digest; dragging, menus and shortcuts to split, move, resize and close; restored at start ([[ADR-0012-Split-View-Panes]]) | `OBJ-2`, `OBJ-4` |
+| **11. Workspace** | `FR-047`..`FR-052` | One to four independent panes, each with its own document, section and digest; dragging, menus and shortcuts to split, move, resize and close; kept for the next start ([[ADR-0012-Split-View-Panes]]); a home page to start from; changes marked in the section; full screen, finding again, shortcuts that can be looked up, and none of the browser's own | `OBJ-2`, `OBJ-4` |
 
 ---
 
@@ -88,8 +88,8 @@ Every requirement in [[Functional-Requirements]] and [[Non-Functional-Requiremen
 | Priority | Definition in Weft | Current Allocation |
 |---|---|---|
 | **`Must`** | Non-negotiable capability or quality property required for Weft's core offline-first authoring, Automerge convergence, LAN P2P sync, post-merge semantic catch-up review, UI-independent Rust core, or mandatory evaluation deliverables (`OBJ-2`..`OBJ-6`), or protection against silent loss or missed updates of collaborators' changes (`FR-044`, `FR-045`). | 27 FRs, 9 NFRs |
-| **`Should`** | High-value capability strengthening multi-document management, document rename and local delete, rich section text, live collaboration, split view, live access control and performance characterization, transfer resilience, optional author rationale capture, backup portability, controlled usability comparison, cross-platform validation, or diagnostic hygiene; scheduled right after the core slice. | 18 FRs, 6 NFRs |
-| **`Could`** | Optional convenience enhancement whose omission does not degrade core functionality because a mandatory fallback exists (`FR-017` optional mDNS discovery alongside mandatory manual `IP:port`; `FR-041` outline presence and follow alongside the title-bar presence of `FR-042`). | 2 FRs, 0 NFRs |
+| **`Should`** | High-value capability strengthening multi-document management, document rename and local delete, rich section text, live collaboration, split view, the home page, changes marked in the section, an app window without browser shortcuts, live access control and performance characterization, transfer resilience, optional author rationale capture, backup portability, controlled usability comparison, cross-platform validation, or diagnostic hygiene; scheduled right after the core slice. | 21 FRs, 6 NFRs |
+| **`Could`** | Optional convenience enhancement whose omission does not degrade core functionality because a mandatory fallback exists (`FR-017` optional mDNS discovery alongside mandatory manual `IP:port`; `FR-041` outline presence and follow alongside the title-bar presence of `FR-042`; `FR-049` full screen and finding again, and `FR-051` more shortcuts and a page for them, alongside the menus and buttons that do the same). | 4 FRs, 0 NFRs |
 | **`Won't`** | Deliberately excluded capabilities documented in Section 5 (`Out of scope` for BIT304). | See Section 5 |
 
 ---
@@ -105,7 +105,7 @@ Requirements map into three delivery tiers aligned with the 5-plan implementatio
    - Attributed, synced document rename and local-only document delete (`FR-033`, `FR-034`, Stage 6d).
    - Native rich text in section bodies and formatting changes in review (`FR-035`, `FR-036`, Stage 6e).
    - Opt-in live collaboration over LAN and internet with invites, carets, presence and notices; base-aware body writes; and the inbound on-demand sync refresh (`FR-037`..`FR-046`, `NFR-013`, Stage 6f).
-   - Up to four independent editor panes (`FR-047`, interface overhaul of `2026-12-22`).
+   - Up to four independent editor panes, a home page, changes marked in the section, and the window's shortcuts (`FR-047`..`FR-052`, interface overhaul of `2026-12-22`).
    - Core correctness, tree invariant, offline availability, diff-accuracy measurement, epistemic honesty, core/UI separation, and reproducibility qualities (`NFR-001`..`NFR-003`, `NFR-006`..`NFR-008`, `NFR-011`).
 2. **`Evaluation / Extended` (Complete Study & Empirical Validation Release):**
    - Multi-document workspace isolation, fractional sibling reordering, optional mDNS discovery, session-shared catalog pull, interrupted sync transfer resume, optional rationale note checkpointing, `.weft` local export/import, Silent-Merge Study Mode toggle, and headless `weft-eval` runner API (`FR-004`, `FR-010`, `FR-017`, `FR-018`, `FR-020`, `FR-026`, `FR-031`, `FR-032`).
