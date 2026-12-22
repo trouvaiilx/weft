@@ -24,13 +24,14 @@ related:
   - "[[Use-Case-Catalogue]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
+  - "[[ADR-0011-Live-Collaboration-over-iroh]]"
 ---
 
 # Functional Requirements
 
 > **Status:** `Proposed` (Contains `Approved` requirements directly mandated by [[Project-Charter]] / [[Project-Outline-Reference]] and `[User decision]` rules in [[2026-12-09-weft-design]]—with zero `OQ-*`, `[Agent call]`, or `Proposed` dependencies—alongside `Proposed` requirements whose mechanisms or dependencies rely on `[Agent call]` choices, Stage 3 ADRs `OQ-01`..`OQ-08`, or `Proposed` upstream requirements.)
 
-This specification defines 36 atomic, testable functional requirements (`FR-001`..`FR-036`) organized across nine cohesive groups. Detailed actor-goal flows (`UC-001`..`UC-042`) reside in [[Use-Case-Catalogue]], and observable verification steps (`AC-001`..`AC-032`, `AC-045`..`AC-051`) reside in [[Acceptance-Criteria]]. Group 8 (`FR-033`, `FR-034`) was added in Stage 6d (`2026-12-17`) by user decision ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]); Group 9 (`FR-035`, `FR-036`) and the `FR-006` amendment were added in Stage 6e (`2026-12-21`) by user decision ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]). Explicit scope exclusions are documented in [[Requirements-Overview]] and [[Scope-and-Boundaries]].
+This specification defines 46 atomic, testable functional requirements (`FR-001`..`FR-046`) organized across ten cohesive groups. Detailed actor-goal flows (`UC-001`..`UC-051`) reside in [[Use-Case-Catalogue]], and observable verification steps (`AC-001`..`AC-032`, `AC-045`..`AC-061`) reside in [[Acceptance-Criteria]]. Group 8 (`FR-033`, `FR-034`) was added in Stage 6d (`2026-12-17`) by user decision ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]); Group 9 (`FR-035`, `FR-036`) and the `FR-006` amendment were added in Stage 6e (`2026-12-21`) by user decision ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]); Group 10 (`FR-037`..`FR-046`) was added in Stage 6f (`2026-12-21`) by user decision ([[ADR-0011-Live-Collaboration-over-iroh]]). Explicit scope exclusions are documented in [[Requirements-Overview]] and [[Scope-and-Boundaries]].
 
 ---
 
@@ -391,4 +392,98 @@ This specification defines 36 atomic, testable functional requirements (`FR-001`
 - **MoSCoW Priority:** `Should` — Completes the review of `FR-035` changes (Release Tier: `MVP`).
 - **Acceptance Criteria:** `AC-051`
 - **Dependencies & Related Use Cases:** Dependencies: `FR-025`, `FR-027`, `FR-028`, `FR-030`, `FR-035` | Related UCs: `UC-042`
+- **Status:** `Proposed`
+
+---
+
+## Group 10: Live Collaboration (`FR-037`..`FR-046`, Stage 6f)
+
+### FR-037: Put a Document Live for Real-Time Collaboration over the LAN and the Internet
+
+- **Statement:** The system shall allow the local user (`ACT-1`), once a display name is set, to put a local document live so that each committed local change is sent at once to every connected collaborator (`ACT-2`) in that document's room over end-to-end encrypted QUIC connections that use the local network, a direct internet path, or an encrypted relay when no direct path exists, and each collaborator's change is merged locally on arrival; the system shall open no network connection for live collaboration before the user puts a document live or joins one, shall keep every live document a complete local Automerge document that stays editable without any connection, and shall send changes made while disconnected when a connection returns; on-demand LAN sync (`FR-016`..`FR-020`) shall be unchanged.
+- **Rationale / Source:** User decision of `2026-12-21` ([[ADR-0011-Live-Collaboration-over-iroh]] §1, §3; [[2026-12-09-weft-design]] §5.7a): real-time work for 3–10+ people across networks while keeping local ownership (`OBJ-3`, `NFR-003`).
+- **MoSCoW Priority:** `Should` — User-requested collaboration capability before Stage 7; opt-in, so the Stage 7 study can run without it (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-052`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-011`, `FR-012`, `FR-015`, `FR-019`, `FR-021` | Related UCs: `UC-043`, `UC-044`, `UC-045`
+- **Status:** `Proposed`
+
+### FR-038: Invite-Code Access to a Live Document
+
+- **Statement:** The system shall admit a peer to a live document only through an invite code that carries the document id, the document title, the inviter's display name, the inviter's network address and a random 256-bit room secret; before any document data is exchanged, both ends of every connection shall prove possession of the secret with a keyed hash bound to that connection's TLS session, and a peer that fails shall be refused with nothing of the document left on the joiner's computer; reading an invite shall contact no one; the user shall be able to replace the invite, after which earlier codes are refused and existing connections are closed; joining shall copy the whole document to the joiner's computer, and an invite made on the same computer shall be refused.
+- **Rationale / Source:** User decision of `2026-12-21` ("invite code for all", [[ADR-0011-Live-Collaboration-over-iroh]] §2): access control without accounts or passwords ([[2026-12-09-weft-design]] §2.2 amendment, `ASM-02`).
+- **MoSCoW Priority:** `Should` — Required for `FR-037` to be usable beyond a trusted LAN (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-053`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-004`, `FR-015`, `FR-037` | Related UCs: `UC-043`, `UC-044`, `UC-050`
+- **Status:** `Proposed`
+
+### FR-039: Automatic Catch-Up of the Open Live Document
+
+- **Statement:** The system shall keep every member of a live room connected to every other member, recover changes a member missed through any other member by periodically comparing document heads, and, when a collaborator's change arrives in the open document, update its outline without a manual catalog fetch or sync, recompute its review digest in `Review` mode once incoming changes have paused, and update the document list's review badges; a body or title the user is editing shall not be replaced while the user's own save is in flight.
+- **Rationale / Source:** The user's report that simultaneous changes only reached each other's digest after a manual fetch and sync ([[ADR-0011-Live-Collaboration-over-iroh]] Context, §3, §6); performance priority (`NFR-015`).
+- **MoSCoW Priority:** `Should` — Makes `FR-037` visible in the review layer (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-054`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-003`, `FR-024`, `FR-027`, `FR-037` | Related UCs: `UC-045`, `UC-049`
+- **Status:** `Proposed`
+
+### FR-040: Live Carets and Selections with First Names that Fade When Idle
+
+- **Statement:** The system shall show, in a live document, each collaborator's caret and selection in the section title or body they are in, labelled with the first word of their display name in a colour derived from their Automerge actor, kept on the same characters when text is inserted or deleted before them, never stored in the document or the undo history, and shown semi-transparent from 4 seconds after that collaborator's last caret movement or keystroke until they act again; it shall send the local user's own position at most once per 50 ms and only when it changed, together with whether they are typing.
+- **Rationale / Source:** User request for live cursors with first-name identifiers that fade so they do not obstruct others ([[ADR-0011-Live-Collaboration-over-iroh]] §5).
+- **MoSCoW Priority:** `Should` — Part of the base live scope chosen by the user (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-055`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-006`, `FR-007`, `FR-015`, `FR-037` | Related UCs: `UC-046`
+- **Status:** `Proposed`
+
+### FR-041: Presence in the Outline and Following a Collaborator
+
+- **Statement:** The system shall mark, in the outline of a live document, each section a collaborator is in with that collaborator's colour (on the nearest visible ancestor when the section is inside a collapsed branch) and indicate while they are typing; it shall let the user follow a collaborator, keeping the editor on the collaborator's section and their caret in view as they move, until the user selects a section themself, types, or the collaborator leaves.
+- **Rationale / Source:** User selection of "Presence in the outline" and "Follow a collaborator" ([[ADR-0011-Live-Collaboration-over-iroh]] §5).
+- **MoSCoW Priority:** `Could` — Convenience on top of `FR-040`; editing and review work without it (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-056`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-003`, `FR-040` | Related UCs: `UC-046`, `UC-047`
+- **Status:** `Proposed`
+
+### FR-042: Connected Collaborators and Connection Details
+
+- **Statement:** The system shall show, for the open live document, how many people are connected (including the local user) with an avatar per collaborator, and on request each collaborator's connection path (local network, direct, relay, or reconnecting), round-trip time, and whether they are typing or idle, together with the number of the local user's changes not yet confirmed by any collaborator; the document list shall mark live documents with their number of connected collaborators.
+- **Rationale / Source:** User request for connected-user counts and presence indicators, and selection of "Connection details" ([[ADR-0011-Live-Collaboration-over-iroh]] §5).
+- **MoSCoW Priority:** `Should` — Part of the base live scope (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-057`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-037` | Related UCs: `UC-048`
+- **Status:** `Proposed`
+
+### FR-043: Live Activity Notices and Checkpoint Notes in Collaborators' Digests
+
+- **Statement:** The system shall notify the users of a live document when a collaborator joins, leaves, or saves a rationale checkpoint (with its note), without blocking editing; a checkpoint and its note saved by any member shall reach every other member as a document change and appear in their review digest in `Review` mode without a manual catalog fetch or sync.
+- **Rationale / Source:** User request that checkpoint and rationale notes appear or update in all collaborators' digests automatically, and selection of "Activity notices" ([[ADR-0011-Live-Collaboration-over-iroh]] §5, §6).
+- **MoSCoW Priority:** `Should` — Completes `FR-026` for live documents (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-058`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-026`, `FR-028`, `FR-037`, `FR-039` | Related UCs: `UC-049`
+- **Status:** `Proposed`
+
+### FR-044: Base-Aware Section Body Writes
+
+- **Statement:** The system shall save a section body together with the body the editor's content was derived from, merge the user's change and any change that reached the document since that base (from any collaborator, live or by on-demand sync) so that neither is lost, return the merged body when it differs from the one sent, and show it in the editor once the user's own save has settled.
+- **Rationale / Source:** Root cause 3 of the reported bug: a stale editor overwrote a merged change ([[ADR-0011-Live-Collaboration-over-iroh]] Context, §4).
+- **MoSCoW Priority:** `Must` — Prevents silent loss of a collaborator's text (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-059`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-006`, `FR-021`, `FR-035` | Related UCs: `UC-045`
+- **Status:** `Proposed`
+
+### FR-045: Refresh the Receiving Peer After an Inbound On-Demand Sync
+
+- **Statement:** The system shall, when a peer's on-demand LAN sync session initiated by that peer changes a local document, update the receiving user's outline, review digest and document list for that document without requiring the receiving user to fetch the peer's catalog or sync.
+- **Rationale / Source:** Root cause 2 of the reported bug: the responding peer's window was never told of merged changes ([[ADR-0011-Live-Collaboration-over-iroh]] Context, §6).
+- **MoSCoW Priority:** `Must` — Fixes a reported defect of `FR-019` (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-060`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-019`, `FR-024`, `FR-027` | Related UCs: `UC-051`
+- **Status:** `Proposed`
+
+### FR-046: Stop Live, Persist and Resume Live Documents
+
+- **Statement:** The system shall let the user stop a document being live, after which its connections close and the document stays local and can still be synced on demand; it shall store this installation's live identity key, last used port and, for each live document, its room secret and members' last addresses only under the local workspace, never in logs or error messages, resume every live document at the next start with the same identity and address, and stop a document being live before deleting it.
+- **Rationale / Source:** User decision of `2026-12-21` ([[ADR-0011-Live-Collaboration-over-iroh]] §1); local-first durability (`FR-012`, `FR-034`).
+- **MoSCoW Priority:** `Should` — Lifecycle of `FR-037` (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-061`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-012`, `FR-034`, `FR-037`, `FR-038` | Related UCs: `UC-050`
 - **Status:** `Proposed`

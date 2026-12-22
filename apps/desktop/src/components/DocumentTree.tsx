@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useMemo,
   useRef,
   useState,
@@ -6,10 +7,19 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import { ChevronRight, MoreHorizontal } from "lucide-react";
-import type { NodeId, ProjectedTree, SemanticFacet, StudyMode } from "../types/ipc";
+import { OutlinePeers } from "../live/LiveUi";
+import {
+  outlinePresence,
+  sameOutlinePresence,
+  useLive,
+  type OutlinePresence,
+} from "../live/liveStore";
+import type { DocumentId, NodeId, ProjectedTree, SemanticFacet, StudyMode } from "../types/ipc";
 import { menuPositionFromEvent, useContextMenu, type MenuEntry } from "./ContextMenu";
 
 interface DocumentTreeProps {
+  /** The document, for who is in which section when it is live (Stage 6f). */
+  docId?: DocumentId | null;
   tree: ProjectedTree;
   selectedNodeId: NodeId | null;
   expandedIds: Set<NodeId>;
@@ -82,6 +92,7 @@ function collectDescendantFacets(
 }
 
 export function DocumentTree({
+  docId = null,
   tree,
   selectedNodeId,
   expandedIds,
@@ -94,6 +105,35 @@ export function DocumentTree({
 }: DocumentTreeProps) {
   const itemRefs = useRef<Map<NodeId, HTMLLIElement>>(new Map());
   const [focusedNodeId, setFocusedNodeId] = useState<NodeId | null>(null);
+
+  // Who is where (Stage 6f, `FR-041`): re-renders only when someone changes
+  // section or starts or stops typing, not when a caret moves. Someone inside
+  // a collapsed branch shows on the closest row that is visible.
+  const presence = useLive(
+    useCallback((s) => outlinePresence(s, docId), [docId]),
+    sameOutlinePresence
+  );
+  const presenceByNode = useMemo(() => {
+    if (presence.size === 0) return presence;
+    const shown = new Map<NodeId, OutlinePresence[]>();
+    for (const [nodeId, peers] of presence) {
+      const chain: NodeId[] = [];
+      const seen = new Set<NodeId>();
+      let cursor: NodeId | null = nodeId;
+      while (cursor && tree.nodes[cursor] && !seen.has(cursor)) {
+        seen.add(cursor);
+        chain.unshift(cursor);
+        cursor = tree.nodes[cursor].parent_id;
+      }
+      if (chain.length === 0) continue;
+      let visible = chain[0];
+      for (let i = 0; i < chain.length - 1 && expandedIds.has(chain[i]); i += 1) {
+        visible = chain[i + 1];
+      }
+      shown.set(visible, [...(shown.get(visible) ?? []), ...peers]);
+    }
+    return shown;
+  }, [presence, tree, expandedIds]);
   const { openMenu, openOwner } = useContextMenu();
 
   function openNodeMenu(
@@ -373,6 +413,8 @@ export function DocumentTree({
             <span className="tree-node-title" data-truncate="">
               {node.title}
             </span>
+
+            {presenceByNode.get(nodeId) && <OutlinePeers peers={presenceByNode.get(nodeId)!} />}
 
             {getNodeMenu && (
               <button

@@ -103,6 +103,19 @@ export function plainOffsetToPos(doc: PMNode, offset: number): number {
 }
 
 /**
+ * The plain-body offset of a document position: the inverse of
+ * `plainOffsetToPos`, used to tell collaborators where the caret is (Stage 6f).
+ */
+export function posToPlainOffset(doc: PMNode, pos: number): number {
+  let result = 0;
+  for (const segment of segmentsOf(doc)) {
+    if (segment.pos > pos) break;
+    result = segment.plain + Math.min(pos - segment.pos, segment.len);
+  }
+  return result;
+}
+
+/**
  * A transaction that turns the editor's document into `next` with one
  * replace step over the part that differs, so the caret and the undo history
  * outside that part are kept; null when nothing differs.

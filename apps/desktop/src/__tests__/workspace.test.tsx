@@ -658,6 +658,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
         docId: fixture.doc1,
         nodeId: fixture.nodeRootA,
         blocks: plainBlocks("Updated body text."),
+        base: expect.any(Array),
       });
     });
 
@@ -940,6 +941,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       docId: fixture.doc1,
       nodeId: fixture.nodeRootA,
       blocks: plainBlocks("AB"),
+      base: expect.any(Array),
     });
 
     // (b) Rejecting edit_node_body_blocks preserves draftBody and does NOT fall back to "Synced to local store"
@@ -1765,6 +1767,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       "Pin to top",
       "Rename…F2",
       "Share over LAN…",
+      "Go live…",
       "Export .weft…",
       "Export with my review frontier…",
       "Delete…Delete",

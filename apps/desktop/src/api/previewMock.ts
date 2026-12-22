@@ -7,7 +7,14 @@ import type {
   DiscoveredPeer,
   DocumentId,
   DocumentSummary,
+  InvitePreview,
+  LiveEvent,
+  LiveOverview,
+  LiveSession,
   LocalProfile,
+  PeerPresence,
+  PresenceUpdate,
+  RoomStatus,
   NodeId,
   PeerAddress,
   ProjectedTree,
@@ -84,7 +91,22 @@ interface PreviewState {
   mdnsEnabled: boolean;
   localListenAddr: string;
   nextIdCounter: number;
+  /** Live rooms in the browser preview (Stage 6f); `?live=demo` starts one with two people. */
+  liveRooms: Record<DocumentId, RoomStatus>;
+  livePresence: Record<DocumentId, PeerPresence[]>;
+  liveDemo: boolean;
 }
+
+const PREVIEW_NOOR = {
+  peer_id: "preview-peer-noor",
+  name: "Noor Rahman",
+  actor_hex: "5c3e9a71d2b8",
+};
+const PREVIEW_KAI = {
+  peer_id: "preview-peer-kai",
+  name: "Kai Tanaka",
+  actor_hex: "e07b14c6a9f3",
+};
 
 function createDefaultPreviewState(): PreviewState {
   const params =
@@ -425,7 +447,82 @@ function createDefaultPreviewState(): PreviewState {
     mdnsEnabled: false,
     localListenAddr: "127.0.0.1:45123",
     nextIdCounter: 100,
+    ...previewLiveDemo(params.get("live") === "demo" && !empty, docArch, nCrdt, nLan),
   };
+}
+
+function previewLiveDemo(
+  demo: boolean,
+  docId: DocumentId,
+  bodyNode: NodeId,
+  titleNode: NodeId
+): Pick<PreviewState, "liveRooms" | "livePresence" | "liveDemo"> {
+  if (!demo) return { liveRooms: {}, livePresence: {}, liveDemo: false };
+  const now = Date.now();
+  return {
+    liveDemo: true,
+    liveRooms: {
+      [docId]: {
+        doc_id: docId,
+        title: "Architecture Specification",
+        members: [
+          { ...PREVIEW_NOOR, path: "lan", rtt_ms: 3 },
+          { ...PREVIEW_KAI, path: "relay", rtt_ms: 84 },
+        ],
+        queued_changes: 0,
+        joining: false,
+      },
+    },
+    livePresence: {
+      [docId]: [
+        {
+          ...PREVIEW_NOOR,
+          node_id: bodyNode,
+          field: "body",
+          anchor: 15,
+          head: 39,
+          typing: false,
+          active_at_ms: now,
+        },
+        {
+          ...PREVIEW_KAI,
+          node_id: titleNode,
+          field: "title",
+          anchor: 4,
+          head: 4,
+          typing: false,
+          active_at_ms: now - 10_000,
+        },
+      ],
+    },
+  };
+}
+
+const liveListeners = new Set<(event: LiveEvent) => void>();
+let liveDemoTimer: number | null = null;
+
+function emitLive(event: LiveEvent): void {
+  for (const listener of liveListeners) listener(structuredClone(event));
+}
+
+/** In `?live=demo`, Noor's caret wanders through the body so cursors and fading can be seen. */
+function tickLiveDemo(): void {
+  for (const [docId, peers] of Object.entries(state.livePresence)) {
+    const noor = peers.find((p) => p.peer_id === PREVIEW_NOOR.peer_id);
+    if (!noor || noor.node_id === null) continue;
+    const body = state.trees[docId]?.nodes[noor.node_id]?.body ?? "";
+    if (Math.random() < 0.5) continue;
+    const head = Math.min(body.length, ((noor.head ?? 0) + 7) % Math.max(1, body.length));
+    noor.anchor = head;
+    noor.head = head;
+    noor.typing = Math.random() < 0.6;
+    noor.active_at_ms = Date.now();
+    emitLive({ type: "presence", doc_id: docId, peers });
+  }
+}
+
+function previewInviteFor(docId: DocumentId): string {
+  return `weft:preview-${docId}`;
 }
 
 let state: PreviewState = createDefaultPreviewState();
@@ -581,12 +678,26 @@ export const previewMock = {
     }
   },
 
-  async editNodeBodyBlocks(docId: DocumentId, nodeId: NodeId, blocks: BodyBlock[]): Promise<void> {
+  async editNodeBodyBlocks(
+    docId: DocumentId,
+    nodeId: NodeId,
+    blocks: BodyBlock[],
+    _base: BodyBlock[] | null = null
+  ): Promise<BodyBlock[] | null> {
     checkBlocks(blocks);
     const node = state.trees[docId]?.nodes[nodeId];
     if (node) {
       Object.assign(node, projectWrite(!!node.body_blocks, blocks));
     }
+    return null;
+  },
+
+  async getProjectedTree(docId: DocumentId): Promise<ProjectedTree> {
+    const tree = state.trees[docId];
+    if (!tree) {
+      throw { code: "DocumentNotFound", message: `Document ${docId} was not found.`, recoverable: true };
+    }
+    return structuredClone(tree);
   },
 
   async renameNode(docId: DocumentId, nodeId: NodeId, title: string): Promise<void> {
@@ -787,5 +898,149 @@ export const previewMock = {
   async setStudyMode(mode: StudyMode): Promise<StudyMode> {
     state.studyMode = mode;
     return state.studyMode;
+  },
+
+  async liveGo(docId: DocumentId): Promise<LiveSession> {
+    const doc = state.docs.find((d) => d.doc_id === docId);
+    if (!doc) {
+      throw { code: "DocumentNotFound", message: `Document ${docId} was not found.`, recoverable: true };
+    }
+    if (!state.liveRooms[docId]) {
+      state.liveRooms[docId] = {
+        doc_id: docId,
+        title: doc.title,
+        members: [],
+        queued_changes: 0,
+        joining: false,
+      };
+      emitLive({ type: "status", ...state.liveRooms[docId] });
+    }
+    return { doc_id: docId, invite: previewInviteFor(docId) };
+  },
+
+  async previewInvite(code: string): Promise<InvitePreview> {
+    const trimmed = code.trim();
+    if (!trimmed.startsWith("weft:") || trimmed.length < 12) {
+      throw {
+        code: "InvalidOperation",
+        message: "That is not a Weft invite code. Check that all of it was copied.",
+        recoverable: true,
+      };
+    }
+    const known = state.docs.find((d) => trimmed === previewInviteFor(d.doc_id));
+    return {
+      doc_id: known?.doc_id ?? "preview-joined-doc",
+      title: known?.title ?? "Hackathon Plan",
+      inviter_name: "Avery Chen",
+      already_here: Boolean(known),
+    };
+  },
+
+  async liveJoin(code: string): Promise<DocumentId> {
+    const preview = await previewMock.previewInvite(code);
+    const docId = preview.doc_id;
+    if (!state.docs.some((d) => d.doc_id === docId)) {
+      const head = `head${++state.nextIdCounter}`;
+      const nodeId = nextSyntheticId("preview-node");
+      state.docs.push({
+        doc_id: docId,
+        title: preview.title,
+        current_heads: [head],
+        last_seen_heads: [head],
+        review_state: "Reviewed",
+        shared_for_session: false,
+      });
+      state.trees[docId] = {
+        heads: [head],
+        has_uncommitted_ops: false,
+        roots: [nodeId],
+        nodes: {
+          [nodeId]: {
+            id: nodeId,
+            parent_id: null,
+            raw_parent_id: null,
+            order_key: "a0",
+            title: "Catering",
+            body: "Pizza for 40, vegan option for 12.",
+            children: [],
+            rescued: false,
+            cycle_broken: false,
+          },
+        },
+        tombstones: {},
+        anomalies: [],
+      };
+      state.digests[docId] = {
+        doc_id: docId,
+        from_heads: [head],
+        target_heads: [head],
+        solo_local_nodes_excluded: 0,
+        entries: [],
+        document_rename: null,
+      };
+      state.baselines[docId] = [head];
+    }
+    state.liveRooms[docId] = {
+      doc_id: docId,
+      title: preview.title,
+      members: [
+        { peer_id: "preview-peer-avery", name: "Avery Chen", actor_hex: "9d21c4e8b07a", path: "lan", rtt_ms: 2 },
+      ],
+      queued_changes: 0,
+      joining: false,
+    };
+    state.activeDocId = docId;
+    emitLive({ type: "status", ...state.liveRooms[docId] });
+    emitLive({ type: "joined", doc_id: docId });
+    return docId;
+  },
+
+  async liveStop(docId: DocumentId): Promise<void> {
+    delete state.liveRooms[docId];
+    delete state.livePresence[docId];
+    emitLive({ type: "closed", doc_id: docId });
+  },
+
+  async liveInvite(docId: DocumentId): Promise<string | null> {
+    return state.liveRooms[docId] ? previewInviteFor(docId) : null;
+  },
+
+  async liveResetInvite(docId: DocumentId): Promise<string> {
+    if (!state.liveRooms[docId]) {
+      throw { code: "InvalidOperation", message: "This document is not live.", recoverable: true };
+    }
+    state.liveRooms[docId].members = [];
+    state.livePresence[docId] = [];
+    emitLive({ type: "status", ...state.liveRooms[docId] });
+    emitLive({ type: "presence", doc_id: docId, peers: [] });
+    return `${previewInviteFor(docId)}-${++state.nextIdCounter}`;
+  },
+
+  async liveOverview(): Promise<LiveOverview> {
+    const rooms = Object.values(state.liveRooms);
+    return {
+      endpoint_id: rooms.length > 0 ? "preview-endpoint" : null,
+      rooms: structuredClone(rooms),
+    };
+  },
+
+  async livePresence(docId: DocumentId): Promise<PeerPresence[]> {
+    return structuredClone(state.livePresence[docId] ?? []);
+  },
+
+  async liveUpdatePresence(_docId: DocumentId, _update: PresenceUpdate): Promise<void> {},
+
+  onLiveEvent(callback: (event: LiveEvent) => void): () => void {
+    liveListeners.add(callback);
+    if (state.liveDemo && liveDemoTimer === null && typeof window !== "undefined") {
+      liveDemoTimer = window.setInterval(tickLiveDemo, 1200);
+    }
+    return () => {
+      liveListeners.delete(callback);
+      if (liveListeners.size === 0 && liveDemoTimer !== null) {
+        window.clearInterval(liveDemoTimer);
+        liveDemoTimer = null;
+      }
+    };
   },
 };

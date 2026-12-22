@@ -2,7 +2,7 @@
 title: Stakeholders and Actors
 status: Confirmed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-21
 tags:
   - weft
   - stage-0
@@ -14,6 +14,7 @@ related:
   - "[[Scope-and-Boundaries]]"
   - "[[Project-Glossary]]"
   - "[[2026-12-09-weft-design]]"
+  - "[[ADR-0011-Live-Collaboration-over-iroh]]"
 ---
 
 # Stakeholders and Actors
@@ -41,9 +42,9 @@ All Stage 2 use cases (`UC-*`) map to one or more of these five canonical system
 | Actor ID | Actor Name | Type | Role & Responsibilities in Weft | Status |
 |---|---|---|---|---|
 | **ACT-1** | **Local Document User** | Primary Human Actor | Authors hierarchical documents offline (`add`, `delete`, `rename`, `edit`, `move`), optionally attaches rationale notes to edit batches, triggers on-demand LAN sync, inspects the attributed review digest, navigates to affected nodes, marks snapshots reviewed, and switches study modes when evaluating. | `Confirmed` *(core actor `Confirmed`; specific review, sync, and study mechanisms `Proposed`)* |
-| **ACT-2** | **Collaborating LAN Peer** | External Peer Actor | Remote Weft desktop instance operated by another collaborator on the local network; shares document catalogs, exchanges Automerge sync messages over LAN, and contributes remote-authored changes (`ActorId` + `display_name`). | `Confirmed` *(core actor `Confirmed`; specific review, sync, and study mechanisms `Proposed`)* |
+| **ACT-2** | **Collaborating LAN Peer** | External Peer Actor | Remote Weft desktop instance operated by another collaborator on the local network; shares document catalogs, exchanges Automerge sync messages over LAN, and contributes remote-authored changes (`ActorId` + `display_name`). *Amended `2026-12-21` (Stage 6f): for a live document, a collaborator holding its invite code may also be on another network, connected over iroh ([[ADR-0011-Live-Collaboration-over-iroh]]).* | `Confirmed` *(core actor `Confirmed`; specific review, sync, and study mechanisms `Proposed`)* |
 | **ACT-3** | **Local Persistence Subsystem** | Internal / Secondary System Actor | Durable local storage layer on the user's device responsible for saving and loading Automerge document bytes, peer sync states, local actor profile, and per-document `(DocumentId, LocalUserId)` `last_seen_heads` checkpoints without mutating shared CRDT state. | `Proposed` |
-| **ACT-4** | **LAN Sync Transport** | External Infrastructure / Transport Actor | Local-network WebSocket/TCP listener/client and optional mDNS discovery service mediating peer connection establishment, catalog exchange, and resumable Automerge sync message delivery across peers. | `Proposed` |
+| **ACT-4** | **LAN Sync Transport** | External Infrastructure / Transport Actor | Local-network WebSocket/TCP listener/client and optional mDNS discovery service mediating peer connection establishment, catalog exchange, and resumable Automerge sync message delivery across peers. *Amended `2026-12-21` (Stage 6f): also the live iroh endpoint carrying continuous sync, presence and activity frames for live documents over the LAN, a direct internet path, or an encrypted relay; the name is kept for traceability.* | `Proposed` |
 | **ACT-5** | **Test Harness / Evaluator** | Automated / Analytical Actor | Headless evaluation driver (`weft-eval`) and study protocol runner executing `proptest` randomized offline-edit convergence suites, `criterion` scale benchmarks, and ground-truth diff-accuracy scoring (`precision`/`recall`/`F1`) directly against `weft-core`. | `Confirmed` |
 
 ---

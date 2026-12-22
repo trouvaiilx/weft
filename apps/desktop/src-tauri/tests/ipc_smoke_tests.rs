@@ -869,7 +869,7 @@ async fn rich_body_blocks_round_trip_with_debounce_and_redacted_errors() {
             ],
         },
     ];
-    edit_node_body_blocks_impl(&state, doc_id, n1, blocks.clone()).expect("blocks");
+    edit_node_body_blocks_impl(&state, doc_id, n1, blocks.clone(), None).expect("blocks");
     let pending = get_workspace_snapshot_impl(&state)
         .expect("snapshot")
         .projected_tree
@@ -902,14 +902,15 @@ async fn rich_body_blocks_round_trip_with_debounce_and_redacted_errors() {
     // Invalid links and levels are refused with messages that quote nothing the user wrote.
     let mut bad_link = blocks.clone();
     bad_link[1].spans[1].marks.link = Some("javascript:alert('secret-canary')".into());
-    let err = edit_node_body_blocks_impl(&state, doc_id, n1, bad_link).expect_err("bad link");
+    let err = edit_node_body_blocks_impl(&state, doc_id, n1, bad_link, None).expect_err("bad link");
     assert_eq!(err.code, "InvalidOperation");
     assert!(err.recoverable);
     assert!(err.message.contains("mailto"), "{}", err.message);
     assert!(!err.message.contains("secret-canary"));
     let mut bad_level = blocks.clone();
     bad_level[0].level = Some(5);
-    let err = edit_node_body_blocks_impl(&state, doc_id, n1, bad_level).expect_err("bad level");
+    let err =
+        edit_node_body_blocks_impl(&state, doc_id, n1, bad_level, None).expect_err("bad level");
     assert_eq!(err.message, "A heading needs a level from 1 to 3.");
 
     let after = get_workspace_snapshot_impl(&state)

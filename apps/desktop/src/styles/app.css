@@ -4396,6 +4396,550 @@ kbd {
 }
 
 /*
+ * Live collaboration (Stage 6f). Each person's colour comes from a hue derived
+ * from their Automerge actor (`--peer-hue`, set inline), so it is the same on
+ * every computer. Carets and avatars go semi-transparent after IDLE_AFTER_MS
+ * (4 s) without activity, so a resting caret never hides what is under it.
+ */
+.live-avatar,
+.remote-caret,
+.remote-selection,
+.outline-peer-dot,
+.live-notice,
+.follow-banner {
+  --peer: oklch(0.58 0.15 var(--peer-hue, 200));
+  --peer-soft: oklch(0.58 0.15 var(--peer-hue, 200) / 0.18);
+  --peer-ink: var(--accent-ink);
+}
+
+[data-theme="dark"] .live-avatar,
+[data-theme="dark"] .remote-caret,
+[data-theme="dark"] .remote-selection,
+[data-theme="dark"] .outline-peer-dot,
+[data-theme="dark"] .live-notice,
+[data-theme="dark"] .follow-banner {
+  --peer: oklch(0.76 0.13 var(--peer-hue, 200));
+  --peer-soft: oklch(0.76 0.13 var(--peer-hue, 200) / 0.2);
+}
+
+/* The live dot: steady when connected, breathing while joining. */
+.live-dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success-dot);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--success-dot) 22%, transparent);
+}
+
+.live-dot[data-joining="true"] {
+  background: var(--warning-ink);
+  animation: weft-live-breathe 1.4s var(--ease-out) infinite;
+}
+
+@keyframes weft-live-breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* Avatars */
+.live-avatar {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--peer);
+  color: var(--peer-ink);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  box-shadow: 0 0 0 2px var(--chrome-bg);
+  transition:
+    background-color 600ms var(--ease-out),
+    color 600ms var(--ease-out),
+    box-shadow var(--transition-fast);
+}
+
+.live-avatar--sm {
+  width: 20px;
+  height: 20px;
+  font-size: 9px;
+}
+
+/* Idle: a muted, still opaque fill, so overlapping avatars never show through each other. */
+.live-avatar[data-idle="true"] {
+  background: color-mix(in oklch, var(--peer) 42%, var(--chrome-bg));
+  color: color-mix(in oklch, var(--peer-ink) 70%, var(--chrome-bg));
+}
+
+.live-avatar[data-typing="true"] {
+  box-shadow: 0 0 0 2px var(--chrome-bg), 0 0 0 3.5px var(--peer);
+}
+
+.live-avatar--more {
+  background: var(--surface-sunken);
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+}
+
+.live-avatar-stack {
+  display: inline-flex;
+  align-items: center;
+}
+
+.live-avatar-stack > .live-avatar + .live-avatar {
+  margin-left: -6px;
+}
+
+/* Title bar */
+.live-title-control {
+  position: relative;
+  display: inline-flex;
+}
+
+.live-go-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.live-presence-btn {
+  gap: 8px;
+  padding: 0 8px;
+}
+
+.live-count {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.live-queued-pip {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warning-ink);
+}
+
+.live-panel {
+  position: fixed;
+  z-index: 110;
+  width: 320px;
+  max-width: calc(100vw - 16px);
+  padding: 12px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-popover);
+  color: var(--ink-primary);
+  box-shadow: var(--shadow-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  outline: none;
+  transform-origin: top right;
+  animation: weft-pop-in var(--dur-menu) var(--ease-out);
+}
+
+.live-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.live-panel-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.live-panel-meta {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.live-panel-empty,
+.live-panel-queued {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
+.live-panel-queued {
+  display: flex;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--warning-bg);
+  color: var(--warning-ink);
+}
+
+.live-panel-queued svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.live-member-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(320px, 50vh);
+  overflow-y: auto;
+}
+
+.live-member {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 4px;
+  border-radius: var(--radius-sm);
+}
+
+.live-member .live-avatar {
+  box-shadow: none;
+}
+
+.live-member .live-avatar[data-typing="true"] {
+  box-shadow: 0 0 0 1.5px var(--surface-popover), 0 0 0 3px var(--peer);
+}
+
+.live-member-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.live-member-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.live-member-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.live-path {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.live-path::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-faint);
+}
+
+.live-path[data-path="lan"]::before,
+.live-path[data-path="direct"]::before {
+  background: var(--success-dot);
+}
+
+.live-path[data-path="relay"]::before {
+  background: var(--warning-ink);
+}
+
+.live-follow-btn[aria-pressed="true"] {
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+
+.live-panel-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* Sidebar */
+.doc-live-mark {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.outline-peers {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+}
+
+.outline-peer-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--peer);
+  box-shadow: 0 0 0 1.5px var(--chrome-bg);
+}
+
+.outline-peer-dot[data-typing="true"] {
+  animation: weft-live-typing 1.1s var(--ease-out) infinite;
+}
+
+@keyframes weft-live-typing {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.35);
+  }
+}
+
+.outline-peer-more {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-muted);
+}
+
+/* Carets, in the body (ProseMirror widgets) and the title (an overlay). */
+.remote-caret {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  height: 1.15em;
+  margin: 0 -1px;
+  vertical-align: text-bottom;
+  border-left: 2px solid var(--peer);
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 600ms var(--ease-out);
+}
+
+.remote-caret-label {
+  position: absolute;
+  bottom: 100%;
+  left: -2px;
+  padding: 1px 5px;
+  border-radius: 4px 4px 4px 0;
+  background: var(--peer);
+  color: var(--peer-ink);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  font-style: normal;
+  line-height: 1.35;
+  letter-spacing: 0;
+  white-space: nowrap;
+  transform-origin: bottom left;
+  transition:
+    opacity 600ms var(--ease-out),
+    transform 600ms var(--ease-out);
+}
+
+.remote-caret.is-idle {
+  opacity: 0.4;
+}
+
+.remote-caret.is-idle .remote-caret-label {
+  opacity: 0.55;
+  transform: scale(0.88);
+}
+
+.remote-selection {
+  background: var(--peer-soft);
+  border-radius: 2px;
+  transition: background-color 600ms var(--ease-out);
+}
+
+.remote-selection.is-idle {
+  background: color-mix(in srgb, var(--peer-soft) 45%, transparent);
+}
+
+.title-carets {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -8px;
+  right: 0;
+  padding: 0 8px;
+  overflow: visible;
+  clip-path: inset(-24px 0 0 0);
+  color: transparent;
+  pointer-events: none;
+  user-select: none;
+  font-family: var(--font-document-display);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 44px;
+  letter-spacing: -0.01em;
+  word-spacing: var(--document-word-spacing);
+  white-space: pre;
+}
+
+.title-carets-inner {
+  display: inline-block;
+}
+
+.title-carets .remote-caret {
+  height: 30px;
+  vertical-align: middle;
+}
+
+/* Following someone */
+.follow-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 6px 6px 6px 12px;
+  border-radius: var(--radius-md);
+  background: var(--peer-soft);
+  color: var(--ink-primary);
+  font-size: 13px;
+  animation: weft-fade-in var(--dur-enter) var(--ease-out);
+}
+
+.follow-banner svg {
+  color: var(--peer);
+}
+
+.follow-banner > span {
+  flex: 1;
+}
+
+/* Notices */
+.live-notices {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 100;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.live-notice {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 380px;
+  padding: 8px 8px 8px 12px;
+  border-radius: var(--radius-md);
+  border-left: 3px solid var(--peer);
+  background: var(--surface-popover);
+  color: var(--ink-primary);
+  box-shadow: var(--shadow-popover);
+  font-size: 13px;
+  animation: weft-notice-in var(--dur-enter) var(--ease-out);
+}
+
+@keyframes weft-notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.live-notice-icon {
+  display: inline-flex;
+  color: var(--peer);
+}
+
+.live-notice-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.live-notice-note {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  color: var(--ink-secondary);
+}
+
+.live-notice-doc {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.live-notice-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.live-notice-close:hover {
+  background: var(--surface-hover);
+  color: var(--ink-primary);
+}
+
+/* Invite and join */
+.live-code-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.live-code {
+  flex: 1;
+  height: auto;
+  min-height: 64px;
+  padding: 8px 10px;
+  resize: none;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.45;
+  word-break: break-all;
+}
+
+.live-invite-footer {
+  justify-content: flex-end;
+}
+
+.live-invite-footer > :first-child {
+  margin-right: auto;
+}
+
+.live-join-preview {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-secondary);
+}
+
+/*
  * Reduced motion. App.tsx resolves Settings → Accessibility → Motion (or the OS
  * setting) into data-motion; the media query covers the moment before it runs.
  */

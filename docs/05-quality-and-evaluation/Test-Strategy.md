@@ -34,11 +34,12 @@ related:
   - "[[Evaluation-Results]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
+  - "[[ADR-0011-Live-Collaboration-over-iroh]]"
 ---
 
 # Test Strategy
 
-> **Status:** `Proposed` (Defines Weft's five-tier verification pyramid, workspace quality gates, and exhaustive `TEST-001`..`TEST-059` traceability matrix covering 100% of `FR-001`..`FR-036`, `NFR-001`..`NFR-012`, and `AC-001`..`AC-051` ahead of Stage 6 implementation `WBS-5.1`–`WBS-5.7` and Stage 7 execution `WBS-6.1`–`WBS-6.5`.)
+> **Status:** `Proposed` (Defines Weft's five-tier verification pyramid, workspace quality gates, and exhaustive `TEST-001`..`TEST-066` traceability matrix covering 100% of `FR-001`..`FR-046`, `NFR-001`..`NFR-015`, and `AC-001`..`AC-064` ahead of Stage 6 implementation `WBS-5.1`–`WBS-5.8` and Stage 7 execution `WBS-6.1`–`WBS-6.5`.)
 
 Weft's test architecture leverages the strict core/UI separation established in [[Architecture-Overview]] and [[Component-Design]]: all domain, CRDT, projection, diff, attribution, and local-store logic is verifiable headlessly in `crates/weft-core` and `crates/weft-eval` without instantiating Tauri, while network framing (`crates/weft-sync`), desktop IPC (`apps/desktop`), and human evaluation (`OQ-05`) occupy isolated outer verification tiers.
 
@@ -84,9 +85,9 @@ Every Stage 6 pull request / task commit and Stage 7 release freeze enforces the
 
 ---
 
-## 3. Master Verification & Test Traceability Matrix (`TEST-001`..`TEST-059`)
+## 3. Master Verification & Test Traceability Matrix (`TEST-001`..`TEST-066`)
 
-`TEST-001`..`TEST-032` map 1:1 to `FR-001`..`FR-032` (`AC-001`..`AC-032`), `TEST-033`..`TEST-044` map 1:1 to `NFR-001`..`NFR-012` (`AC-033`..`AC-044`), and `TEST-045`..`TEST-048` bind cross-cutting Stage 3 ADR edge cases (`H_A || H_C` multi-peer DAGs, `ServiceSyncSession` lock-free concurrency, `SyncTurnIdle` mutual-quiescence wire protocol, and equal-key/`Author` corner cases). `TEST-049`..`TEST-053` (Stage 6d) verify `FR-033` and `FR-034` (`AC-045`..`AC-047`). `TEST-054`..`TEST-059` (Stage 6e) verify the amended `FR-006` (`AC-006`), `FR-035` and `FR-036` (`AC-048`..`AC-051`).
+`TEST-001`..`TEST-032` map 1:1 to `FR-001`..`FR-032` (`AC-001`..`AC-032`), `TEST-033`..`TEST-044` map 1:1 to `NFR-001`..`NFR-012` (`AC-033`..`AC-044`), and `TEST-045`..`TEST-048` bind cross-cutting Stage 3 ADR edge cases (`H_A || H_C` multi-peer DAGs, `ServiceSyncSession` lock-free concurrency, `SyncTurnIdle` mutual-quiescence wire protocol, and equal-key/`Author` corner cases). `TEST-049`..`TEST-053` (Stage 6d) verify `FR-033` and `FR-034` (`AC-045`..`AC-047`). `TEST-054`..`TEST-059` (Stage 6e) verify the amended `FR-006` (`AC-006`), `FR-035` and `FR-036` (`AC-048`..`AC-051`). `TEST-060`..`TEST-066` (Stage 6f) verify `FR-037`..`FR-046` and `NFR-013`..`NFR-015` (`AC-052`..`AC-064`); the cross-network behaviour of `AC-052` and the Stage 7 measurements of `AC-063`/`AC-064` are outside the automated suites (§5).
 
 | Test ID | Test Suite / Target Path | Tier & Method | Mapped Reqs & ACs | WBS / Milestone | Observable Oracle / Pass Condition |
 |---|---|---|---|---|---|
@@ -149,10 +150,17 @@ Every Stage 6 pull request / task commit and Stage 7 release freeze enforces the
 | **TEST-057** | `crates/weft-core/tests/semantic_diff_tests.rs` (formatting) + `weft-eval` diff-accuracy corpus Category H (`SC-H01`..`SC-H05`) | Unit + Oracle | `FR-036`, `FR-025`, `FR-027`, `FR-028`, `NFR-006`, `AC-051`, `AC-038` | `WBS-5.7` (`M7a.2`) | Bolding, block type changes and list indents set `formatting_changed`; new formatted text and deleted formatted text do not; formatting-only entries have equal plain excerpts; own formatting is excluded; Category H scores on the unchanged five labels with a `formatting_changed` auxiliary oracle and leaves Categories A–G unchanged. |
 | **TEST-058** | `apps/desktop/src/__tests__/rich_text.test.ts` + `rich_body_editor.test.tsx` + `review_and_sync.test.tsx` + `apps/desktop/src-tauri/tests/ipc_smoke_tests.rs` + `crates/weft-core/tests/rich_text_tests.rs` (shared fixtures) | Unit + Desktop Integration | `FR-035`, `FR-036`, `NFR-008`, `AC-048`, `AC-051` | `WBS-5.7` (`M7a.2`) | `richText.ts` blocks ↔ ProseMirror JSON round-trips every fixture (nested lists, quotes, headings, marks, hard breaks) and its plain projection and offsets match the shared `weft-core` fixtures; toolbar buttons and shortcuts apply and report formats (`aria-pressed`); edits reach `edit_node_body_blocks`; the review card shows "Formatting changed"; the IPC command round-trips with redacted errors. |
 | **TEST-059** | `rich_text_tests.rs` (link validation) + `apps/desktop/src/__tests__/links.test.tsx` + `capabilities/default.json` inspection | Unit + Desktop Integration + Static | `FR-035`, `NFR-010`, `AC-050` | `WBS-5.7` (`M7a.2`) | Only `http`, `https` and `mailto` targets are accepted by the link field and by `weft-core`; a plain click on a link does not call the opener; Ctrl/Cmd+click calls `openUrl` with the stored target; the browser preview uses `window.open` with `noopener`; the capability scopes `opener:allow-open-url` to `http://*`, `https://*` and `mailto:*`. |
+| **TEST-060** | `crates/weft-core/tests/live_and_merge_tests.rs` + `body_merge.rs` unit tests | Unit + Integration | `FR-040`, `FR-044`, `NFR-001`, `AC-055`, `AC-059` | `WBS-5.8` (`M7a.3`) | A join through the live steps receives the document and starts with nothing to review; a stale editor write keeps a collaborator's concurrent edit and returns the merged body; an up-to-date write returns nothing to apply; live commits stay in memory until `persist_live`; body cursors follow concurrent inserts; an abandoned join leaves no document. |
+| **TEST-061** | `crates/weft-sync/tests/live_tests.rs` + `live::wire` / `live::invite` unit tests (loopback, `LiveRelay::Disabled`) | Integration (two and three live nodes) | `FR-037`, `FR-038`, `FR-040`, `FR-043`, `NFR-013`, `AC-052`, `AC-053`, `AC-055`, `AC-058`, `AC-062` | `WBS-5.8` (`M7a.3`) | A join copies the document and edits flow both ways into each other's digest without a manual sync; three peers form a mesh from one invite and converge; a wrong secret is rejected and leaves nothing; presence survives concurrent edits and checkpoint notes arrive as activity and in the digest; a reset invite locks out the old code. Repeated 30 times without a failure during development. |
+| **TEST-062** | `apps/desktop/src-tauri/tests/live_ipc_tests.rs` | Desktop Integration (two `AppState`s) | `FR-037`..`FR-039`, `FR-043`..`FR-046`, `NFR-014`, `AC-052`..`AC-054`, `AC-058`..`AC-061`, `AC-063` | `WBS-5.8` (`M7a.3`) | Go live, preview and join over the commands; a typed edit reaches the other side in under 600 ms on loopback, emits `doc_changed` and appears in its digest; a stale-base write merges; presence reaches the other side and a checkpoint notice with its note reaches its webview; a restart resumes the same endpoint id, port and secret so the old invite works; an inbound on-demand LAN sync emits `weft://sync-applied`. |
+| **TEST-063** | `apps/desktop/src/__tests__/live.test.tsx` (identity, live store, local presence, caret offsets) | Unit (Vitest) | `FR-040`..`FR-042`, `NFR-015`, `AC-055`..`AC-057`, `AC-064` | `WBS-5.8` (`M7a.3`) | First names, initials and hues are stable; a caret is idle after 4 s; the store follows engine events, caps notices at four and stops following someone who leaves; outline presence compares equal unless someone changes section or typing; presence is sent only for live documents, at most once per 50 ms, with typing; document positions map to plain offsets and back. |
+| **TEST-064** | `live.test.tsx` (remote carets in `BodyEditor`) | Desktop Integration (Vitest + TipTap) | `FR-040`, `AC-055` | `WBS-5.8` (`M7a.3`) | Each collaborator's caret shows their first name, a selection highlights its text, an idle caret has the idle class, carets are `aria-hidden` and not part of the document text, and the local caret is reported as plain offsets. |
+| **TEST-065** | `live.test.tsx` (the app, live) | Desktop Integration (Vitest) | `FR-039`, `FR-041`..`FR-043`, `FR-045`, `NFR-015`, `AC-054`, `AC-056`..`AC-058`, `AC-060`, `AC-064` | `WBS-5.8` (`M7a.3`) | The title bar shows people and the panel their paths and Follow; a live change fetches `get_projected_tree` and `compute_digest` without `get_workspace_snapshot`; a checkpoint raises a notice with its note; an inbound on-demand sync reloads the workspace. |
+| **TEST-066** | `live.test.tsx` (Go live, invite, merged save) + updated `workspace.test.tsx` / `review_and_sync.test.tsx` | Desktop Integration (Vitest) | `FR-037`, `FR-038`, `FR-044`, `AC-052`, `AC-053`, `AC-059` | `WBS-5.8` (`M7a.3`) | Go live opens the invite dialog with a copyable code; a body save sends the editor's base and shows the merged body returned; existing flows send `base` with body saves and list "Go live…" in the document menu. |
 
 ---
 
-## 4. Risk-to-Test Coverage Mapping (`RISK-01`..`RISK-14`)
+## 4. Risk-to-Test Coverage Mapping (`RISK-01`..`RISK-18`)
 
 | Risk ID ([[Risk-Register]]) | Primary Mitigating Tests (`TEST-*`) | Stage Gate |
 |---|---|---|
@@ -170,3 +178,20 @@ Every Stage 6 pull request / task commit and Stage 7 release freeze enforces the
 | `RISK-12` (Log privacy / identity trust limits) | `TEST-015`, `TEST-028`, `TEST-039`, `TEST-042`, `TEST-048` | `M5`–`M7c` |
 | `RISK-13` (Accidental local document deletion) | `TEST-052`, `TEST-053` | `M7a.1` |
 | `RISK-14` (Rich-text scope growth before Stage 7) | `TEST-054`..`TEST-059`, `TEST-040` | `M7a.2` |
+| `RISK-15` (Relay metadata and reachability) | `TEST-061` (relays off), manual two-computer check | `M7a.3`, `M7b` |
+| `RISK-16` (Invite code leakage) | `TEST-061`, `TEST-062` (wrong secret, reset invite) | `M7a.3` |
+| `RISK-17` (Full-mesh growth) | `TEST-061` (three-peer mesh), `TEST-063`, `TEST-065`; Stage 7 room-scale measurement | `M7a.3`, `M7b` |
+| `RISK-18` (Live work and the study condition) | `TEST-060`..`TEST-066`, `TEST-040`, `TEST-044` (documents not live) | `M7a.3`, `M7b` |
+
+---
+
+## 5. Stage 6f Live Collaboration: What the Automated Suites Do Not Cover
+
+The live tests run on loopback with relays disabled, so the gate never needs the internet (`NFR-013`, [[Definition-of-Done]]). Not covered by them, and checked manually before the Stage 6 baseline is re-recorded, with results written to [[Development-Log]]:
+
+1. Two computers on one LAN: Go live, join, type in the same section from both, carets and idle fade, people panel shows "Local network".
+2. Two computers on different networks: join through the relay ("Relay"), then a direct path if hole punching succeeds ("Direct").
+3. One member offline for a while, editing, then back: their edits arrive and the queued-edit count returns to zero.
+4. A restart of the inviter: the old invite still works.
+
+Latency per path and room-scale traffic, CPU and memory (`NFR-014`, `NFR-015`) are Stage 7 measurements in [[Performance-Evaluation]]; nothing is reported before they are run.
