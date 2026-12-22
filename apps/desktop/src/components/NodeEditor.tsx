@@ -29,12 +29,21 @@ import { followedIn, peersIn, samePresence, setFollowing, useLive } from "../liv
 import { localPresence } from "../live/presence";
 import { usePaneDomId, usePaneId } from "../panes/paneDom";
 import { blocksEqual, bodyBlocksOf } from "../richText";
-import type { BodyBlock, DocumentId, NodeId, ProjectedNode, ProjectedTree } from "../types/ipc";
+import { sectionChanges } from "../sectionChanges";
+import type {
+  BodyBlock,
+  DiffEntry,
+  DocumentId,
+  NodeId,
+  ProjectedNode,
+  ProjectedTree,
+} from "../types/ipc";
 import { BodyEditor } from "./BodyEditor";
 import { menuPositionFromEvent, useContextMenu } from "./ContextMenu";
 import { FieldHighlights } from "./FindHighlights";
 import { ParentPicker, type ParentOption } from "./ParentPicker";
 import { Presence } from "./Presence";
+import { SectionChangesBar } from "./SectionChangesBar";
 import { useCutOff } from "./useCutOff";
 import { buildSectionMenu, type SectionMenuActions } from "./sectionMenu";
 
@@ -74,6 +83,8 @@ export interface NodeEditorProps {
   sectionMenuActions?: SectionMenuActions;
   /** Find-in-document highlights for the selected section. */
   find?: FindHighlight | null;
+  /** Changes to show in the section, asked for with the digest's "Go to section". */
+  changes?: { entry: DiffEntry; nonce: number; onHide: () => void } | null;
   /** Where the save state shows: the pane's header, outside the scrolling page. */
   saveSlot?: HTMLElement | null;
 }
@@ -217,6 +228,7 @@ function NodeEditorDetail({
   onEditorCommandHandled,
   sectionMenuActions,
   find,
+  changes = null,
   saveSlot,
 }: NodeEditorDetailProps) {
   const domId = usePaneDomId();
@@ -295,7 +307,36 @@ function NodeEditorDetail({
     reportCaret("title", backward ? end : start, backward ? start : end);
   }
 
+  // What changed here since the last review, marked until the user writes: the
+  // marks are for reading, and would be wrong about text typed after them.
+  const changedEntry = changes?.entry ?? null;
+  const marked = useMemo(
+    () => (changedEntry ? sectionChanges(changedEntry, node, tree) : null),
+    [changedEntry, node, tree]
+  );
+  const changesNonce = changes?.nonce ?? null;
+  const changesAtTop = marked !== null && (marked.title || marked.place);
+  useEffect(() => {
+    if (changesNonce === null || !changesAtTop) return;
+    const page = titleInputRef.current?.closest(".node-editor");
+    if (page) page.scrollTop = 0;
+    // Once for each "Go to section", not whenever the digest is refreshed.
+  }, [changesNonce]);
+  const bodyMarks = useMemo(
+    () =>
+      marked && changesNonce !== null
+        ? {
+            ranges: marked.ranges,
+            bodyLength: marked.bodyLength,
+            nonce: changesNonce,
+            scroll: !changesAtTop,
+          }
+        : null,
+    [marked, changesNonce, changesAtTop]
+  );
+
   function noteTyping() {
+    changes?.onHide();
     localPresence.typed();
     if (followPeerId) setFollowing(null);
   }
@@ -571,7 +612,14 @@ function NodeEditorDetail({
   const sectionMenuOwner = `editor-more:${node.id}`;
 
   return (
-    <div className="node-editor" data-doc-id={docId} onContextMenu={handleEditorContextMenu}>
+    <div
+      className="node-editor"
+      data-doc-id={docId}
+      onContextMenu={handleEditorContextMenu}
+      onKeyDown={(event) => {
+        if (changes && event.key === "Escape" && !event.defaultPrevented) changes.onHide();
+      }}
+    >
       {saveSlot &&
         createPortal(
           <SaveState
@@ -590,7 +638,11 @@ function NodeEditorDetail({
           <label htmlFor={domId("node-title-input")} className="sr-only">
             Node title
           </label>
-          <span className="editor-title-field" data-find={find ? "true" : undefined}>
+          <span
+            className="editor-title-field"
+            data-find={find ? "true" : undefined}
+            data-changed={marked?.title ? marked.notes[0].key : undefined}
+          >
             {find && (
               <FieldHighlights
                 fieldRef={titleInputRef}
@@ -652,7 +704,7 @@ function NodeEditorDetail({
         )}
 
         <div className="editor-toolbar" role="toolbar" aria-label="Node structure controls">
-          <div className="editor-parent-control">
+          <div className="editor-parent-control" data-changed={marked?.place ? "true" : undefined}>
             <span id={domId("node-parent-label")}>Parent</span>
             <ParentPicker
               id={domId("node-parent-select")}
@@ -844,6 +896,7 @@ function NodeEditorDetail({
             onChange={(next) => void handleBodyChange(next)}
             placeholder="Write this section"
             find={find ? { query: find.query, current: findBodyCurrent } : null}
+            changes={bodyMarks}
             remoteCarets={bodyPeers}
             followPeerId={followPeerId}
             onCaret={(anchor, head) => reportCaret("body", anchor, head)}
@@ -918,6 +971,7 @@ function NodeEditorDetail({
           </div>
         </form>
       </div>
+      {marked && changes && <SectionChangesBar changes={marked} onHide={changes.onHide} />}
     </div>
   );
 }

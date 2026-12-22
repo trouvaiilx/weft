@@ -801,9 +801,17 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
       name: /review digest/i,
     });
 
-    // Clicking a live node jumps editor selection and expands ancestor in tree
+    // Opening a row shows its details and leaves the editor where it is.
+    const titleBefore = screen.getByLabelText<HTMLInputElement>(/node title/i).value;
+    expect(titleBefore).not.toBe("Attribution Guarantee");
+    const liveRow = within(digestPanel).getByRole("button", { name: /attribution guarantee/i });
+    fireEvent.click(liveRow);
+    expect(liveRow).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByLabelText(/node title/i)).toHaveValue(titleBefore);
+
+    // Its button jumps editor selection and expands ancestor in tree
     fireEvent.click(
-      within(digestPanel).getByRole("button", { name: /attribution guarantee/i })
+      within(liveRow.closest("li") as HTMLElement).getByRole("button", { name: /go to section/i })
     );
     await waitFor(() => {
       expect(screen.getByLabelText(/node title/i)).toHaveValue("Attribution Guarantee");
@@ -1145,7 +1153,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
         docId="doc-a"
         digest={digestA}
         tree={null}
-        onSelectNode={() => {}}
+        onGoToSection={() => {}}
         onInspectTombstone={() => {}}
         onMarkReviewed={onMark}
       />
@@ -1158,7 +1166,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
         docId="doc-b"
         digest={digestB}
         tree={null}
-        onSelectNode={() => {}}
+        onGoToSection={() => {}}
         onInspectTombstone={() => {}}
         onMarkReviewed={onMark}
       />
@@ -1292,7 +1300,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
         docId="doc-f"
         digest={digest}
         tree={null}
-        onSelectNode={() => {}}
+        onGoToSection={() => {}}
         onInspectTombstone={() => {}}
         onMarkReviewed={async () => {}}
       />
@@ -1313,7 +1321,13 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
     expect(within(both).getByText("Old words.")).toBeInTheDocument();
     expect(within(both).getByText("New words.")).toBeInTheDocument();
 
-    // Still one of the five categories: the Edit filter shows both rows.
-    expect(screen.getAllByText("Edited").length).toBeGreaterThanOrEqual(2);
+    // Still one of the five categories, and the row says which of the two changed.
+    expect(screen.getByRole("button", { name: /styled only/i })).toHaveTextContent("Formatted");
+    expect(screen.getByRole("button", { name: /styled and edited/i })).toHaveTextContent(
+      "Edited, formatted"
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^edit\b/i }));
+    expect(screen.getByRole("button", { name: /styled only/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /styled and edited/i })).toBeInTheDocument();
   });
 });

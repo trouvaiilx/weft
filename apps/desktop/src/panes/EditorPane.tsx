@@ -9,6 +9,7 @@ import {
 } from "react";
 import type { MenuEntry } from "../components/ContextMenu";
 import { NodeEditor, type NodeEditorProps } from "../components/NodeEditor";
+import { announce } from "../components/LiveAnnouncer";
 import { DRAWER_PANEL, PanelResizer } from "../components/PanelResizer";
 import { Presence } from "../components/Presence";
 import { ReviewDigestPanel, digestCount } from "../components/ReviewDigestPanel";
@@ -63,7 +64,7 @@ interface EditorPaneProps {
   getPaneMenu: () => MenuEntry[];
   /** Shown in place of the editor with no document open. */
   home: ReactNode;
-  editor: Omit<NodeEditorProps, "saveSlot">;
+  editor: Omit<NodeEditorProps, "saveSlot" | "changes">;
   /** `null` in `SilentMerge`, which has no digest. */
   digest: PaneDigestProps | null;
   liveControl: ReactNode;
@@ -144,6 +145,29 @@ export function EditorPane({
     }
   }
 
+  // "Go to section" shows what changed there, until the section is left. The
+  // entry is looked up each time: a newer digest brings newer changes with it,
+  // and marking them reviewed takes them away.
+  const [shownChange, setShownChange] = useState<{ section: string; nonce: number } | null>(null);
+  const changesHere = shownChange?.section === sectionKey;
+  useEffect(() => {
+    if (!changesHere) setShownChange(null);
+  }, [changesHere]);
+  const changedEntry =
+    changesHere && digest
+      ? digest.digest?.entries.find((entry) => entry.node_id === selectedNodeId)
+      : undefined;
+
+  function goToSection(nodeId: NodeId) {
+    digest?.onOpenSection(nodeId);
+    setShownChange((previous) => ({
+      section: `${docId}:${nodeId}`,
+      nonce: (previous?.nonce ?? 0) + 1,
+    }));
+    announce(`${tree?.nodes[nodeId]?.title ?? "Section"} opened with its changes shown`);
+    if (compact) closePeek();
+  }
+
   function closePeek() {
     setPeeking(false);
     paneRef.current?.querySelector<HTMLElement>("[data-digest-toggle]")?.focus({ preventScroll: true });
@@ -203,7 +227,22 @@ export function EditorPane({
             onScrollCapture={rememberScroll}
             onPointerDownCapture={compact && peeking ? () => setPeeking(false) : undefined}
           >
-            {home ?? <NodeEditor key={docId ?? "no-doc"} {...editor} saveSlot={saveSlot} />}
+            {home ?? (
+              <NodeEditor
+                key={docId ?? "no-doc"}
+                {...editor}
+                saveSlot={saveSlot}
+                changes={
+                  changedEntry && shownChange
+                    ? {
+                        entry: changedEntry,
+                        nonce: shownChange.nonce,
+                        onHide: () => setShownChange(null),
+                      }
+                    : null
+                }
+              />
+            )}
             {children}
           </div>
           <Presence value={digestShown}>
@@ -216,10 +255,7 @@ export function EditorPane({
                     tree={tree}
                     overlay={compact}
                     onClose={closePeek}
-                    onSelectNode={(nodeId) => {
-                      digest.onOpenSection(nodeId);
-                      if (compact) setPeeking(false);
-                    }}
+                    onGoToSection={goToSection}
                     onInspectTombstone={digest.onInspectTombstone}
                     onMarkReviewed={digest.onMarkReviewed}
                     onRefreshDigest={digest.onRefresh}
