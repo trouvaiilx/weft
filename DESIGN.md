@@ -500,10 +500,20 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
 - **Each pane is its own view:** document, section, expanded outline rows, scroll position, Back and Forward history, find bar, and whether its digest is open. Two panes may show the same document; an edit in one shows in the other at once. The sidebar's outline always belongs to the focused pane.
 - **Focus:** with several panes, the focused one has its document name in primary ink over a `1px` accent line at the foot of its header; the others' names are muted. A single pane has neither, and no close button. Pressing or tabbing into a pane focuses it; `Ctrl+1` to `Ctrl+4` go to it in reading order.
 - **Dividers:** a hairline (`--border-strong`) in a `9px` hit strip, with the same hover, drag and focus treatment as the panel splitters. Drag, or focus and use the arrows (`Shift` for larger steps); `Enter` or a double-click makes the two sides even; `Esc` cancels a drag.
-- **Pane header controls:** a split glyph (`Split view`) for a single pane; `⋯` (`Pane options`) and `✕` once there are several. The menu holds Split right/down, Move left/right/up/down, Close pane, Close other panes and Reopen closed pane, and also opens with a right-click on the header.
+- **Pane header controls:** a split glyph (`Split view`) for a single pane. Once there are several, each header starts with a six-dot grip (`Pane options`: drag to move the pane, click for its menu) and ends with `✕`. The menu holds Split right/down, Move left/right/up/down, Close pane, Close other panes and Reopen closed pane, and also opens with a right-click on the header.
 - **Narrow panes:** under `420px` a header keeps the path, the digest switch, the menu and closing; the idle save tick and `Go live` step aside (errors and live sessions never do).
 - **Shortcuts:** `Ctrl+\` split right, `Ctrl+Shift+\` split down, `Ctrl+Shift+W` close, `Ctrl+Shift+T` reopen. Every change to the layout is announced in a polite live region.
 - **Kept between launches** in `localStorage` as `weft.panes`; documents deleted since are left out.
+- **Open in Split View** is in every document's and section's menu. It splits the focused pane along its longer side and leaves the keyboard on the row. If another pane shows the item already, that pane becomes the active one and flashes its outline once (`700ms`). With four panes, or no room, the item stays visible, dimmed, with the reason under it.
+
+### Dragging into split view
+- **What can be dragged:** a document or outline row from the sidebar, and a pane by its grip. A drag starts after `5px`; less is a click. Touch keeps scrolling instead.
+- **Source:** the row stays in place, emptied, with a dashed outline, so the list never moves. A pane being moved dims behind a dashed outline.
+- **Chip:** a small popover beside the pointer names what is dragged and what letting go would do (`Split`, `Open here`, `Move here`, `Swap`). It changes sides at the window's right edge.
+- **No target yet:** a `72px` dashed square in the middle of every pane that can take a drop.
+- **Target:** one rounded outline (`--drop-edge`, `1.5px`) with a light fill (`--drop-fill`), drawn exactly where the pane will be. It is a single element that slides from region to region (`180ms`); it never disappears and reappears inside the editor area. The nearest side of the pane under the pointer splits it; the middle opens there, or swaps two panes. A side with no room falls back to the middle.
+- **Ending:** `Esc`, letting go outside the panes, or the window losing focus puts everything back. A drop focuses the pane. A moved pane keeps its caret, scroll and undo, and replays no entrance.
+- **Without a pointer:** everything here is also in the menus and shortcuts above.
 
 ### Live collaboration (Stage 6f)
 Shown only for a document that is live; nothing here renders, and no presence is sent, for any other document.

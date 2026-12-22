@@ -1,5 +1,5 @@
-import { useMemo, type ReactNode, type Ref } from "react";
-import { ChevronRight, MoreHorizontal, PanelRight, SquareSplitHorizontal, X } from "lucide-react";
+import { useMemo, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from "react";
+import { ChevronRight, GripVertical, PanelRight, SquareSplitHorizontal, X } from "lucide-react";
 import {
   ariaShortcut,
   formatShortcut,
@@ -44,6 +44,8 @@ interface PaneHeaderProps {
   split: boolean;
   /** Splitting, moving and closing. */
   getPaneMenu: () => MenuEntry[];
+  /** A press on the grip, which may become a drag. */
+  onDragPane: (event: ReactPointerEvent<HTMLElement>) => void;
   onClose: () => void;
 }
 
@@ -65,6 +67,7 @@ export function PaneHeader({
   dragsWindow,
   split,
   getPaneMenu,
+  onDragPane,
   onClose,
 }: PaneHeaderProps) {
   const domId = usePaneDomId();
@@ -72,6 +75,35 @@ export function PaneHeader({
   const dragRegion = dragsWindow ? "" : undefined;
   const menuOwner = domId("pane-menu");
   const steps = useMemo(() => pathTo(tree, selectedNodeId), [tree, selectedNodeId]);
+
+  /** Alone it splits; among others it is also the grip that moves the pane. */
+  const paneMenuButton = docId && (
+    <button
+      type="button"
+      className={split ? "header-btn pane-menu-btn pane-grip" : "header-btn pane-menu-btn"}
+      aria-label={split ? "Pane options" : "Split view"}
+      aria-haspopup="menu"
+      aria-expanded={openOwner === menuOwner}
+      data-tooltip={split ? "Drag to move, click for options" : "Split view"}
+      onPointerDown={split ? onDragPane : undefined}
+      onClick={(event) =>
+        openMenu({
+          label: "Pane options",
+          items: getPaneMenu(),
+          anchor: event.currentTarget,
+          align: split ? "start" : "end",
+          owner: menuOwner,
+          returnFocus: event.currentTarget,
+        })
+      }
+    >
+      {split ? (
+        <GripVertical size={16} aria-hidden="true" />
+      ) : (
+        <SquareSplitHorizontal size={16} aria-hidden="true" />
+      )}
+    </button>
+  );
 
   return (
     <div
@@ -87,6 +119,7 @@ export function PaneHeader({
         });
       }}
     >
+      {split && paneMenuButton}
       <nav className="pane-path" aria-label="Section path" data-tauri-drag-region={dragRegion}>
         <span
           className="pane-path-doc"
@@ -153,32 +186,7 @@ export function PaneHeader({
             )}
           </button>
         )}
-        {docId && (
-          <button
-            type="button"
-            className="header-btn pane-menu-btn"
-            aria-label={split ? "Pane options" : "Split view"}
-            aria-haspopup="menu"
-            aria-expanded={openOwner === menuOwner}
-            data-tooltip={split ? "Pane options" : "Split view"}
-            onClick={(event) =>
-              openMenu({
-                label: "Pane options",
-                items: getPaneMenu(),
-                anchor: event.currentTarget,
-                align: "end",
-                owner: menuOwner,
-                returnFocus: event.currentTarget,
-              })
-            }
-          >
-            {split ? (
-              <MoreHorizontal size={16} aria-hidden="true" />
-            ) : (
-              <SquareSplitHorizontal size={16} aria-hidden="true" />
-            )}
-          </button>
-        )}
+        {!split && paneMenuButton}
         {split && (
           <button
             type="button"

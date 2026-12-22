@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import type { EditorCommand } from "../App";
 import type { MenuEntry } from "../components/ContextMenu";
 import { FindBar, useDocumentFind } from "../components/FindBar";
@@ -29,6 +29,8 @@ export interface PaneActions {
   focusPane: (paneId: PaneId) => void;
   closePane: (paneId: PaneId) => void;
   getPaneMenu: (paneId: PaneId) => MenuEntry[];
+  /** A press on the pane's grip, which may become a drag. */
+  dragPane: (paneId: PaneId, event: ReactPointerEvent<HTMLElement>) => void;
   getHeaderMenu: (paneId: PaneId) => MenuEntry[];
   setDigestOpen: (paneId: PaneId, open: boolean) => void;
   setDigestWidth: (width: number | null) => void;
@@ -186,6 +188,7 @@ export const WorkspacePane = memo(function WorkspacePane({
       onActivate={() => actions.focusPane(paneId)}
       onClose={() => actions.closePane(paneId)}
       getPaneMenu={() => actions.getPaneMenu(paneId)}
+      onDragPane={(event) => actions.dragPane(paneId, event)}
       getHeaderMenu={() => actions.getHeaderMenu(paneId)}
       liveControl={
         <LiveTitleControl

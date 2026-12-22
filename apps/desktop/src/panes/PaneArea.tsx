@@ -49,15 +49,21 @@ export function PaneArea({ areaRef, layout, renderPane, onResize, children }: Pa
   const order = paneIds(layout);
 
   // Panes follow the reading order in the document too, for the Tab key. Moving
-  // an element there resets its scroll position, so it is put back.
+  // an element there resets its scroll position and plays its entrance again,
+  // so the first is put back and the second is skipped.
   const scrolled = useRef(new Map<Element, number>());
   const orderKey = order.join(" ");
+  const shownBefore = useRef(new Set<PaneId>());
   useLayoutEffect(() => {
+    for (const pane of areaRef.current?.querySelectorAll<HTMLElement>(":scope > .pane") ?? []) {
+      if (shownBefore.current.has(pane.dataset.paneId ?? "")) finishAnimations(pane);
+    }
+    shownBefore.current = new Set(orderKey.split(" "));
     for (const [element, top] of scrolled.current) {
       if (!element.isConnected) scrolled.current.delete(element);
       else if (element.scrollTop !== top) element.scrollTop = top;
     }
-  }, [orderKey]);
+  }, [areaRef, orderKey]);
 
   /** Places everything for a layout without React, while a divider is dragged. */
   function preview(next: PaneLayout) {
@@ -104,6 +110,13 @@ export function PaneArea({ areaRef, layout, renderPane, onResize, children }: Pa
       {children}
     </main>
   );
+}
+
+function finishAnimations(element: HTMLElement) {
+  for (const animation of element.getAnimations?.({ subtree: true }) ?? []) {
+    // A spinner has no end to go to.
+    if (animation.effect?.getComputedTiming().endTime !== Infinity) animation.finish();
+  }
 }
 
 function dividerStyle({ area, share, direction }: DividerRect): CSSProperties {

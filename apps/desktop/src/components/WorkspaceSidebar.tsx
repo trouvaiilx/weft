@@ -6,6 +6,7 @@ import {
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
   ArrowLeft,
@@ -59,6 +60,7 @@ import { LiveDocMark } from "../live/LiveUi";
 import { initials, peerStyle } from "../live/identity";
 import { liveStore } from "../live/liveStore";
 import { DocumentTree } from "./DocumentTree";
+import type { PaneTarget } from "../panes/workspace";
 import { buildSectionMenu, type SectionMenuActions } from "./sectionMenu";
 
 interface WorkspaceSidebarProps {
@@ -87,6 +89,10 @@ interface WorkspaceSidebarProps {
   onSelectNode: (nodeId: NodeId) => void;
   onCreateDocument: (title: string) => Promise<void>;
   onOpenDocument: (docId: DocumentId) => Promise<void>;
+  /** "Open in Split View" for a document, or a section of the open one. */
+  getSplitEntry: (target: PaneTarget) => MenuEntry;
+  /** A press on a row, which may become a drag into the editor area. */
+  onDragRow: (event: ReactPointerEvent<HTMLElement>, target: PaneTarget, title: string) => void;
   /** Saves a new document title; rejects with an `IpcError` the inline form shows. */
   onRenameDocument: (docId: DocumentId, title: string) => Promise<void>;
   /** Opens the delete confirmation; focus returns to `returnFocus` if it is cancelled. */
@@ -184,6 +190,8 @@ export function WorkspaceSidebar({
   onSelectNode,
   onCreateDocument,
   onOpenDocument,
+  getSplitEntry,
+  onDragRow,
   onRenameDocument,
   onRequestDeleteDocument,
   onAddRootNode,
@@ -345,6 +353,8 @@ export function WorkspaceSidebar({
       });
     }
     entries.push(
+      getSplitEntry({ docId: doc.doc_id, nodeId: null }),
+      { kind: "separator", id: "sep-open" },
       {
         id: "pin",
         label: isPinned ? "Unpin" : "Pin to top",
@@ -580,6 +590,9 @@ export function WorkspaceSidebar({
           aria-current={isActive ? "true" : undefined}
           aria-keyshortcuts={isMacPlatform() ? "F2 Meta+Backspace" : "F2 Delete"}
           onClick={() => onOpenDocument(doc.doc_id)}
+          onPointerDown={(event) =>
+            onDragRow(event, { docId: doc.doc_id, nodeId: null }, doc.title)
+          }
           onContextMenu={(event) => {
             event.preventDefault();
             openDocumentMenu(doc, event.currentTarget, event);
@@ -1013,6 +1026,11 @@ export function WorkspaceSidebar({
                   includeOpen: nodeId !== selectedNodeId,
                 })
               }
+              onDragNode={(event, nodeId) => {
+                if (!activeDocId) return;
+                const title = projectedTree.nodes[nodeId]?.title ?? "Section";
+                onDragRow(event, { docId: activeDocId, nodeId }, title);
+              }}
             />
           )}
         </div>

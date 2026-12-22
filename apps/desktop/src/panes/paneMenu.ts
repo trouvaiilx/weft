@@ -7,6 +7,7 @@ import {
   History,
   Rows2,
   Square,
+  SquareSplitHorizontal,
   X,
 } from "lucide-react";
 import type { MenuEntry } from "../components/ContextMenu";
@@ -41,6 +42,29 @@ const MOVES = [
 /** Why a pane cannot be split, for a menu item that says so rather than vanish. */
 export function splitRefusal(paneCount: number): string {
   return paneCount >= MAX_PANES ? "Four panes is the most" : "Not enough room";
+}
+
+/** "Open in Split View", for a document or a section in the sidebar. */
+export function buildOpenInSplit(options: {
+  /** Another pane shows it already, so that one is focused instead. */
+  alreadyOpen: boolean;
+  possible: boolean;
+  paneCount: number;
+  onSelect: () => void;
+}): MenuEntry {
+  const { alreadyOpen, possible, paneCount } = options;
+  return {
+    id: "open-split",
+    label: "Open in Split View",
+    icon: SquareSplitHorizontal,
+    disabled: !alreadyOpen && !possible,
+    description: alreadyOpen
+      ? "Already open: goes to its pane"
+      : possible
+        ? undefined
+        : splitRefusal(paneCount),
+    onSelect: options.onSelect,
+  };
 }
 
 /** Everything that can be done to a pane without a pointer. */

@@ -1786,6 +1786,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       .getAllByRole("menuitem")
       .map((item) => item.textContent);
     expect(labels).toEqual([
+      "Open in Split View",
       "Pin to top",
       "Rename…F2",
       "Share over LAN…",

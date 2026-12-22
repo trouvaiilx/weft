@@ -44,15 +44,19 @@ import type { DigestCommand } from "./panes/EditorPane";
 import { PaneArea, areaSize } from "./panes/PaneArea";
 import { WorkspacePane, sectionActionsFor, type PaneActions } from "./panes/WorkspacePane";
 import { step, type PaneLocation } from "./panes/history";
+import { PaneDropLayer } from "./panes/PaneDropLayer";
+import type { DropRegion } from "./panes/dropRegions";
 import {
   MAX_PANES,
   fits,
+  layoutRects,
   neighbourOf,
   paneIds,
   type PaneId,
   type PaneSide,
 } from "./panes/layout";
-import { buildPaneMenu } from "./panes/paneMenu";
+import { buildOpenInSplit, buildPaneMenu } from "./panes/paneMenu";
+import { usePaneDrag, type DragSource, type DropPlan } from "./panes/usePaneDrag";
 import {
   changeExpanded,
   closeOtherPanes,
@@ -1153,6 +1157,113 @@ export function App() {
     });
   }
 
+  /**
+   * Changes the panes to show a document or section: at once when the document
+   * is on screen already, else when its content is here.
+   */
+  async function openInPanes(target: PaneTarget, apply: (ws: PaneWorkspace) => PaneWorkspace) {
+    const view = viewsRef.current[target.docId];
+    if (!view) return openThen(target.docId, apply);
+    updatePanes((ws) => settleDocument(apply(ws), target.docId, view.projected_tree));
+  }
+
+  /** Another pane that shows this already: for a section, with it selected. */
+  function paneAlreadyOn({ docId, nodeId }: PaneTarget): PaneId | null {
+    const ws = panesRef.current;
+    const isOn = (id: PaneId) =>
+      ws.panes[id].docId === docId && (nodeId === null || placeOf(ws.panes[id]).selected === nodeId);
+    return paneIds(ws.layout).find((id) => id !== ws.focused && isOn(id)) ?? null;
+  }
+
+  /** The focused pane split along its longer side, else the other way. */
+  function splitBesideFocused(ws: PaneWorkspace, target: PaneTarget): PaneWorkspace | null {
+    const area = areaSize(paneAreaRef.current);
+    const rect = layoutRects(ws.layout).panes.get(ws.focused);
+    const tall = rect !== undefined && rect.height * area.height > rect.width * area.width;
+    const [first, second]: PaneSide[] = tall ? ["bottom", "right"] : ["right", "bottom"];
+    return trySplit(ws, ws.focused, first, target) ?? trySplit(ws, ws.focused, second, target);
+  }
+
+  function splitEntry(target: PaneTarget): MenuEntry {
+    return buildOpenInSplit({
+      alreadyOpen: paneAlreadyOn(target) !== null,
+      possible: splitBesideFocused(panesRef.current, target) !== null,
+      paneCount: paneIds(panesRef.current.layout).length,
+      // The keyboard stays on the row, to open more from there.
+      onSelect: () => {
+        const shown = paneAlreadyOn(target);
+        if (shown) {
+          updatePanes((ws) => focusPane(ws, shown));
+          paneAreaRef.current
+            ?.querySelector(`[data-pane-id="${shown}"]`)
+            ?.setAttribute("data-flash", "");
+          announce("Already open. Its pane is now the active one.");
+          return;
+        }
+        void openInPanes(target, (ws) => splitBesideFocused(ws, target) ?? ws).then(() =>
+          announce(`Opened in split view. ${paneIds(panesRef.current.layout).length} panes.`)
+        );
+      },
+    });
+  }
+
+  /** What dropping something on a pane, or on one side of it, does. */
+  function planDrop(source: DragSource, paneId: PaneId, region: DropRegion): DropPlan | null {
+    const ws = panesRef.current;
+    const here = layoutRects(ws.layout).panes.get(paneId);
+    if (!here) return null;
+
+    if (source.kind === "pane") {
+      const moved = source.paneId;
+      if (moved === paneId) return null;
+      const next = movePane(ws, moved, paneId, region);
+      if (!fits(ws.layout, next.layout, areaSize(paneAreaRef.current))) return null;
+      return {
+        rect: layoutRects(next.layout).panes.get(moved) ?? here,
+        label: region === "center" ? "Swap" : "Move here",
+        commit: () => {
+          updatePanes((current) => movePane(current, moved, paneId, region));
+          moveFocusTo(moved);
+          announce(region === "center" ? "Panes swapped." : "Pane moved.");
+        },
+      };
+    }
+
+    const { target } = source;
+    const open = (apply: (ws: PaneWorkspace) => PaneWorkspace, done: () => string) => () => {
+      void openInPanes(target, apply).then(() => {
+        moveFocusTo(panesRef.current.focused);
+        announce(done());
+      });
+    };
+    if (region === "center") {
+      return {
+        rect: here,
+        label: "Open here",
+        commit: open(
+          (current) => focusPane(showDocument(current, paneId, target), paneId),
+          () => `Opened ${source.title}.`
+        ),
+      };
+    }
+    const next = trySplit(ws, paneId, region, target);
+    if (!next) return null;
+    return {
+      rect: layoutRects(next.layout).panes.get(next.focused) ?? here,
+      label: "Split",
+      commit: open(
+        (current) => trySplit(current, paneId, region, target) ?? current,
+        () => `Opened ${source.title} in split view. ${paneIds(panesRef.current.layout).length} panes.`
+      ),
+    };
+  }
+
+  const paneDrag = usePaneDrag({
+    areaRef: paneAreaRef,
+    getLayout: () => panesRef.current.layout,
+    plan: planDrop,
+  });
+
   function paneMenu(paneId: PaneId): MenuEntry[] {
     const { layout } = panesRef.current;
     return buildPaneMenu({
@@ -1413,6 +1524,11 @@ export function App() {
     focusPane: (paneId) => updatePanes((ws) => focusPane(ws, paneId)),
     closePane: handleClosePane,
     getPaneMenu: paneMenu,
+    dragPane: (paneId, event) => {
+      const { docId } = panesRef.current.panes[paneId];
+      const title = documents.find((d) => d.doc_id === docId)?.title ?? "Empty pane";
+      paneDrag.begin(event, { kind: "pane", paneId, title });
+    },
     // A header along the window's top edge stands in for its title bar.
     getHeaderMenu: (paneId) => {
       const { docId } = panesRef.current.panes[paneId];
@@ -1543,7 +1659,14 @@ export function App() {
           onShowInvite={(docId) => void handleShowInvite(docId)}
           onStopLive={(docId) => void handleStopLive(docId)}
           canGoLive={Boolean(snapshot?.local_profile)}
-          sectionMenuActions={sectionActionsFor(paneActions, focused.id, focusedView, activeDocId)}
+          getSplitEntry={splitEntry}
+          onDragRow={(event, target, title) =>
+            paneDrag.begin(event, { kind: "open", target, title })
+          }
+          sectionMenuActions={{
+            ...sectionActionsFor(paneActions, focused.id, focusedView, activeDocId),
+            openInSplit: (nodeId) => splitEntry({ docId: activeDocId ?? "", nodeId }),
+          }}
           studyMode={studyMode}
           facetsByNodeId={facetsByNodeId}
         />
@@ -1584,7 +1707,11 @@ export function App() {
               />
             );
           }}
-        />
+        >
+          {paneDrag.source && (
+            <PaneDropLayer source={paneDrag.source} layout={panes.layout} refs={paneDrag.refs} />
+          )}
+        </PaneArea>
 
         {errorBanner && (
           <div className="workspace-alert" role="alert">
