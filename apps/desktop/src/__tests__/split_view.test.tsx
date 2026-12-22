@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { bodyEditorFor } from "../bodyEditorRegistry";
 import { liveStore, setFollowing } from "../live/liveStore";
+import { createFromHome, openFromHome } from "../test/home";
 
 /**
  * Split view through the whole app, over the browser preview's in-memory
@@ -38,8 +39,7 @@ async function openDocument(title: string) {
 
 async function start() {
   const view = render(<App />);
-  await screen.findByRole("tree", { name: "Document outline" });
-  await openDocument(SPEC);
+  await openFromHome(new RegExp(`^${SPEC}`));
   for (const item of within(outline()).getAllByRole("treeitem", { expanded: false })) {
     fireEvent.keyDown(item, { key: "ArrowRight" });
   }
@@ -221,7 +221,11 @@ describe("split view", () => {
     await openDocument(STUDY);
     first.unmount();
 
+    // A launch starts at home, which offers the split back.
     render(<App />);
+    const reopen = await screen.findByRole("button", { name: "Reopen last split view (2 panes)" });
+    expect(paneNames()).toEqual(["Home"]);
+    fireEvent.click(reopen);
     await waitFor(() => expect(paneNames()).toEqual([STUDY, SPEC]));
     expect(titleOf(panes()[1])).toMatch(/^2\. Post-Merge/);
     expect(focusedPane()).toBe(panes()[0]);
@@ -334,9 +338,7 @@ describe("panes and the rest of the app", () => {
   it("closes the panes of a deleted document and keeps the others", async () => {
     await start();
     const sidebar = screen.getByRole("complementary", { name: "Workspace" });
-    fireEvent.click(within(sidebar).getByRole("button", { name: "New document" }));
-    fireEvent.change(await within(sidebar).findByRole("textbox"), { target: { value: "Scratch" } });
-    fireEvent.submit(within(sidebar).getByRole("textbox").closest("form")!);
+    await createFromHome("Scratch");
     await waitFor(() => expect(paneNames()).toEqual(["Scratch"]));
 
     splitRight();

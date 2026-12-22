@@ -59,6 +59,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 
 import { plainBlocks, projectWrite } from "../richText";
 import { App } from "../App";
+import { openFromHome } from "../test/home";
 import { previewMock, resetPreviewMock } from "../api/previewMock";
 import { ReviewDigestPanel } from "../components/ReviewDigestPanel";
 import { PEER_REFRESH_MS } from "../components/LanSyncModal";
@@ -504,6 +505,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
   it("mounts ReviewDigestPanel ONLY in Review mode and hides it plus badges/provenance in SilentMerge", async () => {
     const fixture = buildRichReviewAndSyncFixture({ studyMode: "Review" });
     const { container } = render(<App />);
+    await openFromHome();
 
     const digestPanel = await screen.findByRole("complementary", {
       name: /review digest/i,
@@ -572,6 +574,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
   it("renders segmented provenance rails, all SemanticFacets, compound/conflict badge, Move trails, Edit excerpts, honest attribution, rationales, and facet filters", async () => {
     const fixture = buildRichReviewAndSyncFixture({ studyMode: "Review" });
     render(<App />);
+    await openFromHome();
 
     const digestPanel = await screen.findByRole("complementary", {
       name: /review digest/i,
@@ -739,6 +742,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
   it("titles the digest, opens every row at once, and moves between rows with the arrow keys", async () => {
     buildRichReviewAndSyncFixture({ studyMode: "Review" });
     render(<App />);
+    await openFromHome();
     const digestPanel = await screen.findByRole("complementary", { name: /review digest/i });
 
     // Header: the title, then the digest's own actions. Its switch is in the pane header.
@@ -791,6 +795,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
       divergedTreeHeads: true,
     });
     const { container } = render(<App />);
+    await openFromHome();
 
     const digestPanel = await screen.findByRole("complementary", {
       name: /review digest/i,
@@ -867,6 +872,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
     const fixture = buildRichReviewAndSyncFixture({ studyMode: "Review" });
     const baseImpl = invokeMock.getMockImplementation()!;
     render(<App />);
+    await openFromHome();
 
     await screen.findByRole("complementary", { name: /review digest/i });
 
@@ -1005,6 +1011,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
       return baseImpl(cmd, args);
     });
     render(<App />);
+    await openFromHome();
     await screen.findByRole("complementary", { name: /review digest/i });
     fireEvent.click(screen.getByRole("button", { name: /lan sync/i }));
     const lanDialog = await screen.findByRole("dialog", { name: /lan sync/i });
@@ -1186,7 +1193,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
           new_heads: returnEmptyHeads ? [] : ["newhash01"],
         } satisfies SyncSessionOutcome;
       }
-      if (cmd === "open_document") {
+      if (cmd === "open_document" && holdOpen) {
         return new Promise<void>((res) => {
           resolveOpenDoc = res;
         });
@@ -1194,8 +1201,11 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
       return baseImpl(cmd, args);
     });
 
+    let holdOpen = false;
     const appRender = render(<App />);
     void rerender;
+    await openFromHome();
+    holdOpen = true;
     await screen.findByRole("complementary", { name: /review digest/i });
     fireEvent.click(screen.getByRole("button", { name: /lan sync/i }));
     const lanDialog = await screen.findByRole("dialog", { name: /lan sync/i });

@@ -15,7 +15,6 @@ import {
   Check,
   CircleDashed,
   CornerDownRight,
-  FileInput,
   GitCommitHorizontal,
   MoreHorizontal,
   Plus,
@@ -45,7 +44,7 @@ const CHECKPOINT_SAVED_MS = 2600;
 export interface NodeEditorProps {
   docId: DocumentId | null;
   docTitle: string | null;
-  /** Still being read: nothing is said yet about whether there is a document. */
+  /** Still being read: nothing is said yet about what is in it. */
   loading?: boolean;
   tree: ProjectedTree | null;
   selectedNodeId: NodeId | null;
@@ -73,9 +72,6 @@ export interface NodeEditorProps {
   editorCommand?: EditorCommand | null;
   onEditorCommandHandled?: (nonce: number) => void;
   sectionMenuActions?: SectionMenuActions;
-  onCreateDocument?: (title: string) => Promise<void>;
-  onImportWeft?: () => Promise<void>;
-  hasDocuments?: boolean;
   /** Find-in-document highlights for the selected section. */
   find?: FindHighlight | null;
   /** Where the save state shows: the pane's header, outside the scrolling page. */
@@ -102,19 +98,8 @@ export function NodeEditor(props: NodeEditorProps) {
     setEmptySubmitting(false);
   }, [docId]);
 
-  if (props.loading) return <div className="node-editor" aria-busy="true" />;
-
-  if (!docId || !tree) {
-    return (
-      <div className="node-editor">
-        <NoDocumentState
-          hasDocuments={props.hasDocuments ?? true}
-          onCreateDocument={props.onCreateDocument}
-          onImportWeft={props.onImportWeft}
-        />
-      </div>
-    );
-  }
+  // With no document open the pane shows the home page instead of an editor.
+  if (props.loading || !docId || !tree) return <div className="node-editor" aria-busy="true" />;
 
   if (!node) {
     async function handleEmptyCreate(event: FormEvent<HTMLFormElement>) {
@@ -208,86 +193,6 @@ export function NodeEditor(props: NodeEditorProps) {
   }
 
   return <NodeEditorDetail key={`${docId}:${node.id}`} {...props} docId={docId} tree={tree} node={node} />;
-}
-
-function NoDocumentState({
-  hasDocuments,
-  onCreateDocument,
-  onImportWeft,
-}: {
-  hasDocuments: boolean;
-  onCreateDocument?: (title: string) => Promise<void>;
-  onImportWeft?: () => Promise<void>;
-}) {
-  const domId = usePaneDomId();
-  const [title, setTitle] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-
-  async function handleCreate(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!onCreateDocument) return;
-    const trimmed = title.trim();
-    if (!trimmed) {
-      setError("Document title cannot be blank.");
-      return;
-    }
-    setSubmitting(true);
-    setError(null);
-    try {
-      await onCreateDocument(trimmed);
-      setTitle("");
-    } catch (err) {
-      setError(getErrorMessage(err, "Could not create document."));
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  return (
-    <div className="editor-empty">
-      <h2>{hasDocuments ? "No document open" : "Start your first document"}</h2>
-      <p>
-        {hasDocuments
-          ? "Pick a document in the sidebar, start a new one, or import a "
-          : "Name a new outline, or import a "}
-        <code className="mono-tabular">.weft</code> archive from a collaborator.
-      </p>
-      {onCreateDocument && (
-        <form className="editor-empty-create" onSubmit={handleCreate}>
-          <label htmlFor={domId("empty-new-doc-title")} className="sr-only">
-            Document title
-          </label>
-          <input
-            id={domId("empty-new-doc-title")}
-            type="text"
-            className="field-input"
-            placeholder="Document title"
-            value={title}
-            onChange={(e) => {
-              setTitle(e.target.value);
-              if (error) setError(null);
-            }}
-            disabled={submitting}
-          />
-          <button type="submit" className="btn btn-primary" disabled={submitting}>
-            Create document
-          </button>
-        </form>
-      )}
-      {error && (
-        <span className="inline-feedback-err" role="alert">
-          {error}
-        </span>
-      )}
-      {onImportWeft && (
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => void onImportWeft()}>
-          <FileInput size={14} aria-hidden="true" />
-          <span>Import .weft</span>
-        </button>
-      )}
-    </div>
-  );
 }
 
 interface NodeEditorDetailProps extends Omit<NodeEditorProps, "docId" | "tree"> {

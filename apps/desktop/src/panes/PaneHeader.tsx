@@ -26,6 +26,8 @@ function pathTo(tree: ProjectedTree | null, nodeId: NodeId | null): Array<{ id: 
 }
 
 interface PaneHeaderProps {
+  /** The pane shows the home page. */
+  atHome: boolean;
   docId: DocumentId | null;
   docTitle: string | null;
   tree: ProjectedTree | null;
@@ -55,6 +57,7 @@ interface PaneHeaderProps {
  * a title bar.
  */
 export function PaneHeader({
+  atHome,
   docId,
   docTitle,
   tree,
@@ -77,7 +80,7 @@ export function PaneHeader({
   const steps = useMemo(() => pathTo(tree, selectedNodeId), [tree, selectedNodeId]);
 
   /** Alone it splits; among others it is also the grip that moves the pane. */
-  const paneMenuButton = docId && (
+  const paneMenuButton = (docId || split) && (
     <button
       type="button"
       className={split ? "header-btn pane-menu-btn pane-grip" : "header-btn pane-menu-btn"}
@@ -127,7 +130,7 @@ export function PaneHeader({
           data-truncate-placement="bottom"
           data-tauri-drag-region={dragRegion}
         >
-          {docTitle ?? (docId ? "Untitled" : "No document open")}
+          {docTitle ?? (atHome ? "Home" : docId ? "Untitled" : "")}
         </span>
         {steps.length > 2 && (
           <span className="pane-path-more" aria-hidden="true">

@@ -61,6 +61,8 @@ interface EditorPaneProps {
   onActivate: () => void;
   onClose: () => void;
   getPaneMenu: () => MenuEntry[];
+  /** Shown in place of the editor with no document open. */
+  home: ReactNode;
   editor: Omit<NodeEditorProps, "saveSlot">;
   /** `null` in `SilentMerge`, which has no digest. */
   digest: PaneDigestProps | null;
@@ -88,6 +90,7 @@ export function EditorPane({
   onClose,
   getPaneMenu,
   onDragPane,
+  home,
   editor,
   digest,
   liveControl,
@@ -162,7 +165,7 @@ export function EditorPane({
         data-edge-left={rect.x < 0.001 ? "" : undefined}
         style={paneStyle(rect)}
         tabIndex={-1}
-        aria-label={docTitle ?? "Empty pane"}
+        aria-label={docTitle ?? "Home"}
         onPointerDownCapture={focused ? undefined : onActivate}
         onFocusCapture={focused ? undefined : onActivate}
         onAnimationEnd={(event) => {
@@ -170,6 +173,7 @@ export function EditorPane({
         }}
       >
         <PaneHeader
+          atHome={home !== null}
           docId={docId}
           docTitle={docTitle}
           tree={tree}
@@ -199,7 +203,7 @@ export function EditorPane({
             onScrollCapture={rememberScroll}
             onPointerDownCapture={compact && peeking ? () => setPeeking(false) : undefined}
           >
-            <NodeEditor key={docId ?? "no-doc"} {...editor} saveSlot={saveSlot} />
+            {home ?? <NodeEditor key={docId ?? "no-doc"} {...editor} saveSlot={saveSlot} />}
             {children}
           </div>
           <Presence value={digestShown}>

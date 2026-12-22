@@ -58,6 +58,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 
 import { plainBlocks, plainText, projectWrite } from "../richText";
 import { App } from "../App";
+import { createFromHome, openFromHome } from "../test/home";
 
 function buildFixtureState(overrides?: {
   localProfileNull?: boolean;
@@ -471,6 +472,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
   it("renders window controls, drag regions and the Settings dialog without StudyMode chrome banners", async () => {
     buildFixtureState({ studyMode: "Review" });
     const { container } = render(<App />);
+    await openFromHome();
 
     const titlebar = await screen.findByRole("banner");
     // No title bar: the sidebar's top row and the pane header drag the window.
@@ -546,6 +548,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     saveDialogMock.mockResolvedValue("C:/exports/arch-spec.weft");
 
     const { container } = render(<App />);
+    await openFromHome();
 
     const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
     expect(within(sidebar).getByText(/unreviewed/i)).toBeInTheDocument();
@@ -633,11 +636,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       });
     });
 
-    fireEvent.click(within(sidebar).getByRole("button", { name: /new document/i }));
-    const newDocInput = within(sidebar).getByLabelText(/new document title/i);
-    fireEvent.change(newDocInput, { target: { value: "Lab Protocol" } });
-    fireEvent.click(within(sidebar).getByRole("button", { name: /^create$/i }));
-
+    await createFromHome("Lab Protocol");
     await waitFor(() => {
       expect(invokeMock).toHaveBeenCalledWith("create_document", {
         title: "Lab Protocol",
@@ -670,6 +669,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
   it("supports NodeEditor authoring, structural operations, delete confirmation, and rationale checkpoint", async () => {
     const fixture = buildFixtureState({ studyMode: "Review" });
     render(<App />);
+    await openFromHome();
 
     const titleInput = await screen.findByLabelText(/node title/i);
     expect(titleInput).toHaveValue("Overview");
@@ -821,6 +821,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
   it("runs cleanly in standalone browser preview when __TAURI_INTERNALS__ is absent", async () => {
     delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
     render(<App />);
+    await openFromHome();
 
     expect(await screen.findByRole("navigation", { name: /section path/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/node content/i)).toBeInTheDocument();
@@ -835,6 +836,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       window.history.replaceState(null, "", "/?expand=all");
       resetPreviewMock();
       const reviewRender = render(<App />);
+      await openFromHome();
 
       const tree = await screen.findByRole("tree", { name: /document outline/i });
       const archRoot = within(tree).getByRole("treeitem", {
@@ -857,6 +859,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       window.history.replaceState(null, "", "/?mode=SilentMerge&expand=all");
       resetPreviewMock();
       const silentRender = render(<App />);
+      await openFromHome();
 
       const silentTree = await screen.findByRole("tree", { name: /document outline/i });
       await waitFor(() => {
@@ -913,6 +916,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     });
 
     render(<App />);
+    await openFromHome();
 
     const bodyInput = await screen.findByLabelText(/node content/i);
     expect(bodyText(bodyInput)).toBe("Initial architecture overview body.");
@@ -1016,6 +1020,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     });
 
     render(<App />);
+    await openFromHome();
     const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
     const addRootTrigger = within(sidebar).getByRole("button", { name: /add root/i });
     await waitFor(() => expect(addRootTrigger).toBeEnabled());
@@ -1092,11 +1097,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     const emptyTitleInput = screen.getByLabelText(/new section title/i);
     fireEvent.change(emptyTitleInput, { target: { value: "Stale Draft" } });
 
-    fireEvent.click(within(sidebar).getByRole("button", { name: /new document/i }));
-    fireEvent.change(within(sidebar).getByLabelText(/new document title/i), {
-      target: { value: "Scratchpad" },
-    });
-    fireEvent.click(within(sidebar).getByRole("button", { name: /^create$/i }));
+    await createFromHome("Scratchpad");
 
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Scratchpad" })).toBeInTheDocument();
@@ -1112,6 +1113,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
   it("opens Settings as a centred dialog with search, fonts, accessibility and zoom by keyboard or Ctrl + scroll", async () => {
     buildFixtureState({ studyMode: "Review" });
     const { container } = render(<App />);
+    await openFromHome();
     await screen.findByRole("banner");
     const trigger = screen.getByRole("button", { name: /settings/i });
     await waitFor(() => expect(setZoomMock).toHaveBeenCalledWith(1));
@@ -1229,6 +1231,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
   it("keeps one zoom indicator through a run of steps and counter-scales it once the webview zoom lands", async () => {
     buildFixtureState({ studyMode: "Review" });
     const { container } = render(<App />);
+    await openFromHome();
     await screen.findByRole("banner");
     await waitFor(() => expect(setZoomMock).toHaveBeenCalledWith(1));
     const layer = container.querySelector<HTMLElement>(".zoom-hud-layer");
@@ -1296,6 +1299,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     try {
       buildFixtureState({ studyMode: "Review" });
       const { container } = render(<App />);
+      await openFromHome();
       await screen.findByRole("banner");
       const grid = container.querySelector(".workspace-grid");
 
@@ -1351,6 +1355,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     buildFixtureState({ studyMode: "Review" });
     localStorage.setItem("weft.sidebarWidth", "320");
     const first = render(<App />);
+    await openFromHome();
     const handle = await screen.findByRole("separator", { name: /resize sidebar/i });
     const grid = first.container.querySelector<HTMLElement>(".workspace-grid");
     if (!grid) throw new Error("workspace grid missing");
@@ -1398,6 +1403,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     // The width is kept for the next launch.
     first.unmount();
     const second = render(<App />);
+    await openFromHome();
     const again = await screen.findByRole("separator", { name: /resize sidebar/i });
     expect(again).toHaveAttribute("aria-valuenow", "480");
 
@@ -1413,6 +1419,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     second.unmount();
     localStorage.setItem("weft.sidebarWidth", "9999");
     const third = render(<App />);
+    await openFromHome();
     expect(await screen.findByRole("separator", { name: /resize sidebar/i })).toHaveAttribute(
       "aria-valuenow",
       "480"
@@ -1420,6 +1427,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     third.unmount();
     localStorage.setItem("weft.sidebarWidth", "wide");
     render(<App />);
+    await openFromHome();
     expect(await screen.findByRole("separator", { name: /resize sidebar/i })).toHaveAttribute(
       "aria-valuenow",
       "264"
@@ -1429,6 +1437,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
   it("shows a cut-off document or section title in a pill beside its row instead of a native tooltip", async () => {
     buildFixtureState({ studyMode: "Review" });
     render(<App />);
+    await openFromHome();
 
     const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
     const archButton = await within(sidebar).findByRole("button", { name: /architecture spec/i });
@@ -1474,6 +1483,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
   it("finds text in section titles and bodies with Ctrl+F, steps through matches, and hands focus back on Escape", async () => {
     buildFixtureState();
     render(<App />);
+    await openFromHome();
     const tree = await screen.findByRole("tree", { name: /document outline/i });
     const overview = within(tree).getByRole("treeitem", { name: "Overview" });
     expect(overview).toHaveAttribute("aria-expanded", "false");
@@ -1550,6 +1560,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
   it("picks a section's parent from a listbox by keyboard, closing on Escape without moving it", async () => {
     const fixture = buildFixtureState();
     render(<App />);
+    await openFromHome();
     const tree = await screen.findByRole("tree", { name: /document outline/i });
     fireEvent.click(within(tree).getByRole("treeitem", { name: "Transport Protocol" }));
     const picker = await screen.findByRole("combobox", { name: "Parent" });
@@ -1631,6 +1642,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       localStorage.setItem("weft.theme", "light");
       buildFixtureState({ studyMode: "Review" });
       render(<App />);
+      await openFromHome();
       await screen.findByRole("banner");
       await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
       expect(localStorage.getItem("weft.theme")).toBeNull();
@@ -1669,6 +1681,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
   it("replaces the native context menu with app menus that depend on where the user right-clicks", async () => {
     const fixture = buildFixtureState({ studyMode: "Review" });
     const { container } = render(<App />);
+    await openFromHome();
     const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
     await screen.findByLabelText(/node title/i);
 
@@ -1774,6 +1787,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
   it("renames a document inline from its menus or F2, refusing blank titles", async () => {
     const fixture = buildFixtureState();
     render(<App />);
+    await openFromHome();
 
     const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
     const archButton = await within(sidebar).findByRole("button", { name: /architecture spec/i });
@@ -1868,6 +1882,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     const fixture = buildFixtureState();
     saveDialogMock.mockResolvedValue("C:/exports/arch-spec.weft");
     render(<App />);
+    await openFromHome();
 
     const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
     const archButton = await within(sidebar).findByRole("button", { name: /architecture spec/i });
@@ -1916,7 +1931,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     expect(within(sidebar).queryByRole("button", { name: /architecture spec/i })).toBeNull();
     expect(within(screen.getByRole("navigation", { name: /section path/i })).getByText("Field Notes")).toBeInTheDocument();
 
-    // Deleting the last document leaves the empty state and focuses New document.
+    // Deleting the last document leaves the home page and focuses New document.
     const openCalls = invokeMock.mock.calls.filter(([cmd]) => cmd === "open_document").length;
     fireEvent.keyDown(notesButton, { key: "Delete" });
     dialog = await screen.findByRole("alertdialog", { name: /field notes/i });
@@ -1924,7 +1939,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: /delete from this computer/i }));
     expect(await within(sidebar).findByText("No documents yet")).toBeInTheDocument();
     expect(within(sidebar).getByRole("button", { name: "Join a live document" })).toBeEnabled();
-    expect(within(screen.getByRole("navigation", { name: /section path/i })).getByText("No document open")).toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: /section path/i })).getByText("Home")).toBeInTheDocument();
     await waitFor(() =>
       expect(within(sidebar).getByRole("button", { name: /^new document$/i })).toHaveFocus()
     );
@@ -1936,9 +1951,11 @@ describe("Weft Desktop 3-pane authoring shell", () => {
   it("lands on the document above when the open last document is deleted, and keeps the open one otherwise", async () => {
     const fixture = buildFixtureState();
     render(<App />);
+    await openFromHome();
     const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
 
     // Deleting a document that is not open leaves the open one in place.
+    invokeMock.mockClear();
     const notesButton = await within(sidebar).findByRole("button", { name: /field notes/i });
     fireEvent.keyDown(notesButton, { key: "Delete" });
     let dialog = await screen.findByRole("alertdialog", { name: /field notes/i });
@@ -1967,6 +1984,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
   it("shows a peer's document rename as its own row in the review digest", async () => {
     buildFixtureState({ documentRename: true });
     render(<App />);
+    await openFromHome();
 
     const digestPanel = await screen.findByRole("complementary", { name: /review digest/i });
     const card = await waitFor(() => {
@@ -1995,6 +2013,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
   it("collapses the sidebar to a rail that still names and reaches everything, and remembers it", async () => {
     const fixture = buildFixtureState();
     const first = render(<App />);
+    await openFromHome();
     const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
     await within(sidebar).findByRole("tree");
     const toggle = within(sidebar).getByRole("button", { name: "Collapse sidebar" });
@@ -2022,24 +2041,26 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       expect(invokeMock).toHaveBeenCalledWith("open_document", { docId: fixture.doc2 })
     );
 
-    // Kept for the next launch; New document opens the sidebar with its form.
+    // Kept for the next launch; New document leaves it as it is.
     first.unmount();
     render(<App />);
+    await openFromHome();
     const again = await screen.findByRole("complementary", { name: /workspace/i });
     expect(within(again).getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
     fireEvent.click(within(again).getByRole("button", { name: "New document" }));
-    expect(within(again).getByRole("button", { name: "Collapse sidebar" })).toBeInTheDocument();
-    expect(await within(again).findByLabelText(/new document title/i)).toBeInTheDocument();
-    await waitFor(() => expect(localStorage.getItem("weft.sidebarCollapsed")).toBeNull());
+    await waitFor(() => expect(screen.getByLabelText("Document title")).toHaveFocus());
+    expect(within(again).getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
 
     // Ctrl+Shift+L does the same from anywhere.
     fireEvent.keyDown(window, { key: "L", ctrlKey: true, shiftKey: true });
-    expect(within(again).getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
+    expect(within(again).getByRole("button", { name: "Collapse sidebar" })).toBeInTheDocument();
+    await waitFor(() => expect(localStorage.getItem("weft.sidebarCollapsed")).toBeNull());
   });
 
   it("goes back and forward through visited sections by button or Alt+arrows, across documents", async () => {
     buildFixtureState();
     render(<App />);
+    await openFromHome();
     const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
     const tree = await within(sidebar).findByRole("tree");
     const back = within(sidebar).getByRole("button", { name: "Back" });
@@ -2069,6 +2090,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     buildFixtureState({ studyMode: "Review" });
     localStorage.setItem("weft.drawerWidth", "400");
     const first = render(<App />);
+    await openFromHome();
     const handle = await screen.findByRole("separator", { name: /resize review digest/i });
     const grid = first.container.querySelector<HTMLElement>(".workspace-grid");
     if (!grid) throw new Error("workspace grid missing");
@@ -2117,6 +2139,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     );
     first.unmount();
     render(<App />);
+    await openFromHome();
     fireEvent.click(await screen.findByRole("button", { name: /expand review digest/i }));
     expect(
       await screen.findByRole("separator", { name: /resize review digest/i })
@@ -2130,6 +2153,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
   it("pins documents into their own group at the top, keeps pins, and unpins a deleted document", async () => {
     const fixture = buildFixtureState();
     const first = render(<App />);
+    await openFromHome();
     const sidebar = await screen.findByRole("complementary", { name: /workspace/i });
     const fieldButton = await within(sidebar).findByRole("button", { name: /field notes/i });
     expect(within(sidebar).getByRole("list", { name: /document list/i })).toBeInTheDocument();
@@ -2157,6 +2181,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     // Pins are kept for the next launch; the menu now offers Unpin.
     first.unmount();
     render(<App />);
+    await openFromHome();
     const sidebarAgain = await screen.findByRole("complementary", { name: /workspace/i });
     const pinnedAgain = await within(sidebarAgain).findByRole("list", { name: /pinned/i });
     const fieldAgain = within(pinnedAgain).getByRole("button", { name: /field notes/i });
@@ -2188,6 +2213,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
   it("confirms a saved checkpoint, then lets the confirmation fade after a few seconds", async () => {
     buildFixtureState();
     render(<App />);
+    await openFromHome();
     const rationaleInput = await screen.findByLabelText(/rationale note/i);
     const status = document.querySelector(".rationale-status");
     expect(status).toHaveAttribute("role", "status");

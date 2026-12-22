@@ -34,6 +34,7 @@ export interface PanePlace {
 
 export interface PaneState {
   id: PaneId;
+  /** `null` is the home page. */
   docId: DocumentId | null;
   /** Kept per document, so coming back to one finds it as it was left. */
   places: Readonly<Record<DocumentId, PanePlace>>;
@@ -73,6 +74,18 @@ function newPane(id: PaneId): PaneState {
 
 export function initialWorkspace(): PaneWorkspace {
   return { layout: leaf("1"), panes: { "1": newPane("1") }, focused: "1", closed: [], nextId: 2 };
+}
+
+/**
+ * A launch starts at the home page: one pane, which still knows where each
+ * document of the last session was left.
+ */
+export function launchWorkspace(last: PaneWorkspace | null): PaneWorkspace {
+  const ws = initialWorkspace();
+  if (!last) return ws;
+  const front = focusedPane(last);
+  const places = Object.assign({}, ...Object.values(last.panes).map((p) => p.places), front.places);
+  return changePane(ws, ws.focused, (pane) => ({ ...pane, places, digestOpen: front.digestOpen }));
 }
 
 // ---- Reading -------------------------------------------------------------------------------
@@ -140,6 +153,11 @@ export function showDocument(ws: PaneWorkspace, id: PaneId, target: PaneTarget):
           )
     );
   });
+}
+
+/** Leaves a pane's document for the home page; Back returns to it. */
+export function goHome(ws: PaneWorkspace, id: PaneId): PaneWorkspace {
+  return changePane(ws, id, (pane) => (pane.docId === null ? pane : { ...pane, docId: null }));
 }
 
 /** Selects a section; with the outline given, opens the branches down to it. */
@@ -450,7 +468,7 @@ export function parsePanes(raw: string | null): PaneWorkspace | null {
       typeof value.focused === "string" && seen.has(value.focused)
         ? value.focused
         : paneIds(layout)[0];
-    // An empty pane is only ever the last one.
+    // A pane at the home page is not kept.
     let ws: PaneWorkspace = {
       layout,
       panes,

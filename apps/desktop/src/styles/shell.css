@@ -171,18 +171,14 @@
   cursor: default;
 }
 
-/* The one filled row: what people come to the sidebar to start. */
-.sidebar-action--primary {
+/* Where you are: New document, while the home page is showing. */
+.sidebar-action[aria-current="page"] {
   background: var(--surface-selected);
   color: var(--ink-primary);
 }
 
-.sidebar-action--primary svg {
-  color: var(--ink-secondary);
-}
-
-.sidebar-action--primary:hover:not(:disabled) {
-  background: var(--surface-pressed);
+.sidebar-action[aria-current="page"] svg {
+  color: var(--ink-primary);
 }
 
 /* Who you are and Settings: one row, one target. */
