@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, FileOutput, Trash2 } from "lucide-react";
 import { getErrorMessage } from "../api/weftClient";
 import type { DocumentSummary } from "../types/ipc";
+import { ChargeButton } from "./ChargeButton";
 import { usePresence } from "./Presence";
 
 interface DeleteDocumentDialogProps {
@@ -16,7 +17,8 @@ interface DeleteDocumentDialogProps {
 
 /**
  * Confirms removing a document from this computer only (`FR-034`, `ADR-0009`).
- * Cancel holds the initial focus so Enter or Escape never deletes by accident.
+ * Cancel holds the initial focus and Delete has to fill up first, so neither a
+ * key nor a stray click deletes by accident.
  */
 export function DeleteDocumentDialog({
   document: doc,
@@ -160,15 +162,14 @@ export function DeleteDocumentDialog({
           >
             Cancel
           </button>
-          <button
-            type="button"
-            className="btn btn-danger"
+          <ChargeButton
             disabled={busy !== null}
-            onClick={() => void handleDelete()}
+            readyText="You can delete the document now."
+            onPress={() => void handleDelete()}
           >
             <Trash2 size={14} aria-hidden="true" />
             <span>{busy === "delete" ? "Deleting…" : "Delete from this computer"}</span>
-          </button>
+          </ChargeButton>
         </div>
       </div>
     </div>
