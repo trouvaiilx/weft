@@ -91,7 +91,7 @@ export function TitleBar({
           />
           <path
             d="M2.5 6H13.5M2.5 10H13.5"
-            stroke="var(--brand-thread)"
+            stroke="var(--accent)"
             strokeWidth="1.6"
             strokeLinecap="round"
           />
