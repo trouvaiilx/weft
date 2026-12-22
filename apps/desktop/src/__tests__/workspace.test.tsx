@@ -1900,6 +1900,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     expect(dialog).not.toHaveTextContent(/stops sharing/i);
     fireEvent.click(within(dialog).getByRole("button", { name: /delete from this computer/i }));
     expect(await within(sidebar).findByText("No documents yet")).toBeInTheDocument();
+    expect(within(sidebar).getByRole("button", { name: "Join live document" })).toBeEnabled();
     expect(within(screen.getByRole("banner")).getByText("No document open")).toBeInTheDocument();
     await waitFor(() =>
       expect(within(sidebar).getByRole("button", { name: /^new document$/i })).toHaveFocus()

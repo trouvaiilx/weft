@@ -310,6 +310,18 @@ The user merged Stage 6e into `main` (PR #9, `c0c76bf`). On `2026-12-21` the use
 
 **Frozen Stage 6 code baseline (Stage 7 reproducibility):** `7669ccf40a9f8d92c67a375701c0d4ca750b489d` (`7669ccf`) on `stage-6f-live-collaboration`, recorded on the user's word on `2026-12-22`. It replaces `eea6e52` (§8.5). Between `eea6e52` and `7669ccf`, `Cargo.lock` (`iroh` `1.7.0` and what it brings in, `blake3`, `base64`), `crates/weft-core`, `crates/weft-sync`, `apps/desktop/src-tauri/` (sources and tests) and `apps/desktop/src` changed; `crates/weft-eval`, `spikes/`, `apps/desktop/package.json`, `apps/desktop/pnpm-lock.yaml`, the Tauri capabilities and [[Evaluation-Results]] are byte-identical. Stage 7 builds, benchmarks, probes and usability sessions must check out `7669ccf` (or its merge into `main`, `595fb17`) and install with the frozen lockfiles (`cargo build --locked`, `pnpm --dir apps/desktop install --frozen-lockfile`). The user chose to record it before the manual two-computer check ([[Test-Strategy]] §5), which is still to be run; a code fix that comes out of it needs a new recorded baseline. `7669ccf` was merged into `main` on `2026-12-22` (PR #10, `595fb17`, whose files are identical to `7669ccf`).
 
+### 8.7 Visible Join Button (`2026-12-22`)
+
+About to share a document for the first time, the user could not find where to enter an invite code: `Join live document…` was only in the `⋯` menu beside Documents, and the invite dialog did not say where the code goes. Frontend only, no new dependency:
+
+- **Join** is a labelled button in the Documents header, and `Join live document` sits beside `Import .weft` when there are no documents (`WorkspaceSidebar.tsx`, `app.css`). The menu entry stays. The header fits at the narrowest sidebar (`200px`).
+- The invite dialog says to choose **Join** beside Documents and to keep Weft open meanwhile (`LiveDialogs.tsx`).
+- **Fixed on the way:** closing the join or invite dialog dropped keyboard focus on the page, because the workspace goes inert and blurs the trigger before the dialog mounts. Both now get their trigger from `App.tsx`, as the other dialogs do; after going live, focus goes to the title bar's live button.
+
+**Gates (`2026-12-22`, `Confirmed`):** `pnpm --dir apps/desktop typecheck` exit `0`; `test` exit `0`, `11` files, `107` passed (`+1`, the join flow, which had no test in the app; it fails without the focus fix); `build` exit `0` (`index-*.css` `82.99 kB`, `index-*.js` `468.10 kB`, `editor-*.js` `428.12 kB`); Impeccable `detect` `[]`; 21st `check` on the new header markup and CSS `0` findings. Browser preview: button, `200px` sidebar, code preview, and focus from the button, the menu and Go live; no console errors. Rust sources are unchanged from `7669ccf`, so the Rust gates were not re-run.
+
+**Baseline:** `apps/desktop/src` now differs from `7669ccf`, so a new frozen baseline has to be recorded once this change is committed.
+
 ---
 
 ## 9. Pending Work Beyond Stage 6d (Stage 7)

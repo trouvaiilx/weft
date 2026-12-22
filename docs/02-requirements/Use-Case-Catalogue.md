@@ -2,7 +2,7 @@
 title: Use-Case Catalogue
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-21
+updated: 2026-12-22
 tags:
   - weft
   - stage-2
@@ -994,7 +994,7 @@ This catalogue defines **51 distinct, non-duplicative actor-goal use cases (`UC-
 - **1. ID and Name:** `UC-044` — Join a live document from an invite code
 - **2. Goal and Description:** Allow `ACT-1` to get a full local copy of someone else's live document and edit it with them.
 - **3. Primary and Supporting Actors:** Primary: `ACT-1`; Supporting: `ACT-2` (Collaborating LAN Peer, or a collaborator on another network for live documents), `ACT-3`, `ACT-4`
-- **4. Trigger:** `ACT-1` chooses "Join live document…" in the Documents menu and pastes a code.
+- **4. Trigger:** `ACT-1` chooses "Join" beside the Documents heading (also in the Documents menu, and in the empty sidebar) and pastes a code.
 - **5. Preconditions:** A display name is set; `ACT-1` received an invite code.
 - **6. Main Success Flow:**
   1. The dialog shows the document title and who shared it, read from the code without contacting anyone (`FR-038`).
