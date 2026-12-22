@@ -3,6 +3,7 @@ import type { EditorCommand } from "../App";
 import type { MenuEntry } from "../components/ContextMenu";
 import { FindBar, useDocumentFind } from "../components/FindBar";
 import { Presence } from "../components/Presence";
+import { HomePage, type HomePageProps } from "../home/HomePage";
 import { reorderNeighbors } from "../outline";
 import type { EditorCommandKind, SectionMenuActions } from "../components/sectionMenu";
 import { LiveTitleControl } from "../live/LiveUi";
@@ -72,8 +73,6 @@ export interface PaneActions {
   ) => Promise<void>;
   addCheckpoint: (docId: DocumentId, note: string) => Promise<void>;
 
-  createDocument: (title: string) => Promise<void>;
-  importArchive: () => Promise<void>;
   inspectTombstone: (
     docId: DocumentId,
     entry: DiffEntry,
@@ -110,7 +109,7 @@ export function sectionActionsFor(
 
 interface WorkspacePaneProps {
   pane: PaneState;
-  /** The pane's document, or `null` with none open. */
+  /** The pane's document, or `null` at the home page and while it is read. */
   view: DocumentView | null;
   docTitle: string | null;
   /** The document, or the whole workspace, is still being read. */
@@ -123,7 +122,8 @@ interface WorkspacePaneProps {
   inert: boolean;
   studyMode: StudyMode;
   hasProfile: boolean;
-  hasDocuments: boolean;
+  /** What the home page offers, when the pane is there. */
+  home: Omit<HomePageProps, "focused"> | null;
   digestWidth: number | null;
   digestCommand: DigestCommand | null;
   editorCommand: EditorCommand | null;
@@ -142,7 +142,7 @@ export const WorkspacePane = memo(function WorkspacePane({
   inert,
   studyMode,
   hasProfile,
-  hasDocuments,
+  home,
   digestWidth,
   digestCommand,
   editorCommand,
@@ -199,6 +199,7 @@ export const WorkspacePane = memo(function WorkspacePane({
           onStopLive={actions.stopLive}
         />
       }
+      home={home && <HomePage {...home} focused={focused} />}
       editor={{
         docId,
         docTitle,
@@ -222,9 +223,6 @@ export const WorkspacePane = memo(function WorkspacePane({
         editorCommand,
         onEditorCommandHandled: actions.editorCommandHandled,
         sectionMenuActions: sectionActionsFor(actions, paneId, view, docId),
-        onCreateDocument: actions.createDocument,
-        onImportWeft: actions.importArchive,
-        hasDocuments,
         find: find.highlight,
       }}
       digest={

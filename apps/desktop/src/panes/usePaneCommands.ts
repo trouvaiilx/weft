@@ -218,7 +218,8 @@ export function usePaneCommands({
     const anything: PaneTarget = { docId: "", nodeId: null };
     return buildPaneMenu({
       paneCount: count(ws),
-      canSplit: (side) => trySplit(ws, paneId, side, anything) !== null,
+      canSplit: (side) =>
+        ws.panes[paneId].docId !== null && trySplit(ws, paneId, side, anything) !== null,
       hasNeighbour: (side) => neighbourOf(ws.layout, paneId, side) !== null,
       canReopen: ifItFits(ws, reopenPane(ws)) !== null,
       onSplit: (side) => split(paneId, side),

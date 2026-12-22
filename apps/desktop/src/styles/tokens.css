@@ -66,6 +66,8 @@
   --font-sans: var(--family-system);
   --font-display: var(--family-system-display);
   --font-mono: var(--family-mono);
+  /* The home page's greeting, the one line of display type in the app. */
+  --font-greeting: var(--family-literata);
   /* Document font: what you read and write. Set by data-document-font. */
   --font-document: var(--font-sans);
   --font-document-display: var(--font-display);
@@ -87,6 +89,7 @@
   --text-heading: 16px; /* dialog and group titles */
   --text-title: 18px; /* empty states, page-level titles */
   --text-display: 26px; /* the section title */
+  --text-greeting: 34px; /* the home page only */
   --leading-tight: 1.3;
   --leading-ui: 1.5;
   --leading-text: 1.6;
@@ -321,11 +324,13 @@
 :root[data-interface-font="atkinson"] {
   --font-sans: var(--family-atkinson);
   --font-display: var(--family-atkinson);
+  --font-greeting: var(--family-atkinson);
 }
 
 :root[data-interface-font="opendyslexic"] {
   --font-sans: var(--family-opendyslexic);
   --font-display: var(--family-opendyslexic);
+  --font-greeting: var(--family-opendyslexic);
 }
 
 :root[data-document-font="literata"] {

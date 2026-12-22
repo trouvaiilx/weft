@@ -38,7 +38,12 @@ import {
 } from "lucide-react";
 import { getErrorMessage } from "../api/weftClient";
 import { splitPinnedDocuments } from "../pinnedDocuments";
-import { BACK_SHORTCUT, FORWARD_SHORTCUT, SIDEBAR_SHORTCUT } from "../shortcuts";
+import {
+  BACK_SHORTCUT,
+  FORWARD_SHORTCUT,
+  NEW_DOCUMENT_SHORTCUT,
+  SIDEBAR_SHORTCUT,
+} from "../shortcuts";
 import type {
   DocumentId,
   DocumentSummary,
@@ -87,8 +92,10 @@ interface WorkspaceSidebarProps {
   onToggleExpandNode: (nodeId: NodeId) => void;
   onSetExpandNode: (nodeId: NodeId, expanded: boolean) => void;
   onSelectNode: (nodeId: NodeId) => void;
-  onCreateDocument: (title: string) => Promise<void>;
-  onOpenDocument: (docId: DocumentId) => Promise<void>;
+  /** The home page is showing, which is where New document leads. */
+  atHome: boolean;
+  onNewDocument: () => void;
+  onOpenDocument: (docId: DocumentId) => void;
   /** "Open in Split View" for a document, or a section of the open one. */
   getSplitEntry: (target: PaneTarget) => MenuEntry;
   /** A press on a row, which may become a drag into the editor area. */
@@ -118,18 +125,16 @@ function SidebarAction({
   icon: Icon,
   label,
   collapsed,
-  primary = false,
   ...button
 }: {
   icon: LucideIcon;
   label: string;
   collapsed: boolean;
-  primary?: boolean;
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
       type="button"
-      className={`sidebar-action${primary ? " sidebar-action--primary" : ""}`}
+      className="sidebar-action"
       aria-label={label}
       data-tooltip={collapsed ? label : undefined}
       data-tooltip-side="right"
@@ -188,7 +193,8 @@ export function WorkspaceSidebar({
   onToggleExpandNode,
   onSetExpandNode,
   onSelectNode,
-  onCreateDocument,
+  atHome,
+  onNewDocument,
   onOpenDocument,
   getSplitEntry,
   onDragRow,
@@ -208,16 +214,10 @@ export function WorkspaceSidebar({
   facetsByNodeId,
 }: WorkspaceSidebarProps) {
   const { openMenu, openOwner } = useContextMenu();
-  const [creatingDoc, setCreatingDoc] = useState(false);
-  const [newDocTitle, setNewDocTitle] = useState("");
-  const [docFormError, setDocFormError] = useState<string | null>(null);
-  const [submittingDoc, setSubmittingDoc] = useState(false);
-
   const [addingRoot, setAddingRoot] = useState(false);
   const [rootTitle, setRootTitle] = useState("");
   const [rootError, setRootError] = useState<string | null>(null);
   const [submittingRoot, setSubmittingRoot] = useState(false);
-  const newDocInputRef = useRef<HTMLInputElement>(null);
   const rootInputRef = useRef<HTMLInputElement>(null);
 
   const [renamingDocId, setRenamingDocId] = useState<DocumentId | null>(null);
@@ -243,13 +243,6 @@ export function WorkspaceSidebar({
     setRootError(null);
     setSubmittingRoot(false);
   }, [activeDocId]);
-
-  function startCreatingDoc() {
-    setCreatingDoc(true);
-    setDocFormError(null);
-    // The form may already be open; move focus back to it either way.
-    window.setTimeout(() => newDocInputRef.current?.focus(), 0);
-  }
 
   function startRenamingDoc(doc: DocumentSummary) {
     setRenamingDocId(doc.doc_id);
@@ -298,26 +291,6 @@ export function WorkspaceSidebar({
     setAddingRoot(true);
     setRootError(null);
     window.setTimeout(() => rootInputRef.current?.focus(), 0);
-  }
-
-  async function handleCreateDoc(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const trimmed = newDocTitle.trim();
-    if (!trimmed) {
-      setDocFormError("Document title cannot be blank.");
-      return;
-    }
-    setSubmittingDoc(true);
-    setDocFormError(null);
-    try {
-      await onCreateDocument(trimmed);
-      setNewDocTitle("");
-      setCreatingDoc(false);
-    } catch (err) {
-      setDocFormError(getErrorMessage(err, "Could not create document."));
-    } finally {
-      setSubmittingDoc(false);
-    }
   }
 
   async function handleAddRoot(event: FormEvent<HTMLFormElement>) {
@@ -426,7 +399,13 @@ export function WorkspaceSidebar({
   }
 
   const documentsMenu: MenuEntry[] = [
-    { id: "new", label: "New document", icon: FilePlus2, onSelect: startCreatingDoc },
+    {
+      id: "new",
+      label: "New document",
+      icon: FilePlus2,
+      shortcut: NEW_DOCUMENT_SHORTCUT,
+      onSelect: onNewDocument,
+    },
     { id: "import", label: "Import .weft…", icon: FileInput, onSelect: onImportWeft },
     { kind: "separator", id: "sep-live" },
     {
@@ -713,75 +692,13 @@ export function WorkspaceSidebar({
         <SidebarAction
           icon={SquarePen}
           label="New document"
-          primary
           collapsed={collapsed}
           data-focus-anchor="new-document"
-          aria-expanded={creatingDoc && !collapsed}
-          onClick={() => {
-            if (collapsed) {
-              onToggleCollapsed();
-              startCreatingDoc();
-            } else if (creatingDoc) {
-              setCreatingDoc(false);
-            } else {
-              startCreatingDoc();
-            }
-          }}
+          data-tooltip-keys={collapsed ? formatShortcut(NEW_DOCUMENT_SHORTCUT) : undefined}
+          aria-keyshortcuts={ariaShortcut(NEW_DOCUMENT_SHORTCUT)}
+          aria-current={atHome ? "page" : undefined}
+          onClick={onNewDocument}
         />
-        {creatingDoc && !collapsed && (
-          <form className="sidebar-inline-form" onSubmit={handleCreateDoc}>
-            <label htmlFor="new-doc-title-input" className="sr-only">
-              New document title
-            </label>
-            <input
-              ref={newDocInputRef}
-              id="new-doc-title-input"
-              type="text"
-              className="field-input field-input--compact"
-              placeholder="Document title"
-              value={newDocTitle}
-              onChange={(e) => {
-                setNewDocTitle(e.target.value);
-                if (docFormError) setDocFormError(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  e.stopPropagation();
-                  setCreatingDoc(false);
-                  setNewDocTitle("");
-                  setDocFormError(null);
-                }
-              }}
-              autoFocus
-              disabled={submittingDoc}
-            />
-            {docFormError && (
-              <span className="inline-feedback-err" role="alert">
-                {docFormError}
-              </span>
-            )}
-            <div className="sidebar-inline-form-actions">
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => {
-                  setCreatingDoc(false);
-                  setNewDocTitle("");
-                  setDocFormError(null);
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="btn btn-primary btn-sm"
-                disabled={submittingDoc}
-              >
-                Create
-              </button>
-            </div>
-          </form>
-        )}
         <SidebarAction
           icon={Users}
           label="Join a live document"

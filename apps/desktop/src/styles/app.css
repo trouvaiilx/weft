@@ -2020,19 +2020,9 @@ kbd {
   line-height: var(--leading-text);
 }
 
-.editor-empty-form,
-.editor-empty-create {
+.editor-empty-form {
   width: 100%;
   text-align: left;
-}
-
-.editor-empty-create {
-  display: flex;
-  gap: 8px;
-}
-
-.editor-empty-create .field-input {
-  flex: 1;
 }
 
 /* Right review drawer */
@@ -4544,10 +4534,6 @@ kbd {
 }
 
 .live-notice-note {
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
   color: var(--ink-secondary);
 }
 

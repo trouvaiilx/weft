@@ -32,6 +32,7 @@ import { LiveNotices } from "./live/LiveUi";
 import { followedIn, liveStore, pushNotice, roomOf, setFollowing, useLive } from "./live/liveStore";
 import { localPresence } from "./live/presence";
 import { useLiveSync } from "./live/useLiveSync";
+import { useRecentDocuments } from "./home/recentDocuments";
 import { splitPinnedDocuments, usePinnedDocuments } from "./pinnedDocuments";
 import { ZoomIndicator, usePageZoom } from "./components/ZoomIndicator";
 import type { EditorCommandKind } from "./components/sectionMenu";
@@ -39,7 +40,7 @@ import { collectBranchIds, collectSubtreeIds } from "./outline";
 import type { DigestCommand } from "./panes/EditorPane";
 import { PaneArea } from "./panes/PaneArea";
 import { WorkspacePane, sectionActionsFor, type PaneActions } from "./panes/WorkspacePane";
-import { step, type PaneLocation } from "./panes/history";
+import { resume, step, type PaneLocation } from "./panes/history";
 import { PaneDropLayer } from "./panes/PaneDropLayer";
 import { paneIds, type PaneId } from "./panes/layout";
 import { usePaneCommands } from "./panes/usePaneCommands";
@@ -47,8 +48,9 @@ import {
   changeExpanded,
   focusPane,
   focusedPane,
-  initialWorkspace,
+  goHome,
   keepDocuments,
+  launchWorkspace,
   openDocuments,
   paneShowing,
   placeOf,
@@ -68,6 +70,7 @@ import {
   CLOSE_PANE_SHORTCUT,
   DIGEST_SHORTCUT,
   FORWARD_SHORTCUT,
+  NEW_DOCUMENT_SHORTCUT,
   REOPEN_PANE_SHORTCUT,
   SIDEBAR_SHORTCUT,
   SPLIT_DOWN_SHORTCUT,
@@ -108,9 +111,9 @@ export interface EditorCommand {
   nonce: number;
 }
 
-/** A change to the panes that waits for the document it needs. */
+/** A change to the panes that waits for the documents it needs. */
 interface PaneChange {
-  docId: DocumentId | null;
+  docIds: readonly DocumentId[];
   /** `active` is the document the backend opened last. */
   apply: (panes: PaneWorkspace, active: DocumentId | null) => PaneWorkspace;
 }
@@ -176,9 +179,10 @@ export function App() {
       ),
     [updateViews]
   );
+  /** The panes of the last session, until they are brought back. */
+  const [lastSession, setLastSession] = useState(readStoredPanes);
   /** Which panes there are, and where each one is (see panes/workspace.ts). */
-  const [storedPanes] = useState(readStoredPanes);
-  const [panes, setPanes] = useState<PaneWorkspace>(() => storedPanes ?? initialWorkspace());
+  const [panes, setPanes] = useState<PaneWorkspace>(() => launchWorkspace(lastSession));
   const panesRef = useRef(panes);
   const updatePanes = useCallback((change: (panes: PaneWorkspace) => PaneWorkspace) => {
     panesRef.current = change(panesRef.current);
@@ -382,7 +386,7 @@ export function App() {
         const nextSnapshot = await weftClient.getWorkspaceSnapshot();
         const active = nextSnapshot.active_doc_id;
         const wanted = new Set(openDocuments(panesRef.current));
-        for (const { docId } of paneChangesRef.current) if (docId) wanted.add(docId);
+        for (const { docIds } of paneChangesRef.current) for (const id of docIds) wanted.add(id);
         // The snapshot has the document opened last; the others are read beside it.
         if (active) wanted.delete(active);
         const [nextDocs, others] = await Promise.all([
@@ -414,10 +418,6 @@ export function App() {
             nextSnapshot.local_profile !== null && wanted.has(docId) && !listed.has(docId);
           let next = keepDocuments(current, (docId) => !gone(docId), active);
           for (const { apply } of changes) next = apply(next, active);
-          // An empty workspace shows whatever is open.
-          if (active && focusedPane(next).docId === null) {
-            next = showDocument(next, next.focused, { docId: active, nodeId: null });
-          }
           for (const [docId, view] of Object.entries(read)) {
             next = settleDocument(next, docId, view.projected_tree);
           }
@@ -445,7 +445,7 @@ export function App() {
   const refreshAndShowActive = useCallback(
     () =>
       refreshWorkspace({
-        docId: null,
+        docIds: [],
         apply: (ws, active) =>
           active ? showDocument(ws, ws.focused, { docId: active, nodeId: null }) : ws,
       }),
@@ -453,19 +453,7 @@ export function App() {
   );
 
   useEffect(() => {
-    void (async () => {
-      // The panes of the last session: their documents are opened again first,
-      // the focused one last, so checkpoints start from this session.
-      if (storedPanes) {
-        const focused = focusedPane(storedPanes).docId;
-        const ids = openDocuments(storedPanes).filter((docId) => docId !== focused);
-        for (const docId of focused ? [...ids, focused] : ids) {
-          // One that was deleted is dropped by the refresh.
-          await weftClient.openDocument(docId).catch(() => {});
-        }
-      }
-      await refreshWorkspace();
-    })().catch((err) => {
+    void refreshWorkspace().catch((err) => {
       setErrorBanner(
         typeof err === "object" && err !== null && "message" in err
           ? (err as IpcError)
@@ -476,13 +464,13 @@ export function App() {
             }
       );
     });
-  }, [refreshWorkspace, storedPanes]);
+  }, [refreshWorkspace]);
 
-  // Kept for the next launch, once there is something to keep.
-  const loaded = snapshot !== null;
+  // Kept for the next launch. With nothing but the home page open there is
+  // nothing to keep, and what was open before that still stands.
   useEffect(() => {
-    if (loaded) writeStoredPanes(panes);
-  }, [loaded, panes]);
+    if (openDocuments(panes).length > 0) writeStoredPanes(panes);
+  }, [panes]);
 
   useEffect(() => {
     let active = true;
@@ -536,6 +524,7 @@ export function App() {
   const activeDocId = focusedView ? focused.docId : null;
   const focusedPlace = placeOf(focused);
   const openDocIds = useMemo(() => openDocuments(panes), [panes]);
+  const { visits, forget: forgetVisits } = useRecentDocuments(activeDocId);
 
   const scheduleAutoCommitReconcile = useCallback(
     (docId: DocumentId) => {
@@ -663,16 +652,74 @@ export function App() {
     }
   }
 
-  async function handleCreateDocument(title: string) {
-    await weftClient.createDocument(title);
+  /** Creates a document with these top-level sections and opens it, ready to write in. */
+  async function handleCreateDocument(title: string, sections: readonly string[] = []) {
+    const docId = await weftClient.createDocument(title);
+    try {
+      let afterSibling: NodeId | null = null;
+      for (const section of sections) {
+        afterSibling = await weftClient.addNode({
+          docId,
+          parentId: null,
+          title: section,
+          body: "",
+          afterSibling,
+        });
+      }
+    } catch (err) {
+      // The document is there, with the sections made so far.
+      reportError(err);
+    }
     await refreshAndShowActive();
+    paneCommands.goToPane(panesRef.current.focused);
+  }
+
+  /**
+   * New document: the focused pane goes to the home page, with its title field
+   * ready. Back returns to what the pane showed.
+   */
+  function handleNewDocument() {
+    const active = document.activeElement;
+    // A title being edited is saved when its field is left, which removing it skips.
+    if (active instanceof HTMLElement && active.closest(".pane")) active.blur();
+    setFollowing(null);
+    updatePanes((ws) => goHome(ws, ws.focused));
+    const paneId = panesRef.current.focused;
+    window.setTimeout(() => {
+      document
+        .querySelector<HTMLElement>(`[data-pane-id="${paneId}"] [data-home-title]`)
+        ?.focus({ preventScroll: true });
+    }, 0);
+  }
+
+  /** The last session's split, while it can still be brought back whole or in part. */
+  const splitToReopen = useMemo(() => {
+    if (!lastSession || paneIds(panes.layout).length > 1) return null;
+    const kept = keepDocuments(lastSession, (id) => documents.some((d) => d.doc_id === id));
+    return paneIds(kept.layout).length > 1 ? kept : null;
+  }, [lastSession, panes.layout, documents]);
+
+  async function handleReopenLastSession() {
+    if (!splitToReopen) return;
+    const front = focusedPane(splitToReopen).docId;
+    const docIds = openDocuments(splitToReopen);
+    try {
+      // The focused one last: that is the one the backend treats as open.
+      for (const docId of docIds.filter((id) => id !== front)) await weftClient.openDocument(docId);
+      if (front) await weftClient.openDocument(front);
+      await refreshWorkspace({ docIds, apply: () => splitToReopen });
+      setLastSession(null);
+      paneCommands.goToPane(panesRef.current.focused);
+    } catch (err) {
+      reportError(err);
+    }
   }
 
   /** Opens a document, then changes the panes once its content is here; `false` if it failed. */
   async function openThen(docId: DocumentId, apply: PaneChange["apply"]): Promise<boolean> {
     try {
       await weftClient.openDocument(docId);
-      await refreshWorkspace({ docId, apply });
+      await refreshWorkspace({ docIds: [docId], apply });
       return true;
     } catch (err) {
       reportError(err);
@@ -682,7 +729,12 @@ export function App() {
 
   async function handleOpenDocument(docId: DocumentId) {
     const paneId = panesRef.current.focused;
-    await openThen(docId, (ws) => showDocument(ws, paneId, { docId, nodeId: null }));
+    return openThen(docId, (ws) => showDocument(ws, paneId, { docId, nodeId: null }));
+  }
+
+  /** From the home page the keyboard goes with it: the row it was on is gone. */
+  async function handleOpenFromHome(docId: DocumentId) {
+    if (await handleOpenDocument(docId)) paneCommands.goToPane(panesRef.current.focused);
   }
 
   /** Renames a document; the pane header, sidebar and LAN list follow from the refresh. */
@@ -709,7 +761,7 @@ export function App() {
   /**
    * Removes a document from this computer only (`FR-034`). Panes showing it
    * close; when that would leave none, the last one lands on the next document
-   * below, else the one above, else the empty state. Focus moves to that row (or
+   * below, else the one above, else the home page. Focus moves to that row (or
    * to New document when none is left).
    */
   async function handleDeleteDocument(docId: DocumentId) {
@@ -727,6 +779,7 @@ export function App() {
       throw err;
     }
     unpin(docId);
+    forgetVisits(docId);
 
     for (const [key, entry] of pendingEditsRef.current) {
       if (entry.docId === docId && !entry.inFlight) pendingEditsRef.current.delete(key);
@@ -740,7 +793,7 @@ export function App() {
       const instead = wasOnlyOne ? (neighbor?.doc_id ?? null) : null;
       if (instead) await weftClient.openDocument(instead);
       await refreshWorkspace({
-        docId: instead,
+        docIds: instead ? [instead] : [],
         apply: (ws) => keepDocuments(ws, (id) => id !== docId, instead),
       });
     } catch (err) {
@@ -758,7 +811,7 @@ export function App() {
   ) {
     const newNodeId = await weftClient.addNode({ docId, parentId, title, body: "", afterSibling });
     await refreshWorkspace({
-      docId: null,
+      docIds: [],
       apply: (ws) => {
         if (ws.panes[paneId]?.docId !== docId) return ws;
         const selected = selectSection(ws, paneId, newNodeId);
@@ -1044,8 +1097,12 @@ export function App() {
       (!tree || place.nodeId === null || Boolean(tree.nodes[place.nodeId]))
     );
   };
-  const backStep = step(focused.history, -1, placeExists);
-  const forwardStep = step(focused.history, 1, placeExists);
+  // The home page is no place of its own: Back from it returns to where the pane was.
+  const atHome = focused.docId === null;
+  const backStep = atHome
+    ? resume(focused.history, placeExists)
+    : step(focused.history, -1, placeExists);
+  const forwardStep = atHome ? null : step(focused.history, 1, placeExists);
 
   function travel(target: ReturnType<typeof step>) {
     if (!target) return;
@@ -1082,6 +1139,7 @@ export function App() {
     if (workspaceInert) return;
     const order = paneIds(panes.layout);
     const shortcuts: Array<[string, () => void]> = [
+      [NEW_DOCUMENT_SHORTCUT, handleNewDocument],
       [SIDEBAR_SHORTCUT, toggleSidebar],
       [DIGEST_SHORTCUT, () => commandDigest(panes.focused, "toggle")],
       [BACK_SHORTCUT, () => travel(backStep)],
@@ -1313,13 +1371,13 @@ export function App() {
     getPaneMenu: paneCommands.menu,
     dragPane: (paneId, event) => {
       const { docId } = panesRef.current.panes[paneId];
-      const title = documents.find((d) => d.doc_id === docId)?.title ?? "Empty pane";
+      const title = documents.find((d) => d.doc_id === docId)?.title ?? "Home";
       paneDrag.begin(event, { kind: "pane", paneId, title });
     },
     // A header along the window's top edge stands in for its title bar.
     getHeaderMenu: (paneId) => {
       const { docId } = panesRef.current.panes[paneId];
-      return docId
+      return docId || paneIds(panesRef.current.layout).length > 1
         ? [...paneCommands.menu(paneId), { kind: "separator", id: "sep-window" }, ...getWindowMenu()]
         : getWindowMenu();
     },
@@ -1338,8 +1396,6 @@ export function App() {
     moveNode: handleMoveNode,
     reorderNode: handleReorderNode,
     addCheckpoint: handleAddRationaleCheckpoint,
-    createDocument: handleCreateDocument,
-    importArchive: handleImportWeft,
     inspectTombstone: handleInspectTombstone,
     markReviewed: handleMarkReviewed,
     refreshDigest: handleRefreshDigest,
@@ -1431,8 +1487,9 @@ export function App() {
             )
           }
           onSelectNode={(nodeId) => handleSelectSection(focused.id, nodeId)}
-          onCreateDocument={handleCreateDocument}
-          onOpenDocument={(docId) => handleOpenDocument(docId)}
+          atHome={snapshot !== null && atHome}
+          onNewDocument={handleNewDocument}
+          onOpenDocument={(docId) => void handleOpenDocument(docId)}
           onRenameDocument={handleRenameDocument}
           onRequestDeleteDocument={handleRequestDeleteDocument}
           onAddRootNode={async (title) => {
@@ -1487,7 +1544,22 @@ export function App() {
                 studyMode={studyMode}
                 loading={snapshot === null || (pane.docId !== null && !views[pane.docId])}
                 hasProfile={Boolean(snapshot?.local_profile)}
-                hasDocuments={documents.length > 0}
+                home={
+                  snapshot !== null && pane.docId === null
+                    ? {
+                        displayName: snapshot.local_profile?.display_name ?? null,
+                        documents,
+                        visits,
+                        studyMode,
+                        lastSessionPanes: splitToReopen && paneIds(splitToReopen.layout).length,
+                        onReopenLastSession: handleReopenLastSession,
+                        onCreateDocument: handleCreateDocument,
+                        onOpenDocument: handleOpenFromHome,
+                        onImportWeft: handleImportWeft,
+                        onJoinLive: handleOpenJoin,
+                      }
+                    : null
+                }
                 digestWidth={drawerWidth}
                 digestCommand={digestCommand?.paneId === id ? digestCommand : null}
                 editorCommand={editorCommand?.paneId === id ? editorCommand : null}
@@ -1531,7 +1603,9 @@ export function App() {
             localListenAddr={snapshot?.local_listen_addr ?? "0.0.0.0:0"}
             mdnsEnabled={snapshot?.mdns_enabled ?? false}
             onWorkspaceChanged={() => refreshWorkspace()}
-            onOpenDocument={(docId) => handleOpenDocument(docId)}
+            onOpenDocument={async (docId) => {
+              await handleOpenDocument(docId);
+            }}
             returnFocusTo={modalReturnFocusRef.current}
           />
         )}

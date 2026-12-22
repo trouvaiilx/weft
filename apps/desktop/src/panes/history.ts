@@ -34,6 +34,15 @@ export function visit(history: PaneHistory, place: PaneLocation): PaneHistory {
   return { entries, index: entries.length - 1 };
 }
 
+/** Where the history already is, or the nearest place before it: Back, from the home page. */
+export function resume(
+  history: PaneHistory,
+  exists: (place: PaneLocation) => boolean
+): { history: PaneHistory; place: PaneLocation } | null {
+  const place = history.entries[history.index];
+  return place && exists(place) ? { history, place } : step(history, -1, exists);
+}
+
 /** The nearest place in a direction that still exists, and the history once there. */
 export function step(
   history: PaneHistory,
