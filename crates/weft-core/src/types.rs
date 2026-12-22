@@ -339,6 +339,89 @@ pub struct ProjectedTree {
     pub anomalies: Vec<ProjectionAnomaly>,
 }
 
+/// How a block is shown, apart from its text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockFormat {
+    /// What kind of block it is.
+    #[serde(rename = "type")]
+    pub block_type: BlockType,
+    /// Heading level `1..=3`; `None` for every other type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<u8>,
+    /// Enclosing containers, outermost first.
+    #[serde(default)]
+    pub parents: Vec<ParentKind>,
+}
+
+/// A block that became another kind, or moved in or out of a list or quote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockFormatChange {
+    /// How it was shown at the start of the diff window.
+    pub from: BlockFormat,
+    /// How it is shown at the target snapshot.
+    pub to: BlockFormat,
+}
+
+/// Which ends of an excerpt leave text out. An excerpt marks them with `...` as well, which
+/// alone could be the author's own.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExcerptCut {
+    /// Text before the excerpt was left out.
+    pub start: bool,
+    /// Text after the excerpt was left out.
+    pub end: bool,
+}
+
+impl ExcerptCut {
+    /// Nothing was left out.
+    pub fn is_whole(&self) -> bool {
+        !self.start && !self.end
+    }
+}
+
+/// One formatting change to text that was there before and after the diff window (`FR-036`):
+/// to its inline formats, or to the block around it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FormatChange {
+    /// The text it applies to, or the start of it; blocks changed alike are on their own lines.
+    pub text: String,
+    /// The text goes on after what is given.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
+    /// Inline formats the text gained. A link with a new target is both here and in `removed`.
+    #[serde(default)]
+    pub added: InlineMarks,
+    /// Inline formats the text lost.
+    #[serde(default)]
+    pub removed: InlineMarks,
+    /// The change to the block around the text, if it changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<BlockFormatChange>,
+}
+
+/// What a [`ChangedRange`] marks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChangeKind {
+    /// New text.
+    Text,
+    /// Text that was there before, formatted differently.
+    Format,
+    /// The place text was removed from: an empty range.
+    Removed,
+}
+
+/// Part of a body that changed in the diff window, for showing it in the text (`FR-029`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangedRange {
+    /// Start in the plain body at the target snapshot, in UTF-16 code units.
+    pub start: u32,
+    /// End, exclusive.
+    pub end: u32,
+    /// What changed there.
+    pub kind: ChangeKind,
+}
+
 /// Semantic operation facet detected between `last_seen_heads` and `target_heads` (`FR-027`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SemanticFacet {
@@ -363,6 +446,22 @@ pub enum SemanticFacet {
         /// (other marks, or another block type, level or nesting) (`FR-036`, Stage 6e).
         #[serde(default)]
         formatting_changed: bool,
+        /// Which ends of `before_excerpt` leave text out.
+        #[serde(default, skip_serializing_if = "ExcerptCut::is_whole")]
+        before_cut: ExcerptCut,
+        /// Which ends of `after_excerpt` leave text out.
+        #[serde(default, skip_serializing_if = "ExcerptCut::is_whole")]
+        after_cut: ExcerptCut,
+        /// Those formatting changes, in the order of the text.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        format_changes: Vec<FormatChange>,
+        /// Where the body differs from before the window.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        changed_ranges: Vec<ChangedRange>,
+        /// Length in UTF-16 code units of the body `changed_ranges` point into, so they are
+        /// not shown in a body that has moved on.
+        #[serde(default)]
+        body_length: u32,
     },
     /// Node parent or sibling position changed in the diff window.
     Move {
