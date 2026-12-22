@@ -10,6 +10,7 @@ use automerge::{
 
 use crate::archive::{decode_weft_archive, encode_weft_archive};
 use crate::attribution::{add_rationale_checkpoint_impl, get_checkpoints_impl};
+use crate::body_merge::merge_body_blocks;
 use crate::diff::{changes_between_impl, compute_digest_impl};
 use crate::error::WeftError;
 use crate::order_key::{fractional_between, fractional_keys_between};
@@ -17,7 +18,7 @@ use crate::projection::{
     crdt_err, current_epoch_ms, ensure_root_map, normalize_line_endings, project_snapshot,
     root_map_id, validate_heads, ACTORS_KEY, CHECKPOINTS_KEY, NODES_KEY,
 };
-use crate::rich_text::{normalize_blocks, write_blocks, BodyContent};
+use crate::rich_text::{normalize_blocks, plain_blocks, read_body, write_blocks, BodyContent};
 use crate::traits::{DefaultRngJitter, JitterSource};
 use crate::types::{
     BodyBlock, CheckpointId, CheckpointRecord, DiffDigest, DocumentId, NodeId, ProjectedTree,
@@ -308,6 +309,74 @@ impl WeftDocument {
         let body_obj = self.body_obj_id(node_id)?;
         write_blocks(&mut self.doc, &body_obj, &current, &normalized)?;
         Ok(())
+    }
+
+    /// Writes the editor's body for a live node without undoing changes it has not seen
+    /// (Stage 6f, `FR-044`, `ADR-0011` §4).
+    ///
+    /// `base` is the body the editor's content started from. When the stored body still equals
+    /// it, `blocks` is written exactly as [`Self::edit_node_body_blocks`] would. Otherwise a
+    /// peer's change reached the document meanwhile, and the two edits are combined by
+    /// [`merge_body_blocks`]; the combined body is written and returned so the editor can show
+    /// it. Returns `None` when what was stored is `blocks` itself.
+    pub fn edit_node_body_blocks_from(
+        &mut self,
+        node_id: NodeId,
+        base: &[BodyBlock],
+        blocks: &[BodyBlock],
+    ) -> Result<Option<Vec<BodyBlock>>, WeftError> {
+        let tree = self.project_tree(None)?;
+        ensure_live_node(&tree, node_id)?;
+        let new = normalize_blocks(blocks)?;
+        let base = normalize_blocks(base)?;
+        let node = &tree.nodes[&node_id];
+        let current = BodyContent {
+            plain: node.body.clone(),
+            blocks: node.body_blocks.clone(),
+        };
+        let current_blocks = match &current.blocks {
+            Some(blocks) => blocks.clone(),
+            None => normalize_blocks(&plain_blocks(&current.plain))?,
+        };
+        let merged = merge_body_blocks(&base, &current_blocks, &new);
+        let body_obj = self.body_obj_id(node_id)?;
+        write_blocks(&mut self.doc, &body_obj, &current, &merged)?;
+        Ok((merged != new).then_some(merged))
+    }
+
+    /// A stable Automerge cursor for a caret in a node's body (Stage 6f presence, `FR-040`).
+    ///
+    /// `plain_utf16` is an offset into the body's plain projection (block texts joined with
+    /// `\n`) counted in UTF-16 code units, as the editor counts. The cursor names the character
+    /// at that place, so a peer can find the same place after concurrent edits. `None` when the
+    /// node or its body is missing.
+    pub fn body_cursor(&self, node_id: NodeId, plain_utf16: usize) -> Option<String> {
+        let body_obj = self.body_obj_id(node_id).ok()?;
+        let content = read_body(&self.doc, &body_obj, None).ok()?;
+        let lead = usize::from(content.blocks.is_some());
+        let index = utf16_to_chars(&content.plain, plain_utf16) + lead;
+        let length = self.doc.length(&body_obj);
+        let cursor = if index >= length {
+            self.doc
+                .get_cursor(&body_obj, automerge::CursorPosition::End, None)
+        } else {
+            self.doc.get_cursor(&body_obj, index, None)
+        };
+        cursor.ok().map(|c| c.to_string())
+    }
+
+    /// Where a cursor from [`Self::body_cursor`] sits now, as a UTF-16 offset into the body's
+    /// plain projection. `None` when the cursor names a character this replica has not received.
+    pub fn resolve_body_cursor(&self, node_id: NodeId, cursor: &str) -> Option<usize> {
+        let body_obj = self.body_obj_id(node_id).ok()?;
+        let cursor = automerge::Cursor::try_from(cursor).ok()?;
+        let index = self
+            .doc
+            .get_cursor_position(&body_obj, &cursor, None)
+            .ok()?;
+        let content = read_body(&self.doc, &body_obj, None).ok()?;
+        let lead = usize::from(content.blocks.is_some());
+        Some(chars_to_utf16(&content.plain, index.saturating_sub(lead)))
     }
 
     /// Updates a live node's `title` while preserving its immutable `NodeId`, `body`, and subtree.
@@ -678,6 +747,24 @@ impl WeftDocument {
         ))
     }
 
+    /// True when every hash in `heads` is part of this document (Stage 6f anti-entropy).
+    pub fn has_heads(&self, heads: &[ChangeHash]) -> bool {
+        validate_heads(&self.doc, heads).is_ok()
+    }
+
+    /// How many changes by `actor` are not ancestors of `since` (Stage 6f, edits waiting to
+    /// reach a peer). Walks only the changes after `since`.
+    pub fn count_changes_by_since(&mut self, actor: &ActorId, since: &[ChangeHash]) -> usize {
+        let count = self
+            .doc
+            .get_changes(since)
+            .iter()
+            .filter(|change| change.actor_id() == actor)
+            .count();
+        self.last_committed_heads = self.doc.get_heads();
+        count
+    }
+
     /// Returns cached committed frontier heads without closing open transactions.
     pub fn last_committed_heads(&self) -> &[ChangeHash] {
         &self.last_committed_heads
@@ -940,4 +1027,21 @@ fn put_parent_id(
             .put(node_obj, "parent_id", pid.to_string())
             .map_err(crdt_err),
     }
+}
+
+/// Converts a UTF-16 offset into `text` to a count of characters, clamped to its length.
+fn utf16_to_chars(text: &str, utf16: usize) -> usize {
+    let mut units = 0usize;
+    for (chars, c) in text.chars().enumerate() {
+        if units >= utf16 {
+            return chars;
+        }
+        units += c.len_utf16();
+    }
+    text.chars().count()
+}
+
+/// Converts a count of characters into `text` to a UTF-16 offset, clamped to its length.
+fn chars_to_utf16(text: &str, chars: usize) -> usize {
+    text.chars().take(chars).map(char::len_utf16).sum()
 }

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -9,8 +10,14 @@ import type {
   DiscoveredPeer,
   DocumentId,
   DocumentSummary,
+  InvitePreview,
   IpcError,
+  LiveEvent,
+  LiveOverview,
+  LiveSession,
   LocalProfile,
+  PeerPresence,
+  PresenceUpdate,
   NodeId,
   PeerAddress,
   ProjectedTree,
@@ -142,11 +149,28 @@ export const weftClient = {
     );
   },
 
-  /** Writes a section body as blocks (Stage 6e, `FR-035`); plain stays plain until formatted. */
-  editNodeBodyBlocks(docId: DocumentId, nodeId: NodeId, blocks: BodyBlock[]): Promise<void> {
-    return callCommand("edit_node_body_blocks", { docId, nodeId, blocks }, () =>
-      previewMock.editNodeBodyBlocks(docId, nodeId, blocks)
-    );
+  /**
+   * Writes a section body as blocks (Stage 6e, `FR-035`); plain stays plain until formatted.
+   * `base` is the body the editor's content came from: what collaborators changed since is
+   * merged in rather than overwritten (Stage 6f, `FR-044`), and the merged body comes back
+   * when it differs from `blocks`.
+   */
+  editNodeBodyBlocks(
+    docId: DocumentId,
+    nodeId: NodeId,
+    blocks: BodyBlock[],
+    base: BodyBlock[] | null = null
+  ): Promise<BodyBlock[] | null> {
+    return callCommand<BodyBlock[] | null>(
+      "edit_node_body_blocks",
+      { docId, nodeId, blocks, base },
+      () => previewMock.editNodeBodyBlocks(docId, nodeId, blocks, base)
+    ).then((merged) => merged ?? null);
+  },
+
+  /** The open document's outline without a review digest: the cheap refresh after live edits. */
+  getProjectedTree(docId: DocumentId): Promise<ProjectedTree> {
+    return callCommand("get_projected_tree", { docId }, () => previewMock.getProjectedTree(docId));
   },
 
   renameNode(docId: DocumentId, nodeId: NodeId, title: string): Promise<void> {
@@ -284,6 +308,65 @@ export const weftClient = {
   setStudyMode(mode: StudyMode): Promise<StudyMode> {
     return callCommand("set_study_mode", { mode }, () =>
       previewMock.setStudyMode(mode)
+    );
+  },
+
+  // ---- Live collaboration (Stage 6f) ----
+
+  /** Puts a document live and returns its invite code (`FR-037`). */
+  liveGo(docId: DocumentId): Promise<LiveSession> {
+    return callCommand("live_go", { docId }, () => previewMock.liveGo(docId));
+  },
+
+  /** Joins a live document from an invite and opens it (`FR-038`). */
+  liveJoin(code: string): Promise<DocumentId> {
+    return callCommand("live_join", { code }, () => previewMock.liveJoin(code));
+  },
+
+  /** Takes a document off live; it stays here and can still be synced on demand. */
+  liveStop(docId: DocumentId): Promise<void> {
+    return callCommand("live_stop", { docId }, () => previewMock.liveStop(docId));
+  },
+
+  liveInvite(docId: DocumentId): Promise<string | null> {
+    return callCommand("live_invite", { docId }, () => previewMock.liveInvite(docId));
+  },
+
+  /** A new invite; earlier codes stop working and collaborators are disconnected. */
+  liveResetInvite(docId: DocumentId): Promise<string> {
+    return callCommand("live_reset_invite", { docId }, () => previewMock.liveResetInvite(docId));
+  },
+
+  /** Reads an invite without connecting to anyone. */
+  previewInvite(code: string): Promise<InvitePreview> {
+    return callCommand("preview_invite", { code }, () => previewMock.previewInvite(code));
+  },
+
+  liveOverview(): Promise<LiveOverview> {
+    return callCommand("live_overview", undefined, () => previewMock.liveOverview());
+  },
+
+  livePresence(docId: DocumentId): Promise<PeerPresence[]> {
+    return callCommand("live_presence", { docId }, () => previewMock.livePresence(docId));
+  },
+
+  liveUpdatePresence(docId: DocumentId, update: PresenceUpdate): Promise<void> {
+    return callCommand("live_update_presence", { docId, update }, () =>
+      previewMock.liveUpdatePresence(docId, update)
+    );
+  },
+
+  /** Live engine events (`weft://live`). Resolves with an unsubscribe function. */
+  async onLiveEvent(callback: (event: LiveEvent) => void): Promise<() => void> {
+    if (!isTauriRuntime()) return previewMock.onLiveEvent(callback);
+    return listen<LiveEvent>("weft://live", (event) => callback(event.payload));
+  },
+
+  /** A peer's on-demand LAN sync changed a document here (`weft://sync-applied`). */
+  async onSyncApplied(callback: (docId: DocumentId) => void): Promise<() => void> {
+    if (!isTauriRuntime()) return () => {};
+    return listen<{ doc_id: DocumentId }>("weft://sync-applied", (event) =>
+      callback(event.payload.doc_id)
     );
   },
 

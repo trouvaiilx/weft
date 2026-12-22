@@ -230,3 +230,97 @@ export interface IpcError {
   message: string;
   recoverable: boolean;
 }
+
+// ---- Live collaboration (Stage 6f, `FR-037`..`FR-046`, `ADR-0011`) ----
+
+/** Which part of a section a caret is in. */
+export type PresenceField = "title" | "body";
+
+/**
+ * Where this user is, sent to the room. Offsets are UTF-16 code units into the
+ * title, or into the body's plain text (blocks joined with "\n").
+ */
+export interface PresenceUpdate {
+  node_id: NodeId | null;
+  field: PresenceField | null;
+  anchor: number | null;
+  head: number | null;
+  typing: boolean;
+}
+
+/** Another person's caret and selection, already mapped onto this copy. */
+export interface PeerPresence {
+  peer_id: string;
+  /** Self-asserted display name. */
+  name: string;
+  /** Automerge actor, for a stable colour. */
+  actor_hex: string;
+  node_id: NodeId | null;
+  field: PresenceField | null;
+  anchor: number | null;
+  head: number | null;
+  typing: boolean;
+  /** When this person last moved or typed (local clock, epoch ms). */
+  active_at_ms: number;
+}
+
+/** How a collaborator is reached: on the LAN, directly over the internet, through a relay. */
+export type PathKind = "connecting" | "lan" | "direct" | "relay";
+
+export interface MemberStatus {
+  peer_id: string;
+  name: string;
+  actor_hex: string;
+  path: PathKind;
+  rtt_ms: number | null;
+}
+
+export interface RoomStatus {
+  doc_id: DocumentId;
+  title: string;
+  members: MemberStatus[];
+  /** This computer's edits no collaborator has confirmed yet. */
+  queued_changes: number;
+  /** True until a join's first catch-up finishes. */
+  joining: boolean;
+}
+
+export interface LiveOverview {
+  /** This computer's live id; null until something was put live or joined. */
+  endpoint_id: string | null;
+  rooms: RoomStatus[];
+}
+
+export interface LiveSession {
+  doc_id: DocumentId;
+  invite: string;
+}
+
+export interface InvitePreview {
+  doc_id: DocumentId;
+  title: string;
+  inviter_name: string;
+  already_here: boolean;
+}
+
+export type ActivityKind =
+  | { kind: "joined" }
+  | { kind: "left" }
+  | { kind: "checkpoint"; note: string };
+
+/** What the live engine tells the app (`weft://live`). */
+export type LiveEvent =
+  | { type: "doc_changed"; doc_id: DocumentId; heads: string[] }
+  | { type: "joined"; doc_id: DocumentId }
+  | { type: "presence"; doc_id: DocumentId; peers: PeerPresence[] }
+  | ({ type: "status" } & RoomStatus)
+  | { type: "closed"; doc_id: DocumentId }
+  | {
+      type: "activity";
+      doc_id: DocumentId;
+      peer_id: string;
+      name: string;
+      actor_hex: string;
+      activity: ActivityKind;
+      at_ms: number;
+    };

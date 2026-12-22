@@ -26,11 +26,12 @@ related:
   - "[[Component-Design]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
+  - "[[ADR-0011-Live-Collaboration-over-iroh]]"
 ---
 
 # Architecture Overview
 
-> **Status:** `Proposed` (Establishes Stage 3 layered software architecture realizing `OBJ-2`–`OBJ-5`, [[Functional-Requirements]] `FR-001`..`FR-036`, and [[Non-Functional-Requirements]] `NFR-001`..`NFR-012`; specific internal algorithms and backends are finalized in Stage 3b ADRs `ADR-0002`–`ADR-0008` and Stage 3d subsystem specs.)
+> **Status:** `Proposed` (Establishes Stage 3 layered software architecture realizing `OBJ-2`–`OBJ-5`, [[Functional-Requirements]] `FR-001`..`FR-046`, and [[Non-Functional-Requirements]] `NFR-001`..`NFR-015`; specific internal algorithms and backends are finalized in Stage 3b ADRs `ADR-0002`–`ADR-0008` and Stage 3d subsystem specs, with `ADR-0009`–`ADR-0011` added in Stages 6d–6f.)
 
 Weft implements a **review-oriented, offline-first synchronization layer** for hierarchical text documents (plain, or natively formatted with Automerge marks and block markers since Stage 6e) in Rust on top of `automerge 0.12.0` (`[SRC-17]`). Its central architectural constraint is keeping every document model, CRDT wrapper, deterministic tree projection, semantic diff engine, and personal `last_seen_heads` review tracker inside a pure, UI-independent Rust core (`weft-core`), while isolating LAN peer transport (`weft-sync`), automated evaluation (`weft-eval`), and the cross-platform Tauri desktop shell (`apps/desktop`) into outer adapter and presentation layers ([[2026-12-09-weft-design]] §5.8).
 
@@ -63,7 +64,7 @@ flowchart TB
   end
 
   subgraph L2["Headless Verification and LAN Transport Adapters"]
-    SYNC["crates/weft-sync (LanSyncServer, LanSyncClient, Optional MdnsDiscovery)"]
+    SYNC["crates/weft-sync (LanSyncServer, LanSyncClient, Optional MdnsDiscovery, LiveNode over iroh)"]
     EVAL["crates/weft-eval (proptest Convergence, criterion Sweeps, Diff F1 Oracle)"]
   end
 
@@ -83,7 +84,7 @@ flowchart TB
   end
 
   IPC -->|"Delegates commands"| SVC
-  IPC -->|"Coordinates LAN sessions"| SYNC
+  IPC -->|"Coordinates LAN sessions and live rooms"| SYNC
   EVAL -->|"Drives directly (zero Tauri)"| SVC
   EVAL -.->|"Optional transport tests"| SYNC
   SYNC -->|"Implements SyncTransport"| TRAITS
@@ -123,8 +124,8 @@ Errors cross layer boundaries as a typed `WeftError` enum defined in `crates/wef
 To protect user-authored content on local workstations and during Stage 6–7 diagnostics (`AC-042`):
 
 - **Allowed in default structured logs:** Operation names, `DocumentId`, `NodeId`, short `ActorId` prefixes, `ChangeHash` prefixes, node/change counts, round counts, byte lengths, timing durations, and `WeftError` variant codes.
-- **Prohibited in default structured logs:** Node `title` strings, plain-text `body` contents, text diff excerpts, rationale `note` strings, and user-chosen `display_name` values unless explicitly rendered to the user UI or intentionally inspected inside isolated test cases.
-- **No silent telemetry:** Zero background crash-reporting endpoints, external analytics, or unrequested outbound connections exist anywhere in `weft-core`, `weft-sync`, or `apps/desktop`.
+- **Prohibited in default structured logs:** Node `title` strings, plain-text `body` contents, text diff excerpts, rationale `note` strings, invite codes and room secrets (Stage 6f, `NFR-013`), and user-chosen `display_name` values unless explicitly rendered to the user UI or intentionally inspected inside isolated test cases.
+- **No silent telemetry:** Zero background crash-reporting endpoints, external analytics, or unrequested outbound connections exist anywhere in `weft-core`, `weft-sync`, or `apps/desktop`. The live endpoint (Stage 6f) is created only when the user puts a document live or joins one; it then contacts collaborators and, when no direct path exists, iroh's relays ([[ADR-0011-Live-Collaboration-over-iroh]]).
 
 ### 4.3 Cross-Platform Build & Runtime Considerations (`NFR-009`)
 
@@ -137,10 +138,10 @@ Targeting Windows, macOS, and Linux ([[Project-Charter]] §5, `ASM-05`) imposes 
 ### 4.4 Explicit Scope Exclusions Reinforced by the Architecture
 
 Consistent with [[Scope-and-Boundaries]] and [[Requirements-Overview]] §5, the architecture omits by design:
-- Central server, relay, or cloud persistence adapters (`Out of scope`).
-- Authentication, account, session-token, or RBAC middleware (`Out of scope`).
+- Central server, Weft-operated relay, or cloud persistence adapters (`Out of scope`). *Amended `2026-12-21` (Stage 6f): live documents may fall back to iroh's public relays, which forward end-to-end encrypted QUIC traffic and store nothing; originally "Central server, relay, or cloud persistence adapters".*
+- Authentication, account, session-token, or RBAC middleware (`Out of scope`). Per-document invite secrets for live documents (Stage 6f) are a capability check, not an account system.
 - Pre-merge staging queues or compensating per-op revert engines (`Out of scope`).
-- Real-time cursor broadcasting or binary blob stores (`Out of scope`).
+- Binary blob stores (`Out of scope`). *Amended `2026-12-21` (Stage 6f): real-time presence and caret broadcasting is in scope for live documents and never stored in the document; originally "Real-time cursor broadcasting or binary blob stores".*
 - A separate rich-text AST store (`Out of scope`): since the `2026-12-21` amendment, formatting lives as native marks and block markers inside each node's Automerge `Text` ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]). This line originally read "Real-time cursor broadcasting, rich-text ASTs, or binary blob stores".
 - Inference or synthesis of unrecorded author rationale (`Out of scope`).
 
@@ -161,3 +162,4 @@ Stage 3 resolves open architectural questions (`OQ-01`..`OQ-04`, `OQ-06`..`OQ-08
 | `OQ-06`: LAN transport framing (`tokio-tungstenite`, `mdns-sd`) & Tauri/React stack | [[ADR-0008-LAN-Transport-and-Frontend-Stack]] | [[Synchronization-Design]], [[Persistence-and-Transport]] | `weft-sync`, `apps/desktop` |
 | Stage 6d: document rename attribution, local-only delete & re-sync behaviour (`FR-033`, `FR-034`) | [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] | [[Data-Model]], [[Persistence-and-Transport]], [[Review-and-Semantic-Diff-Design]] | `weft-core` (`rename_document`, `delete_document`, `LocalStore`), `apps/desktop` |
 | Stage 6e: section body editor (TipTap on ProseMirror) and native rich text (`FR-006` amended, `FR-035`, `FR-036`) | [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] | [[Data-Model]], [[Component-Design]], [[Review-and-Semantic-Diff-Design]] | `weft-core` (`rich_text`, `edit_node_body_blocks`, `compute_digest`), `apps/desktop` (`edit_node_body_blocks` IPC, `BodyEditor`, `FormatToolbar`, `LinkEditor`, `richText.ts`, `links.ts`, Tauri Opener plugin) |
+| Stage 6f: opt-in live collaboration over LAN and internet, invites, presence, base-aware body writes, inbound-sync refresh (`FR-037`..`FR-046`, `NFR-013`..`NFR-015`) | [[ADR-0011-Live-Collaboration-over-iroh]] | [[Synchronization-Design]] §6, [[Persistence-and-Transport]] §7, [[Component-Design]], [[Identity-and-Attribution]] §7 | `weft-sync` (`live`), `weft-core` (live steps, `merge_body_blocks`), `apps/desktop` (`LiveHub`, `EventBridge`, live UI) |

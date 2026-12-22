@@ -236,6 +236,44 @@ fn safe_invalid_operation_message(raw: &str) -> &'static str {
         "node body has formatting; edit it as blocks" => {
             "This section has formatting; edit it in the section editor."
         }
+        // Stage 6f live collaboration (`weft_sync::live`, `FR-038`).
+        "that is not a Weft invite code" => {
+            "That is not a Weft invite code. Check that all of it was copied."
+        }
+        "this invite was made by a newer version of Weft" => {
+            "This invite was made by a newer version of Weft."
+        }
+        "this invite was made on this computer" => {
+            "This invite was made on this computer. Send it to the people you want to invite."
+        }
+        "document is not live" => "This document is not live.",
         _ => "The requested operation is invalid in the current state.",
+    }
+}
+
+/// Maps a live-collaboration failure to a message about people and invites rather than LAN
+/// addresses (Stage 6f, `FR-038`); nothing in it quotes the invite or an address.
+pub fn live_error(err: WeftError) -> IpcError {
+    match err {
+        WeftError::PeerUnreachable { .. } => IpcError {
+            code: "PeerUnreachable".to_string(),
+            message: "Could not reach anyone in this live document. The person who invited you \
+                needs Weft open with the document live."
+                .to_string(),
+            recoverable: true,
+        },
+        WeftError::ProtocolError(_) => IpcError {
+            code: "LiveRejected".to_string(),
+            message: "The invite was not accepted. It may have been reset, or the document is \
+                no longer live."
+                .to_string(),
+            recoverable: true,
+        },
+        WeftError::TransportInterrupted { .. } => IpcError {
+            code: "TransportInterrupted".to_string(),
+            message: "The connection dropped before the document arrived. Try again.".to_string(),
+            recoverable: true,
+        },
+        other => IpcError::from(&other),
     }
 }

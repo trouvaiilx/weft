@@ -44,6 +44,8 @@ related:
   - "[[Performance-Evaluation]]"
   - "[[Evaluation-Results]]"
   - "[[Milestones-and-Roadmap]]"
+  - "[[ADR-0011-Live-Collaboration-over-iroh]]"
+  - "[[2026-12-21-stage-6f-live-collaboration]]"
 ---
 
 # Stage 6 Implementation Development Log
@@ -284,11 +286,35 @@ Stage 6d was merged into `main` by the user on `2026-12-17` (PR #5, merge commit
 
 **Frozen Stage 6 code baseline (Stage 7 reproducibility):** `eea6e527ed6d5b2935b321aedc162bd649b0c5b2` (`eea6e52`) on `stage-6e-prosemirror-editor`, the last code commit of Stage 6e. It replaces `7a6ef26` (§8.4). Unlike the earlier re-freezes it changes the Rust crates and the lockfiles: between `7a6ef26` and `eea6e52`, `Cargo.lock` (`tauri-plugin-opener` `2.7.3`), `apps/desktop/pnpm-lock.yaml` and `apps/desktop/package.json` (`@tiptap/*` `3.35.3`, `@tauri-apps/plugin-opener` `2.7.3`), `apps/desktop/src-tauri/` (`Cargo.toml`, capability, commands, errors, IPC smoke test), `crates/weft-core` and `crates/weft-eval` changed; `crates/weft-sync`, `spikes/` and [[Evaluation-Results]] are byte-identical. Stage 7 builds, benchmarks, probes and usability sessions must check out `eea6e52` (or the merge that brings it into `main`) and install with the frozen lockfiles (`cargo build --locked`, `pnpm --dir apps/desktop install --frozen-lockfile`). The branch is not pushed or merged yet.
 
+
+### 8.6 Stage 6f: Live Collaboration over LAN and Internet (`M7a.3`, `stage-6f-live-collaboration`)
+
+The user merged Stage 6e into `main` (PR #9, `c0c76bf`). On `2026-12-21` the user asked for hybrid LAN and internet real-time collaboration for 3–10+ people, keeping Weft offline-first, with performance as the top priority, live carets with first names that fade when idle, presence and notices, checkpoint notes reaching every digest automatically, and a fix for a reported bug: simultaneous changes did not reach each other's review digest until a manual catalog fetch and sync. The user decided: iroh peer-to-peer; live opt-in per document with on-demand sync unchanged; an invite code for everyone; and, beyond the base scope, presence in the outline, follow a collaborator, activity notices and connection details. Design: [[ADR-0011-Live-Collaboration-over-iroh]]; tasks: [[2026-12-21-stage-6f-live-collaboration]]. Work is on `stage-6f-live-collaboration`, cut from `c0c76bf`, and is **not committed yet**.
+
+**Root causes of the reported bug (found in the code):** (1) sync ran only on demand; (2) when a peer synced with this computer, `LanSyncServer` merged the changes but nothing told this computer's webview, so its outline and digest stayed stale until it synced back; (3) the editor saved whole bodies, so a stale editor reverted a collaborator's merged change on the next keystroke. Fixes: the live engine pushes changes; the `EventBridge` emits `weft://sync-applied` after an inbound session that changed a document; body writes carry the editor's base and are merged three ways (`merge_body_blocks`).
+
+| Area | Files | Scope |
+|---|---|---|
+| **`weft-core`** | `src/body_merge.rs` (new), `src/{service,document,lib}.rs`, `tests/live_and_merge_tests.rs` (new, `6` tests, `TEST-060`) | Live steps (staged joins, per-link sync states, in-memory commits, heads, queued-edit count), Automerge body cursors, `project_tree`, `edit_node_body_blocks_from` and the three-way merge. No networking dependency. |
+| **`weft-sync`** | `Cargo.toml` (`iroh` `1.7.0`, `blake3` `1`, `base64` `0.22`, `automerge` `0.12.0`), `src/live/{mod,wire,invite}.rs` (new), `src/lib.rs`, `tests/live_tests.rs` (new, `5` tests, `TEST-061`) | `LiveNode`: one iroh endpoint (minimal preset, ALPN `weft/live/1`), invite codes, room proof over the TLS exporter, full-mesh links, continuous sync, heads announcements, presence, activity, members, redial, path and RTT. Three-peer stalls seen early on (bi streams not accepted on outgoing connections, a stuck in-flight marker) were fixed; the suite then passed `30` of `30` repeated runs. |
+| **Desktop shell** | `src-tauri/src/live.rs` (new), `src/{commands,state,error,lib}.rs`, `tests/live_ipc_tests.rs` (new, `2` tests, `TEST-062`), `tests/ipc_smoke_tests.rs` | `LiveHub` (lazy node, `live/` files, 100 ms live commits, resume at startup), `EventBridge` (`weft://live`, `weft://sync-applied`), ten commands (`35` in all), `edit_node_body_blocks` gains `base` and returns the merged body. |
+| **Frontend** | `src/live/{liveStore,identity,presence,useIdleNow,useLiveSync}.ts`, `src/live/{LiveUi,LiveDialogs}.tsx` (new), `src/components/{BodyEditor,NodeEditor,DocumentTree,TitleBar,WorkspaceSidebar}.tsx`, `src/{App.tsx,plainBody.ts,types/ipc.ts,api/weftClient.ts,api/previewMock.ts,styles/app.css}`, `src/__tests__/live.test.tsx` (new, `14` tests, `TEST-063`..`TEST-066`), `workspace.test.tsx`, `review_and_sync.test.tsx` | Selector-based live store; carets as ProseMirror decorations with idle fade; title carets; title-bar avatars, count and people panel; outline dots; follow; notices; invite and join dialogs; live refresh (projected tree per change, digest after 600 ms quiet in `Review`); base-aware saves; `?live=demo` preview with two simulated collaborators. No new npm package. |
+
+**21st MCP:** `find` was used to compare presence and cursor components before building; `check` on the live UI returned `0` errors, `0` warnings and two suggestions (hard-coded white and black ink on peer-coloured labels), both applied (`--peer-ink: var(--accent-ink)`).
+
+**Browser preview (`weft-desktop-web`, `?live=demo`):** title bar shows the live dot, two avatars and `3`; the sidebar marks the live document; outline dots show, including the roll-up onto a collapsed parent; Noor's body caret carries her first name and fades after 4 s; the panel lists `Local network · 3 ms · typing` and `Relay · 84 ms · idle`; Follow moves the editor to Kai's section and shows the banner and Kai's idle title caret; Join previews and opens the shared "Hackathon Plan"; Go live opens the invite dialog; both themes; no console errors. Two fixes came from this check: overlapping idle avatars now use an opaque muted colour instead of opacity, and the Join dialog retakes initial focus when opened from a menu.
+
+**Gates (`2026-12-21`, working tree, `Confirmed`):** `cargo fmt --all -- --check` exit `0`; `cargo clippy --workspace --all-targets --locked -- -D warnings` exit `0`; `cargo test -q --workspace` exit `0`, `148` passed, `0` failed; `cargo tree -p weft-core -e normal --locked` has no `tauri`, `tokio`, `tungstenite`, `mdns`, `iroh`, `opener`, `reqwest` or `hyper`; `pnpm --dir apps/desktop typecheck` exit `0`; `pnpm --dir apps/desktop test` exit `0`, `11` files, `106` passed; `pnpm --dir apps/desktop build` exit `0` (`index-*.css` `82.87 kB`, `index-*.js` `467.16 kB`, `editor-*.js` `428.12 kB`). Not run: the manual two-computer check across networks ([[Test-Strategy]] §5) and a native `cargo run -p weft-desktop` session.
+
+**Baseline:** unchanged at `eea6e52` until the Stage 6f work is committed; the new frozen Stage 6 code baseline is recorded then, on the user's word.
+
 ---
 
 ## 9. Pending Work Beyond Stage 6d (Stage 7)
 
 - **Reproducibility anchor:** every Stage 7 artefact must record that it was produced from the frozen Stage 6 code baseline `eea6e52` (§8.5, Stage 6e rich section text; it replaced the review digest list, checkpoint confirmation and pinned documents' `7a6ef26` (§8.4), which replaced the truncation tooltip fixes' `e5eb6a0`, which replaced the UX polish pass's `dc63a67`, which replaced Stage 6d's `86b547b`, which replaced `d65bdc2`); a code change after the freeze requires a new recorded baseline.
+
+- **Live collaboration (Stage 6f, §8.6):** built before Stage 7 by user decision (`2026-12-21`); not yet committed, so the frozen baseline stays `eea6e52` until it is. The manual two-computer check is still to be run.
 
 - **Document rename & delete:** moved ahead of Stage 7 by user decision (`2026-12-17`) and built as Stage 6d (§7), which re-recorded the frozen Stage 6 code baseline as `86b547b`. Stage 7 starts only after the user says everything is polished.
 

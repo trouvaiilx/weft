@@ -2,7 +2,7 @@
 title: Usability Study Plan
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-21
 tags:
   - weft
   - stage-5
@@ -25,6 +25,7 @@ related:
   - "[[Risk-Register]]"
   - "[[Test-Strategy]]"
   - "[[Evaluation-Results]]"
+  - "[[ADR-0011-Live-Collaboration-over-iroh]]"
 ---
 
 # Usability Study Plan
@@ -66,6 +67,11 @@ flowchart LR
 - **Treatment Condition — `StudyMode::Review`:** Participants use Weft with `ReviewDigestPanel` and unreviewed badges visible (`FR-024`–`FR-030`).
 - **Conventional Baseline — `StudyMode::SilentMerge`:** Participants use the **identical** Weft desktop window, tree editor, and on-demand LAN sync workflow with `ReviewDigestPanel` hidden (`FR-031`), mirroring how conventional CRDT/collaborative editors merge changes silently without an attributed semantic review layer.
 - **Confounding Eliminated:** Testing two modes of the exact same desktop client removes layout, font, and keybinding differences between unrelated third-party apps, while alternating mode order (`Group 1`: `Review -> SilentMerge`; `Group 2`: `SilentMerge -> Review`) across matched parallel scenarios (`Set A`, `Set B`) balances learning/fatigue transfer (`RISK-10`). During sessions, conditions are labeled neutrally as `"Mode 1"` and `"Mode 2"` rather than hinting which mode is preferred.
+
+
+### 2.2 Live Documents Stay Off During the Study (Stage 6f amendment, `2026-12-21`)
+
+Stage 6f added opt-in live collaboration ([[ADR-0011-Live-Collaboration-over-iroh]]). The study's condition is the on-demand sync described in §3: a participant pulls `H1` with Sync, then identifies changes. Live mode would deliver the same changes continuously and show carets and notices, which would change what is being compared. Therefore no study document is put live, the facilitator confirms before each trial that the title bar shows no live state, and on-demand sync is unchanged by Stage 6f. Live mode works the same in `Review` and `SilentMerge`, so it does not differ between the two arms if it were ever enabled; it is simply out of the protocol.
 
 ---
 

@@ -22,11 +22,12 @@ related:
   - "[[Requirements-Traceability-Matrix]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
+  - "[[ADR-0011-Live-Collaboration-over-iroh]]"
 ---
 
 # Use-Case Diagram
 
-> **Status:** `Proposed` (Visualizes all 42 use cases `UC-001`..`UC-042` defined in [[Use-Case-Catalogue]] and all five canonical system actors `ACT-1`..`ACT-5` defined in [[Stakeholders-and-Actors]]; epistemic standing mirrors the underlying requirements in [[Requirements-Overview]].)
+> **Status:** `Proposed` (Visualizes all 51 use cases `UC-001`..`UC-051` defined in [[Use-Case-Catalogue]] and all five canonical system actors `ACT-1`..`ACT-5` defined in [[Stakeholders-and-Actors]]; epistemic standing mirrors the underlying requirements in [[Requirements-Overview]].)
 
 This note presents Weft's system-boundary use-case overview across seven functional domains, key cross-use-case `includes`/`extends` relationships, explanatory domain summaries, and the complete actor-participation matrix. Full 12-field behavioral flows reside in [[Use-Case-Catalogue]], and forward traceability resides in [[Requirements-Traceability-Matrix]].
 
@@ -37,14 +38,14 @@ This note presents Weft's system-boundary use-case overview across seven functio
 Mermaid does not support native UML Use Case diagram syntax—specifically, it provides no built-in stick-figure actor glyphs, no formal UML oval shape with detached external labels, and no native UML `«include»`/`«extend»` connector grammar. In compliance with [[Documentation-Conventions]] §5 for Obsidian-compatible Mermaid rendering:
 
 - **Diagram type:** Uses `flowchart LR` rather than unsupported non-standard diagram types.
-- **System boundary:** Uses `subgraph WEFT["Weft System Boundary"]` enclosing seven domain subgraphs (`1`..`7`; Domain 6 added in Stage 6d, Domain 7 in Stage 6e).
+- **System boundary:** Uses `subgraph WEFT["Weft System Boundary"]` enclosing eight domain subgraphs (`1`..`8`; Domain 6 added in Stage 6d, Domain 7 in Stage 6e, Domain 8 in Stage 6f).
 - **Actors:** Placed outside the `WEFT` boundary—primary/analytical actors (`ACT-1`, `ACT-5`) on the left, and collaborating peer, local persistence, and LAN transport actors (`ACT-2`, `ACT-3`, `ACT-4`) on the right.
 - **Use cases:** Rendered as stadium/pill nodes `(["..."])` with double-quoted labels and zero HTML tags so Obsidian renders all parentheses, colons, and identifiers safely.
 - **Relationships:** Figure 1 displays undirected actor associations (`---`) matching [[Use-Case-Catalogue]], while Figure 2 renders UML `«include»` and `«extend»` relationships (plus study-mode UI suppression) using dashed arrows (`-.->`) with plain quoted labels (`"includes"`, `"extends"`, `"toggles / suppresses"`).
 
 ---
 
-## 1. System Boundary & Complete 42-Use-Case Overview
+## 1. System Boundary & Complete 51-Use-Case Overview
 
 ```mermaid
 flowchart LR
@@ -114,11 +115,22 @@ flowchart LR
       UC041(["UC-041: Add, edit, or open a link in a section body"])
       UC042(["UC-042: Review a peer's formatting change"])
     end
+    subgraph D8["8. Live Collaboration"]
+      UC043(["UC-043: Put a document live and invite collaborators"])
+      UC044(["UC-044: Join a live document from an invite code"])
+      UC045(["UC-045: Edit a live document together in real time"])
+      UC046(["UC-046: See where collaborators are working"])
+      UC047(["UC-047: Follow a collaborator"])
+      UC048(["UC-048: See who is connected and how"])
+      UC049(["UC-049: Follow activity and checkpoint notes as they happen"])
+      UC050(["UC-050: Stop, re-invite, or resume a live document"])
+      UC051(["UC-051: See a peer's on-demand sync without syncing back"])
+    end
   end
 
-  ACT2["ACT-2: Collaborating LAN Peer (External)"]
+  ACT2["ACT-2: Collaborating LAN Peer or Live Collaborator (External)"]
   ACT3["ACT-3: Local Persistence Subsystem (Internal)"]
-  ACT4["ACT-4: LAN Sync Transport (Infrastructure)"]
+  ACT4["ACT-4: LAN Sync and Live Transport (Infrastructure)"]
 
   ACT1 --- UC001
   ACT1 --- UC002
@@ -161,6 +173,15 @@ flowchart LR
   ACT1 --- UC040
   ACT1 --- UC041
   ACT1 --- UC042
+  ACT1 --- UC043
+  ACT1 --- UC044
+  ACT1 --- UC045
+  ACT1 --- UC046
+  ACT1 --- UC047
+  ACT1 --- UC048
+  ACT1 --- UC049
+  ACT1 --- UC050
+  ACT1 --- UC051
 
   ACT5 --- UC021
   ACT5 --- UC022
@@ -182,6 +203,13 @@ flowchart LR
   UC032 --- ACT2
   UC038 --- ACT2
   UC042 --- ACT2
+  UC044 --- ACT2
+  UC045 --- ACT2
+  UC046 --- ACT2
+  UC047 --- ACT2
+  UC048 --- ACT2
+  UC049 --- ACT2
+  UC051 --- ACT2
 
   UC001 --- ACT3
   UC002 --- ACT3
@@ -205,6 +233,11 @@ flowchart LR
   UC040 --- ACT3
   UC041 --- ACT3
   UC042 --- ACT3
+  UC043 --- ACT3
+  UC044 --- ACT3
+  UC045 --- ACT3
+  UC049 --- ACT3
+  UC050 --- ACT3
 
   UC012 --- ACT4
   UC013 --- ACT4
@@ -215,9 +248,15 @@ flowchart LR
   UC020 --- ACT4
   UC032 --- ACT4
   UC039 --- ACT4
+  UC043 --- ACT4
+  UC044 --- ACT4
+  UC045 --- ACT4
+  UC048 --- ACT4
+  UC050 --- ACT4
+  UC051 --- ACT4
 ```
 
-*Figure 1: Complete Weft use-case boundary grouping `ACT-1`..`ACT-5` outside the system boundary and all 42 actor-goal use cases (`UC-001`..`UC-042`) across seven domains.*
+*Figure 1: Complete Weft use-case boundary grouping `ACT-1`..`ACT-5` outside the system boundary and all 51 actor-goal use cases (`UC-001`..`UC-051`) across eight domains.*
 
 ---
 
@@ -266,6 +305,12 @@ flowchart LR
     U41(["UC-041: Add, edit, or open a link"]) -.->|"extends"| U40
     U42(["UC-042: Review a peer's formatting change"]) -.->|"extends"| U25
   end
+  subgraph S6["Live Collaboration"]
+    U44(["UC-044: Join a live document"]) -.->|"includes"| U43(["UC-043: Put a document live and invite"])
+    U45(["UC-045: Edit a live document together"]) -.->|"extends"| U05
+    U49(["UC-049: Activity and checkpoint notes live"]) -.->|"extends"| U25
+    U51(["UC-051: See a peer's on-demand sync"]) -.->|"extends"| U20
+  end
 ```
 
 *Figure 2: Primary `includes` and `extends` dependencies connecting authoring, LAN synchronization, CRDT projection, catch-up review, and usability study modes.*
@@ -281,6 +326,7 @@ flowchart LR
 5. **Data Portability & Evaluation Support (`UC-033`..`UC-036`):** Provides offline `.weft` archive export/import (`UC-033`..`UC-034`), the Silent-Merge Study Mode comparison baseline (`UC-035`, gated on ethics clearance `OQ-05` for participant trials), and headless `weft-eval` verification (`UC-036`) demonstrating UI-independent Rust core separation (`NFR-008`).
 6. **Document Lifecycle Maintenance (`UC-037`..`UC-039`, Stage 6d):** Adds an attributed, synced document rename (`UC-037`) that peers review as a document-level digest entry (`UC-038`, extending `UC-025`), and a local-only delete (`UC-039`) that unshares the document from the LAN session (`ACT-4`) and removes its files atomically (`ACT-3`) while collaborators keep their copies ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]).
 7. **Rich Section Text (`UC-040`..`UC-042`, Stage 6e):** Adds native Automerge formatting of section bodies (`UC-040`, extending `UC-005`), links that open only in the system browser (`UC-041`), and review of a peer's formatting change as part of an `edit` entry (`UC-042`, extending `UC-025`); storage stays in `weft-core` and persists through `ACT-3` ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]).
+8. **Live Collaboration (`UC-043`..`UC-051`, Stage 6f):** Adds opt-in live documents over iroh on the LAN and internet: going live and inviting (`UC-043`), joining from an invite (`UC-044`, which includes `UC-043`), editing together in real time (`UC-045`, extending `UC-005`), carets and outline presence (`UC-046`), following (`UC-047`), connection details (`UC-048`), live activity and checkpoint notes in the digest (`UC-049`, extending `UC-025`), stop/re-invite/resume (`UC-050`), and the inbound on-demand sync refresh that fixes the reported digest bug (`UC-051`, extending `UC-020`). Networking stays in `weft-sync` behind `ACT-4`; no account or server actor is introduced (invite codes gate access) ([[ADR-0011-Live-Collaboration-over-iroh]]).
 
 Consistent with [[Scope-and-Boundaries]], no `Administrator`, `Account Manager`, or `Authentication Provider` actors appear anywhere inside or outside the boundary because centralized sync servers, login credentials, per-change rollback, staging branches, and unrecorded-intent guessing remain explicitly excluded.
 
@@ -288,10 +334,10 @@ Consistent with [[Scope-and-Boundaries]], no `Administrator`, `Account Manager`,
 
 ## 4. Actor-to-Use-Case Participation Matrix
 
-| Actor ID | Actor Name | Type & Status | Participating Use Cases (`UC-001`..`UC-042`) | Count |
+| Actor ID | Actor Name | Type & Status | Participating Use Cases (`UC-001`..`UC-051`) | Count |
 |---|---|---|---|---|
-| **ACT-1** | **Local Document User** | Primary Human (`Confirmed`) | `UC-001`..`UC-035`, `UC-037`..`UC-042` (Primary actor for all interactive authoring, offline recovery, LAN pairing, catch-up review, backup, study-mode, document lifecycle, and rich-text tasks) | 41 |
-| **ACT-2** | **Collaborating LAN Peer** | External Peer (`Confirmed`) | `UC-013`, `UC-014`, `UC-017`, `UC-018`, `UC-019`, `UC-020`, `UC-021`, `UC-022`, `UC-023`, `UC-028`, `UC-029`, `UC-032`, `UC-038`, `UC-042` | 14 |
-| **ACT-3** | **Local Persistence Subsystem** | Internal / Secondary (`Proposed`) | `UC-001`, `UC-002`, `UC-010`, `UC-011`, `UC-013`, `UC-014`, `UC-015`, `UC-016`, `UC-019`, `UC-020`, `UC-024`, `UC-025`, `UC-031`, `UC-032`, `UC-033`, `UC-034`, `UC-037`, `UC-038`, `UC-039`, `UC-040`, `UC-041`, `UC-042` | 22 |
-| **ACT-4** | **LAN Sync Transport** | Infrastructure (`Proposed`) | `UC-012`, `UC-013`, `UC-014`, `UC-017`, `UC-018`, `UC-019`, `UC-020`, `UC-032`, `UC-039` | 9 |
+| **ACT-1** | **Local Document User** | Primary Human (`Confirmed`) | `UC-001`..`UC-035`, `UC-037`..`UC-051` (Primary actor for all interactive authoring, offline recovery, LAN pairing, catch-up review, backup, study-mode, document lifecycle, rich-text, and live collaboration tasks) | 50 |
+| **ACT-2** | **Collaborating LAN Peer** | External Peer (`Confirmed`) | `UC-013`, `UC-014`, `UC-017`, `UC-018`, `UC-019`, `UC-020`, `UC-021`, `UC-022`, `UC-023`, `UC-028`, `UC-029`, `UC-032`, `UC-038`, `UC-042`, `UC-044`..`UC-049`, `UC-051` | 21 |
+| **ACT-3** | **Local Persistence Subsystem** | Internal / Secondary (`Proposed`) | `UC-001`, `UC-002`, `UC-010`, `UC-011`, `UC-013`, `UC-014`, `UC-015`, `UC-016`, `UC-019`, `UC-020`, `UC-024`, `UC-025`, `UC-031`, `UC-032`, `UC-033`, `UC-034`, `UC-037`, `UC-038`, `UC-039`, `UC-040`, `UC-041`, `UC-042`, `UC-043`, `UC-044`, `UC-045`, `UC-049`, `UC-050` | 27 |
+| **ACT-4** | **LAN Sync Transport** (also the live transport since Stage 6f) | Infrastructure (`Proposed`) | `UC-012`, `UC-013`, `UC-014`, `UC-017`, `UC-018`, `UC-019`, `UC-020`, `UC-032`, `UC-039`, `UC-043`, `UC-044`, `UC-045`, `UC-048`, `UC-050`, `UC-051` | 15 |
 | **ACT-5** | **Test Harness / Evaluator** | Automated (`Confirmed`) | `UC-021`, `UC-022`, `UC-023`, `UC-035`, `UC-036` (Primary for `UC-036` headless evaluation; verifies `UC-021`..`UC-023` invariants and supports `UC-035` protocol) | 5 |

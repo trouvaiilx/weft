@@ -9,9 +9,17 @@ import { bodyExtensions } from "../bodySchema";
 import { registerBodyEditor } from "../bodyEditorRegistry";
 import { findOccurrences } from "../find";
 import { openLink } from "../links";
-import { docToPlain, leafText, minimalReplace, plainOffsetToPos, plainSlice } from "../plainBody";
+import { IDLE_AFTER_MS, firstName, isIdle, peerHue } from "../live/identity";
+import {
+  docToPlain,
+  leafText,
+  minimalReplace,
+  plainOffsetToPos,
+  plainSlice,
+  posToPlainOffset,
+} from "../plainBody";
 import { blocksToJSON, docToBlocks } from "../richText";
-import type { BodyBlock } from "../types/ipc";
+import type { BodyBlock, PeerPresence } from "../types/ipc";
 import { FormatToolbar } from "./FormatToolbar";
 import { LinkEditor } from "./LinkEditor";
 
@@ -81,6 +89,99 @@ const FindHighlightsExtension = Extension.create({
   },
 });
 
+/** A collaborator's caret and selection, in plain-body offsets (Stage 6f, `FR-040`). */
+interface CaretSpec {
+  peerId: string;
+  name: string;
+  hue: number;
+  anchor: number | null;
+  head: number | null;
+  typing: boolean;
+  idle: boolean;
+}
+
+interface CaretsState {
+  carets: CaretSpec[];
+  decorations: DecorationSet;
+}
+
+const caretsKey = new PluginKey<CaretsState>("weftRemoteCarets");
+
+function caretDecorations(
+  doc: PMNode,
+  carets: CaretSpec[],
+  elementFor: (caret: CaretSpec) => HTMLElement
+): DecorationSet {
+  const decorations: Decoration[] = [];
+  for (const caret of carets) {
+    if (caret.head === null) continue;
+    const head = plainOffsetToPos(doc, caret.head);
+    if (caret.anchor !== null && caret.anchor !== caret.head) {
+      const anchor = plainOffsetToPos(doc, caret.anchor);
+      const from = Math.min(anchor, head);
+      const to = Math.max(anchor, head);
+      if (to > from) {
+        decorations.push(
+          Decoration.inline(from, to, {
+            class: caret.idle ? "remote-selection is-idle" : "remote-selection",
+            style: `--peer-hue: ${caret.hue}`,
+          })
+        );
+      }
+    }
+    // The element is updated now, not when drawn: a widget whose key and place are
+    // unchanged is not redrawn, so its idle and typing state must already be on it.
+    const element = elementFor(caret);
+    decorations.push(
+      Decoration.widget(head, element, {
+        key: `caret:${caret.peerId}`,
+        side: 10,
+        ignoreSelection: true,
+      })
+    );
+  }
+  return DecorationSet.create(doc, decorations);
+}
+
+/**
+ * Collaborators' carets as decorations: they never touch the document or the
+ * undo history, and they follow local typing until the next update arrives.
+ * Each person's caret element is reused, so going idle is a CSS transition.
+ */
+const RemoteCaretsExtension = Extension.create<{
+  elementFor: { current: (caret: CaretSpec) => HTMLElement };
+}>({
+  name: "weftRemoteCarets",
+  addOptions() {
+    return { elementFor: { current: () => document.createElement("span") } };
+  },
+  addProseMirrorPlugins() {
+    const elementFor = this.options.elementFor;
+    return [
+      new Plugin<CaretsState>({
+        key: caretsKey,
+        state: {
+          init: () => ({ carets: [], decorations: DecorationSet.empty }),
+          apply(tr, previous, _oldState, newState: EditorState) {
+            const carets = tr.getMeta(caretsKey) as CaretSpec[] | undefined;
+            if (carets) {
+              return {
+                carets,
+                decorations: caretDecorations(newState.doc, carets, elementFor.current),
+              };
+            }
+            if (!tr.docChanged) return previous;
+            return { ...previous, decorations: previous.decorations.map(tr.mapping, tr.doc) };
+          },
+        },
+        props: {
+          decorations: (state) => caretsKey.getState(state)?.decorations ?? DecorationSet.empty,
+        },
+      }),
+    ];
+  },
+});
+
 /** `Mod+K` opens the link editor; the handler is set by the component. */
 const LinkShortcut = Extension.create<{ open: { current: () => void } }>({
   name: "weftLinkShortcut",
@@ -105,11 +206,55 @@ export interface BodyEditorProps {
   placeholder: string;
   /** Find-in-document matches to tint, with the current one (an index into the matches), or null. */
   find: { query: string; current: number | null } | null;
+  /** Collaborators with a caret in this body (Stage 6f). */
+  remoteCarets?: PeerPresence[];
+  /** The collaborator being followed: their caret is kept in view. */
+  followPeerId?: string | null;
+  /** The local caret or selection moved, in plain-body offsets. */
+  onCaret?: (anchor: number, head: number) => void;
+  /** The user typed (not a change applied from outside). */
+  onTyped?: () => void;
+  /** Focus left the body. */
+  onLeave?: () => void;
 }
 
-export function BodyEditor({ value, onChange, placeholder, find }: BodyEditorProps) {
+const NO_CARETS: PeerPresence[] = [];
+
+export function BodyEditor({
+  value,
+  onChange,
+  placeholder,
+  find,
+  remoteCarets = NO_CARETS,
+  followPeerId = null,
+  onCaret,
+  onTyped,
+  onLeave,
+}: BodyEditorProps) {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const callbacksRef = useRef({ onCaret, onTyped, onLeave });
+  callbacksRef.current = { onCaret, onTyped, onLeave };
+  const caretElements = useRef(new Map<string, HTMLElement>());
+  const elementForRef = useRef((caret: CaretSpec): HTMLElement => {
+    let element = caretElements.current.get(caret.peerId);
+    if (!element) {
+      element = document.createElement("span");
+      element.className = "remote-caret";
+      element.setAttribute("aria-hidden", "true");
+      element.dataset.peer = caret.peerId;
+      const label = document.createElement("span");
+      label.className = "remote-caret-label";
+      element.append(label);
+      caretElements.current.set(caret.peerId, element);
+    }
+    element.style.setProperty("--peer-hue", String(caret.hue));
+    element.dataset.typing = caret.typing ? "true" : "false";
+    element.classList.toggle("is-idle", caret.idle);
+    const label = element.firstElementChild as HTMLElement;
+    if (label.textContent !== caret.name) label.textContent = caret.name;
+    return element;
+  });
   const [linkEditorOpen, setLinkEditorOpen] = useState(false);
   const openLinkEditorRef = useRef<() => void>(() => {});
   openLinkEditorRef.current = () => setLinkEditorOpen(true);
@@ -120,6 +265,7 @@ export function BodyEditor({ value, onChange, placeholder, find }: BodyEditorPro
       ...bodyExtensions(),
       Placeholder.configure({ placeholder }),
       FindHighlightsExtension,
+      RemoteCaretsExtension.configure({ elementFor: elementForRef }),
       LinkShortcut.configure({ open: openLinkEditorRef }),
     ],
     content: blocksToJSON(value),
@@ -159,8 +305,62 @@ export function BodyEditor({ value, onChange, placeholder, find }: BodyEditorPro
     onUpdate({ editor: current, transaction }) {
       if (transaction.getMeta(EXTERNAL)) return;
       onChangeRef.current(docToBlocks(current.state.doc));
+      callbacksRef.current.onTyped?.();
+    },
+    onSelectionUpdate({ editor: current }) {
+      if (!current.isFocused) return;
+      const { doc, selection } = current.state;
+      callbacksRef.current.onCaret?.(
+        posToPlainOffset(doc, selection.anchor),
+        posToPlainOffset(doc, selection.head)
+      );
+    },
+    onFocus({ editor: current }) {
+      const { doc, selection } = current.state;
+      callbacksRef.current.onCaret?.(
+        posToPlainOffset(doc, selection.anchor),
+        posToPlainOffset(doc, selection.head)
+      );
+    },
+    onBlur() {
+      callbacksRef.current.onLeave?.();
     },
   });
+
+  // Collaborators' carets: redrawn when they move, and once more when each goes idle.
+  const [idleTick, setIdleTick] = useState(0);
+  useEffect(() => {
+    if (editor.isDestroyed) return;
+    const now = Date.now();
+    const carets: CaretSpec[] = remoteCarets.map((peer) => ({
+      peerId: peer.peer_id,
+      name: firstName(peer.name),
+      hue: peerHue(peer.actor_hex),
+      anchor: peer.anchor,
+      head: peer.head,
+      typing: peer.typing,
+      idle: isIdle(peer.active_at_ms, now),
+    }));
+    for (const peerId of [...caretElements.current.keys()]) {
+      if (!carets.some((c) => c.peerId === peerId)) caretElements.current.delete(peerId);
+    }
+    editor.view.dispatch(editor.state.tr.setMeta(caretsKey, carets).setMeta("addToHistory", false));
+    if (followPeerId) {
+      try {
+        caretElements.current.get(followPeerId)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+      } catch {
+        // Not mounted yet.
+      }
+    }
+    const nextIdle = Math.min(
+      ...remoteCarets
+        .map((peer) => peer.active_at_ms + IDLE_AFTER_MS)
+        .filter((at) => at > now)
+    );
+    if (!Number.isFinite(nextIdle)) return;
+    const timer = window.setTimeout(() => setIdleTick((t) => t + 1), nextIdle - now + 20);
+    return () => window.clearTimeout(timer);
+  }, [editor, remoteCarets, followPeerId, idleTick]);
 
   // Find and the Edit menu reach the editor through its DOM element.
   useEffect(() => {
