@@ -472,6 +472,29 @@
   }
 }
 
+/* Why a command did nothing, for a moment, where the zoom pill also appears. */
+.shell-note {
+  position: fixed;
+  top: calc(var(--header-height) + 12px);
+  left: 50%;
+  z-index: var(--z-notice);
+  max-width: min(480px, calc(100vw - 32px));
+  padding: 6px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-popover);
+  box-shadow: var(--shadow-popover);
+  color: var(--ink-primary);
+  font-size: var(--text-ui);
+  line-height: var(--leading-ui);
+  transform: translateX(-50%);
+  pointer-events: none;
+  animation: weft-fade-in var(--dur-menu) var(--ease-out);
+}
+
+.presence[data-presence="closing"] .shell-note {
+  animation: weft-fade-out var(--dur-exit) var(--ease-out) forwards;
+}
+
 /*
  * Dragging a document, section or pane. The layer never takes the pointer; what
  * moves in it is moved by usePaneDrag, one frame at a time.

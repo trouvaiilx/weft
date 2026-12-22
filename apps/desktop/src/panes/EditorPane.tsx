@@ -96,11 +96,13 @@ export function EditorPane({
 }: EditorPaneProps) {
   const [saveSlot, setSaveSlot] = useState<HTMLSpanElement | null>(null);
   const paneRef = useRef<HTMLElement>(null);
-  const compact = useCompactPane(paneRef);
+  const measured = useCompactPane(paneRef, rect.width);
+  const compact = measured ?? false;
   const [peeking, setPeeking] = useState(false);
   const { docId, docTitle, tree, selectedNodeId } = editor;
 
-  const digestShown = digest !== null && docId !== null && (compact ? peeking : digest.open);
+  const digestShown =
+    digest !== null && docId !== null && measured !== null && (compact ? peeking : digest.open);
 
   function setDigestShown(shown: boolean) {
     if (compact) setPeeking(shown);
