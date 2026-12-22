@@ -612,6 +612,10 @@
 }
 
 @container editor (max-width: 480px) {
+  .node-editor-inner {
+    --text-display: 22px;
+  }
+
   .editor-parent-control {
     padding-left: 0;
   }

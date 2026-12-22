@@ -368,7 +368,7 @@ export function DocumentTree({
                       ? `Contains changes: ${segments.map((s) => s.label).join(", ")}`
                       : `Changed: ${segments.map((s) => s.label).join(", ")}`
                   }
-                  title={
+                  data-tooltip={
                     isDescendantRollup
                       ? `Contains unreviewed child changes: ${segments.map((s) => s.label).join(", ")}`
                       : segments.map((s) => s.label).join(", ")
@@ -422,7 +422,7 @@ export function DocumentTree({
                 className="row-more tree-row-more"
                 tabIndex={-1}
                 aria-label="Section options"
-                title="More"
+                data-tooltip="More"
                 aria-haspopup="menu"
                 aria-expanded={openOwner === `node:${nodeId}`}
                 onClick={(e) => {

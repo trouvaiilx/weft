@@ -517,7 +517,7 @@ export function SettingsDialog({
                   type="button"
                   className="settings-theme-btn"
                   aria-label={label}
-                  title={label}
+                  data-tooltip={label}
                   aria-pressed={themePreference === value}
                   onClick={(event) => onChangeTheme(value, dropletOriginFromEvent(event))}
                 >
@@ -953,7 +953,7 @@ export function SettingsDialog({
             type="button"
             className="icon-btn icon-btn--square"
             aria-label="Close settings"
-            title="Close"
+            data-tooltip="Close"
             onClick={onClose}
           >
             <X size={18} aria-hidden="true" />

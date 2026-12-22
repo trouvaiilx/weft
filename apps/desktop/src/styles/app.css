@@ -107,9 +107,16 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
+/*
+ * Overlay-like scrollbars: a thin thumb and no arrow buttons. The standard
+ * properties would switch Chromium back to the system's own, so they are only
+ * for engines without the pseudo-elements.
+ */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 }
 
 *::-webkit-scrollbar {
@@ -913,11 +920,12 @@ kbd {
 }
 
 .doc-tree-row {
+  position: relative;
   display: flex;
   align-items: stretch;
   gap: 2px;
   height: 28px;
-  padding: 0 2px 0 2px;
+  padding: 0 6px 0 2px;
   margin: 1px 0;
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -1005,6 +1013,7 @@ kbd {
 }
 
 .tree-toggle-btn {
+  position: relative;
   width: 20px;
   height: 20px;
   padding: 0;
@@ -1019,6 +1028,13 @@ kbd {
   color: var(--ink-muted);
   cursor: pointer;
   transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+/* A press anywhere in the row's height at the caret's end folds it. */
+.tree-toggle-btn::before {
+  content: "";
+  position: absolute;
+  inset: -4px -2px;
 }
 
 .tree-toggle-btn:hover {
@@ -1061,11 +1077,18 @@ kbd {
   font-weight: 500;
 }
 
+/* The ⋯ button takes no room until it shows, so titles use the whole row. */
 .tree-row-more {
-  align-self: center;
-  flex-shrink: 0;
-  width: var(--control-sm);
-  height: var(--control-sm);
+  position: absolute;
+  top: 2px;
+  right: 2px;
+}
+
+.doc-tree-row:hover,
+.doc-tree-item:focus-visible > .doc-tree-row,
+.doc-tree-item[data-menu-open="true"] > .doc-tree-row,
+:root[data-row-actions="always"] .doc-tree-row {
+  padding-right: 28px;
 }
 
 .doc-tree-row:hover > .tree-row-more,
@@ -1261,7 +1284,6 @@ kbd {
   gap: 1px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
 }
 
 .parent-listbox[data-positioned="true"] {

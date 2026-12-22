@@ -181,7 +181,7 @@ export function LiveTitleControl({
           </span>
         )}
         {room.queued_changes > 0 && (
-          <span className="live-queued-pip" aria-hidden="true" title="Edits waiting to send" />
+          <span className="live-queued-pip" aria-hidden="true" data-tooltip="Edits waiting to send" />
         )}
       </button>
       {open && (
@@ -324,7 +324,7 @@ function CollaboratorsPanel({
                   className="btn btn-ghost btn-sm live-follow-btn"
                   aria-pressed={isFollowed}
                   disabled={!here?.node_id && !isFollowed}
-                  title={
+                  data-tooltip={
                     isFollowed
                       ? `Stop following ${firstName(member.name)}`
                       : `Go where ${firstName(member.name)} is, and stay with them`
@@ -380,7 +380,7 @@ export function LiveDocMark({ docId }: { docId: DocumentId }) {
   return (
     <span
       className="doc-live-mark"
-      title={count === 0 ? "Live" : `Live with ${count} ${count === 1 ? "other person" : "other people"}`}
+      data-tooltip={count === 0 ? "Live" : `Live with ${count} ${count === 1 ? "other person" : "other people"}`}
     >
       <span className="live-dot" aria-hidden="true" />
       <span className="sr-only">Live</span>
@@ -397,7 +397,7 @@ export function OutlinePeers({ peers }: { peers: OutlinePresence[] }) {
   return (
     <span
       className="outline-peers"
-      title={`${names.join(", ")} ${peers.length === 1 ? "is" : "are"} here`}
+      data-tooltip={`${names.join(", ")} ${peers.length === 1 ? "is" : "are"} here`}
     >
       <span className="sr-only">{names.join(", ")} here</span>
       {shown.map((peer) => (
