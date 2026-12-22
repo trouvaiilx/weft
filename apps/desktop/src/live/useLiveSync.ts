@@ -31,6 +31,8 @@ export interface LiveSyncHandlers {
   refreshDocuments: () => void;
   /** Everything, after a peer's on-demand sync changed the open document. */
   refreshWorkspace: () => void;
+  /** The code `name` gave for this document no longer works, so it is off live. */
+  codeExpired: (docId: DocumentId, title: string, name: string) => void;
   /** Bumped by every full refresh: a tree fetched before one is stale. */
   refreshEpoch: () => number;
 }
@@ -146,7 +148,9 @@ export function useLiveSync(
 
     void weftClient
       .onLiveEvent((event) => {
+        const opened = event.type === "status" && !liveStore.get().rooms[event.doc_id];
         applyLiveEvent(event);
+        if (opened && event.doc_id === activeRef.current) localPresence.resend();
         switch (event.type) {
           case "doc_changed":
             if (event.doc_id === activeRef.current) refreshTree();
@@ -155,6 +159,9 @@ export function useLiveSync(
           case "joined":
           case "closed":
             handlersRef.current.refreshDocuments();
+            break;
+          case "code_expired":
+            handlersRef.current.codeExpired(event.doc_id, event.title, event.name);
             break;
           default:
             break;

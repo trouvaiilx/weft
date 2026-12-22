@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use automerge::{ActorId, ChangeHash};
 
@@ -10,7 +10,7 @@ use crate::document::WeftDocument;
 use crate::error::WeftError;
 use crate::fs_store::encode_peer_key_hex;
 use crate::projection::current_epoch_ms;
-use crate::sync_session::{lock_service, ServiceSyncSession};
+use crate::sync_session::ServiceSyncSession;
 use crate::traits::{LocalStore, SyncRoundHandler, SyncTransport};
 use crate::types::{
     BodyBlock, CheckpointId, DiffDigest, DocumentId, DocumentSummary, LocalProfile, LocalUserId,
@@ -49,6 +49,40 @@ impl<S: LocalStore> WeftService<S> {
             synced_docs: BTreeSet::new(),
             live_dirty: BTreeSet::new(),
         })
+    }
+
+    /// Locks a service shared between threads, recovering it if a panic was holding the lock.
+    ///
+    /// Rust marks such a lock as poisoned, and treating that as an error meant one panic made
+    /// every later save fail until a restart. Instead each open document is read back from its
+    /// own saved form (see `WeftDocument::rebuilt`), which keeps its edits; one that does not
+    /// survive that is dropped and read again from disk when next used.
+    pub fn lock_shared(service: &Mutex<Self>) -> MutexGuard<'_, Self> {
+        match service.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => {
+                let mut guard = poisoned.into_inner();
+                guard.recover_after_panic();
+                service.clear_poison();
+                guard
+            }
+        }
+    }
+
+    fn recover_after_panic(&mut self) {
+        for (doc_id, doc) in std::mem::take(&mut self.active_docs) {
+            match doc.rebuilt() {
+                Some(doc) => {
+                    // Its last edits may not be on disk yet.
+                    self.live_dirty.insert(doc_id);
+                    self.active_docs.insert(doc_id, doc);
+                }
+                None => {
+                    eprintln!("[weft-core] reloading doc_id={doc_id} from disk after a panic");
+                    self.live_dirty.remove(&doc_id);
+                }
+            }
+        }
     }
 
     /// Configures or updates the installation's local identity (`display_name` + `ActorId`) (`FR-015`).
@@ -649,7 +683,7 @@ impl<S: LocalStore> WeftService<S> {
         doc_id: DocumentId,
     ) -> Result<ServiceSyncSession<S>, WeftError> {
         let (sync_state, is_initial_pull) = {
-            let mut guard = lock_service(&service)?;
+            let mut guard = Self::lock_shared(&service);
             let (profile, actor) = guard.require_local_profile()?;
 
             if let Some(doc) = guard
@@ -702,7 +736,7 @@ impl<S: LocalStore> WeftService<S> {
         doc_id: DocumentId,
     ) -> Result<ServiceSyncSession<S>, WeftError> {
         let sync_state = {
-            let mut guard = lock_service(&service)?;
+            let mut guard = Self::lock_shared(&service);
             if !guard.is_doc_shared(doc_id) {
                 return Err(WeftError::ProtocolError("document not shared".into()));
             }

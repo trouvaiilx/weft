@@ -2,7 +2,7 @@
 title: Functional Requirements
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-21
+updated: 2026-12-22
 tags:
   - weft
   - stage-2
@@ -196,7 +196,7 @@ This specification defines 46 atomic, testable functional requirements (`FR-001`
 
 ### FR-017: Optional mDNS LAN Peer Discovery
 
-- **Statement:** The system shall allow the local user (`ACT-1`) to enable optional mDNS service advertisement and discovery (`ACT-4`) on the local subnet to list nearby active Weft peers alongside manual `IP:port` entry, while operating normally if mDNS is disabled or blocked.
+- **Statement:** The system shall allow the local user (`ACT-1`) to enable optional mDNS service advertisement and discovery (`ACT-4`) on the local subnet to list nearby active Weft peers alongside manual `IP:port` entry, keeping that list current while the LAN Sync window is open (a peer that turns discovery off disappears and one that returns appears, with nothing to press; amended `2026-12-22`), while operating normally if mDNS is disabled or blocked.
 - **Rationale / Source:** Improves local subnet peer selection convenience without compromising reliability in multicast-restricted environments (`OBJ-4`, [[2026-12-09-weft-design]] §5.7, `[SRC-23]`).
 - **MoSCoW Priority:** `Could` — Convenience enhancement backed by mandatory `FR-016` manual connection (Release Tier: `Evaluation / Extended`).
 - **Acceptance Criteria:** `AC-017`
@@ -409,7 +409,7 @@ This specification defines 46 atomic, testable functional requirements (`FR-001`
 
 ### FR-038: Invite-Code Access to a Live Document
 
-- **Statement:** The system shall admit a peer to a live document only through an invite code that carries the document id, the document title, the inviter's display name, the inviter's network address and a random 256-bit room secret; before any document data is exchanged, both ends of every connection shall prove possession of the secret with a keyed hash bound to that connection's TLS session, and a peer that fails shall be refused with nothing of the document left on the joiner's computer; reading an invite shall contact no one; the user shall be able to replace the invite, after which earlier codes are refused and existing connections are closed; joining shall copy the whole document to the joiner's computer, and an invite made on the same computer shall be refused.
+- **Statement:** The system shall admit a peer to a live document only through an invite code that carries the document id, the document title, the inviter's display name, the inviter's network address and a random 256-bit room secret; before any document data is exchanged, both ends of every connection shall prove possession of the secret with a keyed hash bound to that connection's TLS session, and a peer that fails shall be refused with nothing of the document left on the joiner's computer; reading an invite shall contact no one; the user shall be able to replace the invite, after which earlier codes are refused and existing connections are closed; a user whose code was replaced shall be told that it no longer works and who to ask for the new one, whether they are live at the time, go live again later, or join with the old code, and shall be told apart from that when the document is simply not live at the moment (amended `2026-12-22`); joining shall copy the whole document to the joiner's computer, and an invite made on the same computer shall be refused.
 - **Rationale / Source:** User decision of `2026-12-21` ("invite code for all", [[ADR-0011-Live-Collaboration-over-iroh]] §2): access control without accounts or passwords ([[2026-12-09-weft-design]] §2.2 amendment, `ASM-02`).
 - **MoSCoW Priority:** `Should` — Required for `FR-037` to be usable beyond a trusted LAN (Release Tier: `MVP`).
 - **Acceptance Criteria:** `AC-053`
@@ -445,7 +445,7 @@ This specification defines 46 atomic, testable functional requirements (`FR-001`
 
 ### FR-042: Connected Collaborators and Connection Details
 
-- **Statement:** The system shall show, for the open live document, how many people are connected (including the local user) with an avatar per collaborator, and on request each collaborator's connection path (local network, direct, relay, or reconnecting), round-trip time, and whether they are typing or idle, together with the number of the local user's changes not yet confirmed by any collaborator; the document list shall mark live documents with their number of connected collaborators.
+- **Statement:** The system shall show, for the open live document, how many people are connected (including the local user) with an avatar per collaborator, and on request each collaborator's connection path (local network, direct, relay, or reconnecting, the last only for someone whose connection broke without them leaving, and for a limited time; someone who stopped live or closed Weft shall not be shown, amended `2026-12-22`), round-trip time, and whether they are typing or idle, together with the number of the local user's changes not yet confirmed by any collaborator; the document list shall mark live documents with their number of connected collaborators.
 - **Rationale / Source:** User request for connected-user counts and presence indicators, and selection of "Connection details" ([[ADR-0011-Live-Collaboration-over-iroh]] §5).
 - **MoSCoW Priority:** `Should` — Part of the base live scope (Release Tier: `MVP`).
 - **Acceptance Criteria:** `AC-057`
@@ -454,7 +454,7 @@ This specification defines 46 atomic, testable functional requirements (`FR-001`
 
 ### FR-043: Live Activity Notices and Checkpoint Notes in Collaborators' Digests
 
-- **Statement:** The system shall notify the users of a live document when a collaborator joins, leaves, or saves a rationale checkpoint (with its note), without blocking editing; a checkpoint and its note saved by any member shall reach every other member as a document change and appear in their review digest in `Review` mode without a manual catalog fetch or sync.
+- **Statement:** The system shall notify the users of a live document when a collaborator joins, leaves, loses connection, changes the invite code, or saves a rationale checkpoint (with its note), without blocking editing; a checkpoint and its note saved by any member shall reach every other member as a document change and appear in their review digest in `Review` mode without a manual catalog fetch or sync.
 - **Rationale / Source:** User request that checkpoint and rationale notes appear or update in all collaborators' digests automatically, and selection of "Activity notices" ([[ADR-0011-Live-Collaboration-over-iroh]] §5, §6).
 - **MoSCoW Priority:** `Should` — Completes `FR-026` for live documents (Release Tier: `MVP`).
 - **Acceptance Criteria:** `AC-058`
@@ -481,8 +481,8 @@ This specification defines 46 atomic, testable functional requirements (`FR-001`
 
 ### FR-046: Stop Live, Persist and Resume Live Documents
 
-- **Statement:** The system shall let the user stop a document being live, after which its connections close and the document stays local and can still be synced on demand; it shall store this installation's live identity key, last used port and, for each live document, its room secret and members' last addresses only under the local workspace, never in logs or error messages, resume every live document at the next start with the same identity and address, and stop a document being live before deleting it.
-- **Rationale / Source:** User decision of `2026-12-21` ([[ADR-0011-Live-Collaboration-over-iroh]] §1); local-first durability (`FR-012`, `FR-034`).
+- **Statement:** The system shall let the user stop a document being live, after which its connections close, this user leaves every other member's list at once while the others stay live with each other, and the document stays local and can still be synced on demand; going live again shall continue the same session with the same invite code (the inviter's code, when the user had joined with one) and reconnect to the people met in it without anyone entering a code, unless that code has been replaced (`FR-038`) (amended `2026-12-22`); it shall store this installation's live identity key, last used port and, for each live or stopped session, its room secret, who gave the code and members' last addresses only under the local workspace, never in logs or error messages, resume every document that was live when Weft closed at the next start with the same identity and address, and stop a document being live and drop its session before deleting it.
+- **Rationale / Source:** User decision of `2026-12-21` ([[ADR-0011-Live-Collaboration-over-iroh]] §1) and the user's test report of `2026-12-22` (§7 there): stopping concerns only the person who stops, and going live again must not need a new code; local-first durability (`FR-012`, `FR-034`).
 - **MoSCoW Priority:** `Should` — Lifecycle of `FR-037` (Release Tier: `MVP`).
 - **Acceptance Criteria:** `AC-061`
 - **Dependencies & Related Use Cases:** Dependencies: `FR-012`, `FR-034`, `FR-037`, `FR-038` | Related UCs: `UC-050`

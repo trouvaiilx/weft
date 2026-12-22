@@ -8,8 +8,9 @@ use std::time::{Duration, Instant};
 
 use weft_core::{DocumentId, InMemoryStore, NodeId, RationaleStatus, WeftService};
 use weft_sync::live::{
-    generate_secret_key, ActivityKind, Invite, LiveConfig, LiveEvent, LiveEventSink, LiveNode,
-    LiveRelay, PathKind, PresenceField, PresenceUpdate,
+    generate_secret_key, ActivityKind, GoneLive, Invite, LiveConfig, LiveEvent, LiveEventSink,
+    LiveNode, LiveRelay, LiveStart, PathKind, PresenceField, PresenceUpdate, REJECT_BAD_INVITE,
+    REJECT_NOT_LIVE,
 };
 
 type Service = Arc<Mutex<WeftService<InMemoryStore>>>;
@@ -35,6 +36,7 @@ struct Peer {
     svc: Service,
     node: LiveNode<InMemoryStore>,
     events: Arc<Recorder>,
+    key: [u8; 32],
 }
 
 async fn peer(name: &str) -> Peer {
@@ -42,19 +44,33 @@ async fn peer(name: &str) -> Peer {
     svc.set_local_profile(name.to_string()).expect("profile");
     let svc = Arc::new(Mutex::new(svc));
     let events = Arc::new(Recorder::default());
-    let node = LiveNode::start(
+    let key = generate_secret_key();
+    let node = start_node(&svc, &events, key).await;
+    Peer {
+        svc,
+        node,
+        events,
+        key,
+    }
+}
+
+async fn start_node(
+    svc: &Service,
+    events: &Arc<Recorder>,
+    secret_key: [u8; 32],
+) -> LiveNode<InMemoryStore> {
+    LiveNode::start(
         LiveConfig {
-            secret_key: generate_secret_key(),
+            secret_key,
             relay: LiveRelay::Disabled,
             loopback_only: true,
             port: 0,
         },
-        Arc::clone(&svc),
+        Arc::clone(svc),
         events.clone(),
     )
     .await
-    .expect("start live node");
-    Peer { svc, node, events }
+    .expect("start live node")
 }
 
 async fn eventually<F, Fut>(what: &str, mut check: F)
@@ -98,9 +114,11 @@ async fn hosted() -> (Peer, DocumentId, NodeId, String) {
     };
     let invite = avery
         .node
-        .go_live(doc_id, "Hackathon".into(), None)
+        .go_live(doc_id, "Hackathon".into(), false)
         .await
-        .expect("go live");
+        .expect("go live")
+        .invite
+        .expect("invite");
     (avery, doc_id, node, invite)
 }
 
@@ -213,12 +231,16 @@ async fn three_peers_form_a_mesh_from_one_invite() {
 
     // Concurrent edits from all three converge everywhere.
     for (p, text) in [(&avery, "A "), (&noor, "N "), (&kai, "K ")] {
-        let current = body(&p.svc, doc_id, node).unwrap();
-        p.svc
-            .lock()
-            .unwrap()
-            .edit_node_body(doc_id, node, &format!("{text}{current}"))
-            .expect("edit");
+        {
+            // One lock for both: an edit arriving in between would be overwritten, as this
+            // write carries no base (`FR-044`).
+            let mut svc = p.svc.lock().unwrap();
+            let current = svc.project_tree(doc_id, None).unwrap().nodes[&node]
+                .body
+                .clone();
+            svc.edit_node_body(doc_id, node, &format!("{text}{current}"))
+                .expect("edit");
+        }
         p.node.local_change(doc_id);
     }
     eventually("all three bodies converge with every edit", || async {
@@ -358,4 +380,304 @@ async fn a_reset_invite_locks_out_the_old_code() {
 
     noor.node.shutdown().await;
     avery.node.shutdown().await;
+}
+
+fn names(p: &Peer, doc_id: DocumentId) -> Vec<(String, PathKind)> {
+    p.node
+        .statuses()
+        .iter()
+        .find(|s| s.doc_id == doc_id)
+        .map(|s| s.members.iter().map(|m| (m.name.clone(), m.path)).collect())
+        .unwrap_or_default()
+}
+
+async fn linked(p: &Peer, doc_id: DocumentId, with: &[&str]) {
+    eventually(&format!("linked with {with:?}"), || async {
+        let mut seen = names(p, doc_id);
+        seen.sort_by(|a, b| a.0.cmp(&b.0));
+        seen.len() == with.len()
+            && seen
+                .iter()
+                .zip(with)
+                .all(|((name, path), want)| name == want && *path == PathKind::Lan)
+    })
+    .await;
+}
+
+async fn go_live_again(p: &Peer, doc_id: DocumentId) -> GoneLive {
+    p.node
+        .go_live(doc_id, "Hackathon".into(), false)
+        .await
+        .expect("go live again")
+}
+
+/// The report of 2026-12-22: someone who stops live was shown to the others as reconnecting,
+/// and going live again made a new code that reached nobody.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stopping_leaves_the_list_and_going_live_again_reconnects_with_the_same_code() {
+    let (avery, doc_id, node, invite) = hosted().await;
+    let noor = peer("Noor").await;
+    let kai = peer("Kai").await;
+    noor.node.join(&invite).await.expect("noor joins");
+    kai.node.join(&invite).await.expect("kai joins");
+    linked(&noor, doc_id, &["Avery", "Kai"]).await;
+    linked(&kai, doc_id, &["Avery", "Noor"]).await;
+
+    // Avery stops: gone from the list, not "reconnecting", and the others carry on.
+    avery.node.stop(doc_id);
+    linked(&noor, doc_id, &["Kai"]).await;
+    linked(&kai, doc_id, &["Noor"]).await;
+    noor.svc
+        .lock()
+        .unwrap()
+        .edit_node_body(doc_id, node, "Pizza for 60")
+        .expect("edit");
+    noor.node.local_change(doc_id);
+    eventually("Kai still gets Noor's edits", || async {
+        body(&kai.svc, doc_id, node).as_deref() == Some("Pizza for 60")
+    })
+    .await;
+    // Avery stays gone through the next redial rounds.
+    tokio::time::sleep(Duration::from_millis(5_500)).await;
+    assert_eq!(names(&noor, doc_id), vec![("Kai".into(), PathKind::Lan)]);
+    // Avery works on alone meanwhile.
+    avery
+        .svc
+        .lock()
+        .unwrap()
+        .rename_node(doc_id, node, "Food".into())
+        .expect("rename");
+
+    // Avery goes live again: same code, and everyone is back without doing anything.
+    let again = go_live_again(&avery, doc_id).await;
+    assert_eq!(again.start, LiveStart::Resumed);
+    assert_eq!(again.people, 2);
+    assert_eq!(
+        Invite::decode(&again.invite.expect("invite"))
+            .unwrap()
+            .secret,
+        Invite::decode(&invite).unwrap().secret
+    );
+    linked(&avery, doc_id, &["Kai", "Noor"]).await;
+    linked(&noor, doc_id, &["Avery", "Kai"]).await;
+    eventually("both sides' offline work is merged", || async {
+        [&avery, &noor, &kai].iter().all(|p| {
+            body(&p.svc, doc_id, node).as_deref() == Some("Pizza for 60")
+                && title(&p.svc, doc_id, node).as_deref() == Some("Food")
+        })
+    })
+    .await;
+
+    for p in [kai, noor, avery] {
+        p.node.shutdown().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_guest_goes_live_again_with_the_code_they_were_given() {
+    let (avery, doc_id, _node, invite) = hosted().await;
+    let noor = peer("Noor").await;
+    noor.node.join(&invite).await.expect("join");
+    linked(&avery, doc_id, &["Noor"]).await;
+
+    noor.node.stop(doc_id);
+    linked(&avery, doc_id, &[]).await;
+    let again = go_live_again(&noor, doc_id).await;
+    assert_eq!(again.start, LiveStart::Rejoined);
+    assert_eq!(again.invited_by.as_deref(), Some("Avery"));
+    linked(&noor, doc_id, &["Avery"]).await;
+    linked(&avery, doc_id, &["Noor"]).await;
+
+    // Both stop; Noor goes live first and waits alone, then Avery comes back.
+    noor.node.stop(doc_id);
+    avery.node.stop(doc_id);
+    assert_eq!(
+        go_live_again(&noor, doc_id).await.start,
+        LiveStart::Rejoined
+    );
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(names(&noor, doc_id).is_empty(), "nobody is here yet");
+    go_live_again(&avery, doc_id).await;
+    linked(&noor, doc_id, &["Avery"]).await;
+
+    noor.node.shutdown().await;
+    avery.node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_changed_code_is_reported_and_the_new_one_replaces_it() {
+    let (avery, doc_id, node, invite) = hosted().await;
+    let noor = peer("Noor").await;
+    noor.node.join(&invite).await.expect("join");
+    linked(&avery, doc_id, &["Noor"]).await;
+
+    // Noor is off live while Avery makes a new code, so Noor finds out by going live.
+    noor.node.stop(doc_id);
+    linked(&avery, doc_id, &[]).await;
+    let fresh = avery.node.reset_invite(doc_id).expect("reset");
+    go_live_again(&noor, doc_id).await;
+    let expired = |p: &Peer| {
+        p.events.any(|e| {
+            matches!(e, LiveEvent::CodeExpired { doc_id: d, name, .. } if *d == doc_id && name == "Avery")
+        })
+    };
+    eventually("Noor is told the code no longer works", || async {
+        expired(&noor) && !noor.node.is_live(doc_id)
+    })
+    .await;
+    // Trying again says so at once, without going live; so does joining with the old code.
+    let again = go_live_again(&noor, doc_id).await;
+    assert_eq!(again.start, LiveStart::Expired);
+    assert_eq!(again.invited_by.as_deref(), Some("Avery"));
+    assert!(again.invite.is_none() && !noor.node.is_live(doc_id));
+    let err = noor.node.join(&invite).await.expect_err("old code");
+    assert!(format!("{err}").contains(REJECT_BAD_INVITE), "{err}");
+
+    // The new code brings Noor back.
+    noor.node.join(&fresh).await.expect("new code");
+    linked(&avery, doc_id, &["Noor"]).await;
+
+    // Changed while Noor is live: told at once, and the next code works without stopping first.
+    let newest = avery.node.reset_invite(doc_id).expect("reset again");
+    eventually("Noor hears Avery changed the code", || async {
+        noor.events.any(|e| {
+            matches!(e, LiveEvent::Activity { name, activity: ActivityKind::CodeChanged, .. } if name == "Avery")
+        })
+    })
+    .await;
+    noor.node.join(&newest).await.expect("newest code");
+    linked(&avery, doc_id, &["Noor"]).await;
+    avery
+        .svc
+        .lock()
+        .unwrap()
+        .edit_node_body(doc_id, node, "Pizza for 70")
+        .expect("edit");
+    avery.node.local_change(doc_id);
+    eventually("edits flow on the new code", || async {
+        body(&noor.svc, doc_id, node).as_deref() == Some("Pizza for 70")
+    })
+    .await;
+
+    // Or Noor starts a session of their own: another code, their copy.
+    noor.node.stop(doc_id);
+    let own = noor
+        .node
+        .go_live(doc_id, "Hackathon".into(), true)
+        .await
+        .expect("own session");
+    assert_eq!(own.start, LiveStart::New);
+    let own = Invite::decode(&own.invite.expect("invite")).unwrap();
+    assert_ne!(own.secret, Invite::decode(&newest).unwrap().secret);
+    assert_eq!(own.inviter_name, "Noor");
+
+    noor.node.shutdown().await;
+    avery.node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn joining_says_when_the_document_is_not_live_and_keeps_the_earlier_session() {
+    let (avery, doc_id, _node, invite) = hosted().await;
+    let noor = peer("Noor").await;
+    avery.node.stop(doc_id);
+    let err = noor.node.join(&invite).await.expect_err("not live");
+    assert!(format!("{err}").contains(REJECT_NOT_LIVE), "{err}");
+    assert!(noor
+        .svc
+        .lock()
+        .unwrap()
+        .list_documents()
+        .unwrap()
+        .is_empty());
+
+    // Noor joins, then tries a wrong code: the working session stays.
+    go_live_again(&avery, doc_id).await;
+    noor.node.join(&invite).await.expect("join");
+    let mut forged = Invite::decode(&invite).expect("decode");
+    forged.secret = "ab".repeat(32);
+    noor.node
+        .join(&forged.encode())
+        .await
+        .expect_err("rejected");
+    assert!(noor.node.is_live(doc_id));
+    linked(&noor, doc_id, &["Avery"]).await;
+
+    noor.node.shutdown().await;
+    avery.node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stopped_rooms_are_remembered_across_restarts_and_forgotten_on_delete() {
+    let (avery, doc_id, _node, invite) = hosted().await;
+    let noor = peer("Noor").await;
+    noor.node.join(&invite).await.expect("join");
+    noor.node.stop(doc_id);
+    let records = noor.node.records();
+    assert_eq!(records.len(), 1);
+    assert!(!records[0].live, "stopped: not resumed at the next start");
+    assert_eq!(records[0].members.len(), 1);
+
+    // The next start loads what was saved; going live reaches Avery with it.
+    let json = serde_json::to_string(&records).expect("json");
+    noor.node.shutdown().await;
+    let node = start_node(&noor.svc, &noor.events, noor.key).await;
+    let noor = Peer { node, ..noor };
+    noor.node
+        .remember(serde_json::from_str(&json).expect("parse"));
+    assert!(!noor.node.is_live(doc_id));
+    assert_eq!(
+        go_live_again(&noor, doc_id).await.start,
+        LiveStart::Rejoined
+    );
+    linked(&noor, doc_id, &["Avery"]).await;
+
+    noor.node.forget(doc_id);
+    assert!(!noor.node.is_live(doc_id) && noor.node.records().is_empty());
+
+    noor.node.shutdown().await;
+    avery.node.shutdown().await;
+}
+
+/// People left on a replaced code keep working with each other, and are only asked for a new one
+/// once the last of the others has gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn people_still_on_a_replaced_code_keep_working_until_they_are_alone() {
+    let (avery, doc_id, _node, invite) = hosted().await;
+    let (noor, kai) = (peer("Noor").await, peer("Kai").await);
+    noor.node.join(&invite).await.expect("Noor joins");
+    kai.node.join(&invite).await.expect("Kai joins");
+    linked(&noor, doc_id, &["Avery", "Kai"]).await;
+    linked(&kai, doc_id, &["Avery", "Noor"]).await;
+
+    let fresh = avery.node.reset_invite(doc_id).expect("reset");
+    linked(&noor, doc_id, &["Kai"]).await;
+    linked(&kai, doc_id, &["Noor"]).await;
+    let heard = |p: &Peer, who: &str| {
+        p.events.any(|e| {
+            matches!(e, LiveEvent::Activity { name, activity: ActivityKind::CodeChanged, .. } if name == who)
+        })
+    };
+    let expired = |p: &Peer| p.events.any(|e| matches!(e, LiveEvent::CodeExpired { .. }));
+    eventually("both hear Avery changed the code", || async {
+        heard(&noor, "Avery") && heard(&kai, "Avery")
+    })
+    .await;
+    // Longer than an unused replaced code is kept open.
+    tokio::time::sleep(Duration::from_millis(3_500)).await;
+    assert!(noor.node.is_live(doc_id) && kai.node.is_live(doc_id));
+    assert!(!expired(&noor) && !expired(&kai));
+
+    // Noor moves to the new code: Kai is alone on the old one, and is told it no longer works.
+    noor.node.join(&fresh).await.expect("new code");
+    linked(&avery, doc_id, &["Noor"]).await;
+    eventually("Kai is told", || async {
+        heard(&kai, "Noor") && expired(&kai) && !kai.node.is_live(doc_id)
+    })
+    .await;
+    kai.node.join(&fresh).await.expect("Kai follows");
+    linked(&kai, doc_id, &["Avery", "Noor"]).await;
+
+    for p in [avery, noor, kai] {
+        p.node.shutdown().await;
+    }
 }

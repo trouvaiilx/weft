@@ -11,7 +11,7 @@ use weft_core::{
     BodyBlock, CheckpointId, DiffDigest, DocumentId, DocumentSummary, LocalProfile, NodeId,
     PeerAddress, ProjectedTree, SharedDocSummary, SyncSessionOutcome, WeftError, WeftService,
 };
-use weft_sync::live::{ActivityKind, Invite, PeerPresence, PresenceUpdate, RoomStatus};
+use weft_sync::live::{ActivityKind, Invite, LiveStart, PeerPresence, PresenceUpdate, RoomStatus};
 use weft_sync::{format_endpoint, DiscoveredPeer, MdnsDiscovery};
 
 use crate::error::{live_error, parse_heads_hex, IpcError};
@@ -35,10 +35,7 @@ pub fn get_workspace_snapshot_impl(state: &AppState) -> Result<WorkspaceSnapshot
         .map_err(|_| IpcError::internal_lock("get_workspace_snapshot_mdns"))?
         .is_enabled();
 
-    let mut svc = state
-        .service
-        .lock()
-        .map_err(|_| IpcError::internal_lock("get_workspace_snapshot_service"))?;
+    let mut svc = state.service();
     let local_profile = svc.get_local_profile()?;
 
     let (projected_tree, review_digest, checkpoint_baseline_heads) = match active_doc_id {
@@ -74,10 +71,7 @@ pub fn get_workspace_snapshot_impl(state: &AppState) -> Result<WorkspaceSnapshot
 
 /// Lists isolated workspace documents (`DocumentSummary`) with `ReviewState`.
 pub fn list_documents_impl(state: &AppState) -> Result<Vec<DocumentSummary>, IpcError> {
-    let mut svc = state
-        .service
-        .lock()
-        .map_err(|_| IpcError::internal_lock("list_documents"))?;
+    let mut svc = state.service();
     Ok(svc.list_documents()?)
 }
 
@@ -85,10 +79,7 @@ pub fn list_documents_impl(state: &AppState) -> Result<Vec<DocumentSummary>, Ipc
 pub fn create_document_impl(state: &AppState, title: String) -> Result<DocumentId, IpcError> {
     state.flush_all_pending();
     let doc_id = {
-        let mut svc = state
-            .service
-            .lock()
-            .map_err(|_| IpcError::internal_lock("create_document_service"))?;
+        let mut svc = state.service();
         svc.create_document(&title)?
     };
     *state
@@ -107,10 +98,7 @@ pub fn rename_document_impl(
 ) -> Result<String, IpcError> {
     state.flush_if_pending(doc_id)?;
     let stored = {
-        let mut svc = state
-            .service
-            .lock()
-            .map_err(|_| IpcError::internal_lock("rename_document"))?;
+        let mut svc = state.service();
         svc.rename_document(doc_id, &title)?
     };
     state.live.notify_change(doc_id);
@@ -124,10 +112,7 @@ pub fn delete_document_impl(state: &AppState, doc_id: DocumentId) -> Result<(), 
     state.cancel_debounce(doc_id);
     state.live.forget(doc_id);
     {
-        let mut svc = state
-            .service
-            .lock()
-            .map_err(|_| IpcError::internal_lock("delete_document_service"))?;
+        let mut svc = state.service();
         svc.delete_document(doc_id)?;
     }
     let mut active = state
@@ -144,10 +129,7 @@ pub fn delete_document_impl(state: &AppState, doc_id: DocumentId) -> Result<(), 
 pub fn open_document_impl(state: &AppState, doc_id: DocumentId) -> Result<ProjectedTree, IpcError> {
     state.flush_all_pending();
     let tree = {
-        let mut svc = state
-            .service
-            .lock()
-            .map_err(|_| IpcError::internal_lock("open_document_service"))?;
+        let mut svc = state.service();
         svc.open_document(doc_id)?
     };
     *state
@@ -167,10 +149,7 @@ pub fn add_node_impl(
     after_sibling: Option<NodeId>,
 ) -> Result<NodeId, IpcError> {
     state.cancel_debounce(doc_id);
-    let mut svc = state
-        .service
-        .lock()
-        .map_err(|_| IpcError::internal_lock("add_node"))?;
+    let mut svc = state.service();
     let node_id = svc.add_node(doc_id, parent_id, title, body, after_sibling)?;
     svc.flush_document(doc_id)?;
     drop(svc);
@@ -186,10 +165,7 @@ pub fn edit_node_body_impl(
     body: String,
 ) -> Result<(), IpcError> {
     {
-        let mut svc = state
-            .service
-            .lock()
-            .map_err(|_| IpcError::internal_lock("edit_node_body"))?;
+        let mut svc = state.service();
         svc.edit_node_body(doc_id, node_id, &body)?;
     }
     state.schedule_debounced_flush(doc_id);
@@ -211,10 +187,7 @@ pub fn edit_node_body_blocks_impl(
     base: Option<Vec<BodyBlock>>,
 ) -> Result<Option<Vec<BodyBlock>>, IpcError> {
     let merged = {
-        let mut svc = state
-            .service
-            .lock()
-            .map_err(|_| IpcError::internal_lock("edit_node_body_blocks"))?;
+        let mut svc = state.service();
         match base {
             Some(base) => svc.edit_node_body_blocks_from(doc_id, node_id, &base, &blocks)?,
             None => {
@@ -235,10 +208,7 @@ pub fn rename_node_impl(
     title: String,
 ) -> Result<(), IpcError> {
     state.cancel_debounce(doc_id);
-    let mut svc = state
-        .service
-        .lock()
-        .map_err(|_| IpcError::internal_lock("rename_node"))?;
+    let mut svc = state.service();
     svc.rename_node(doc_id, node_id, title)?;
     svc.flush_document(doc_id)?;
     drop(svc);
@@ -253,10 +223,7 @@ pub fn delete_node_subtree_impl(
     node_id: NodeId,
 ) -> Result<(), IpcError> {
     state.cancel_debounce(doc_id);
-    let mut svc = state
-        .service
-        .lock()
-        .map_err(|_| IpcError::internal_lock("delete_node_subtree"))?;
+    let mut svc = state.service();
     svc.delete_node_subtree(doc_id, node_id)?;
     svc.flush_document(doc_id)?;
     drop(svc);
@@ -273,10 +240,7 @@ pub fn move_node_impl(
     after_sibling: Option<NodeId>,
 ) -> Result<(), IpcError> {
     state.cancel_debounce(doc_id);
-    let mut svc = state
-        .service
-        .lock()
-        .map_err(|_| IpcError::internal_lock("move_node"))?;
+    let mut svc = state.service();
     svc.move_node(doc_id, node_id, new_parent, after_sibling)?;
     svc.flush_document(doc_id)?;
     drop(svc);
@@ -293,10 +257,7 @@ pub fn reorder_node_impl(
     next_sibling: Option<NodeId>,
 ) -> Result<(), IpcError> {
     state.cancel_debounce(doc_id);
-    let mut svc = state
-        .service
-        .lock()
-        .map_err(|_| IpcError::internal_lock("reorder_node"))?;
+    let mut svc = state.service();
     svc.reorder_node(doc_id, node_id, prev_sibling, next_sibling)?;
     svc.flush_document(doc_id)?;
     drop(svc);
@@ -310,10 +271,7 @@ pub fn set_local_profile_impl(
     display_name: String,
 ) -> Result<LocalProfile, IpcError> {
     let profile = {
-        let mut svc = state
-            .service
-            .lock()
-            .map_err(|_| IpcError::internal_lock("set_local_profile"))?;
+        let mut svc = state.service();
         svc.set_local_profile(display_name)?
     };
     if let Some(node) = state.live.node() {
@@ -334,10 +292,7 @@ pub fn add_rationale_checkpoint_impl(
     let parsed_end = end_heads.as_deref().map(parse_heads_hex).transpose()?;
 
     let cp_id = {
-        let mut svc = state
-            .service
-            .lock()
-            .map_err(|_| IpcError::internal_lock("add_rationale_checkpoint"))?;
+        let mut svc = state.service();
         svc.add_rationale_checkpoint(
             doc_id,
             parsed_start.as_deref(),
@@ -368,10 +323,7 @@ pub fn compute_digest_impl(
 ) -> Result<DiffDigest, IpcError> {
     let parsed_target = target_heads.as_deref().map(parse_heads_hex).transpose()?;
     let digest = {
-        let mut svc = state
-            .service
-            .lock()
-            .map_err(|_| IpcError::internal_lock("compute_digest"))?;
+        let mut svc = state.service();
         svc.compute_digest(doc_id, parsed_target.as_deref())?
     };
     if parsed_target.is_none() {
@@ -387,10 +339,7 @@ pub fn mark_reviewed_impl(
     target_heads: Vec<String>,
 ) -> Result<(), IpcError> {
     let parsed_target = parse_heads_hex(&target_heads)?;
-    let mut svc = state
-        .service
-        .lock()
-        .map_err(|_| IpcError::internal_lock("mark_reviewed"))?;
+    let mut svc = state.service();
     svc.mark_reviewed(doc_id, &parsed_target)?;
     Ok(())
 }
@@ -402,10 +351,7 @@ pub fn set_doc_shared_impl(
     shared: bool,
 ) -> Result<(), IpcError> {
     {
-        let mut svc = state
-            .service
-            .lock()
-            .map_err(|_| IpcError::internal_lock("set_doc_shared"))?;
+        let mut svc = state.service();
         svc.set_doc_shared(doc_id, shared)?;
     }
     if shared {
@@ -427,10 +373,7 @@ pub fn toggle_mdns_impl(state: &AppState, enabled: bool) -> Result<bool, IpcErro
     }
 
     let instance_name = {
-        let svc = state
-            .service
-            .lock()
-            .map_err(|_| IpcError::internal_lock("toggle_mdns_profile"))?;
+        let svc = state.service();
         svc.get_local_profile()?
             .map(|p| p.display_name)
             .filter(|n| !n.trim().is_empty())
@@ -507,10 +450,7 @@ pub fn export_weft_archive_impl(
 
     state.cancel_debounce(doc_id);
     let archive_bytes = {
-        let mut svc = state
-            .service
-            .lock()
-            .map_err(|_| IpcError::internal_lock("export_weft_archive"))?;
+        let mut svc = state.service();
         svc.export_weft(doc_id, include_last_seen)?
     };
 
@@ -529,10 +469,7 @@ pub fn import_weft_archive_impl(state: &AppState, path: String) -> Result<Docume
 
     state.flush_all_pending();
     let doc_id = {
-        let mut svc = state
-            .service
-            .lock()
-            .map_err(|_| IpcError::internal_lock("import_weft_archive_service"))?;
+        let mut svc = state.service();
         svc.import_weft(&archive_bytes)?
     };
     *state
@@ -558,18 +495,21 @@ pub fn get_projected_tree_impl(
     state: &AppState,
     doc_id: DocumentId,
 ) -> Result<ProjectedTree, IpcError> {
-    let svc = state
-        .service
-        .lock()
-        .map_err(|_| IpcError::internal_lock("get_projected_tree"))?;
+    let svc = state.service();
     Ok(svc.project_tree(doc_id, None)?)
 }
 
-/// A live document and its invite code.
+/// How a document went live, and its invite code.
 #[derive(Debug, Clone, Serialize)]
 pub struct LiveSession {
     pub doc_id: DocumentId,
-    pub invite: String,
+    /// `None` when `start` is `expired`: nothing went live.
+    pub invite: Option<String>,
+    pub start: LiveStart,
+    /// Who gave this installation the code, if it was given one.
+    pub invited_by: Option<String>,
+    /// People met in this session before, who are being reconnected.
+    pub people: usize,
 }
 
 /// Everything live, for the title bar and sidebar.
@@ -590,14 +530,16 @@ pub struct InvitePreview {
     pub already_here: bool,
 }
 
-/// Puts a document live and returns its invite code (`FR-037`, `FR-038`).
-pub async fn live_go_impl(state: &AppState, doc_id: DocumentId) -> Result<LiveSession, IpcError> {
+/// Puts a document live (`FR-037`, `FR-038`). One that was live before continues that session,
+/// with the same code and people; `fresh` starts a new one instead.
+pub async fn live_go_impl(
+    state: &AppState,
+    doc_id: DocumentId,
+    fresh: bool,
+) -> Result<LiveSession, IpcError> {
     state.flush_if_pending(doc_id)?;
     let title = {
-        let mut svc = state
-            .service
-            .lock()
-            .map_err(|_| IpcError::internal_lock("live_go"))?;
+        let mut svc = state.service();
         if svc.get_local_profile()?.is_none() {
             return Err(WeftError::MissingLocalProfile.into());
         }
@@ -608,22 +550,25 @@ pub async fn live_go_impl(state: &AppState, doc_id: DocumentId) -> Result<LiveSe
             .ok_or(WeftError::DocumentNotFound(doc_id))?
     };
     let node = state.live.ensure_node().await.map_err(live_error)?;
-    let invite = node
-        .go_live(doc_id, title, None)
+    let live = node
+        .go_live(doc_id, title, fresh)
         .await
         .map_err(live_error)?;
     state.live.save_records();
-    Ok(LiveSession { doc_id, invite })
+    Ok(LiveSession {
+        doc_id,
+        invite: live.invite,
+        start: live.start,
+        invited_by: live.invited_by,
+        people: live.people,
+    })
 }
 
 /// Joins a live document from an invite code and opens it (`FR-038`).
 pub async fn live_join_impl(state: &AppState, code: String) -> Result<DocumentId, IpcError> {
     state.flush_all_pending();
     {
-        let svc = state
-            .service
-            .lock()
-            .map_err(|_| IpcError::internal_lock("live_join"))?;
+        let svc = state.service();
         if svc.get_local_profile()?.is_none() {
             return Err(WeftError::MissingLocalProfile.into());
         }
@@ -638,10 +583,11 @@ pub async fn live_join_impl(state: &AppState, code: String) -> Result<DocumentId
     Ok(doc_id)
 }
 
-/// Takes a document off live; it stays here and can still be synced on demand.
+/// Takes a document off live; it stays here, can still be synced on demand, and continues the
+/// same session when it goes live again.
 pub fn live_stop_impl(state: &AppState, doc_id: DocumentId) -> Result<(), IpcError> {
     state.flush_if_pending(doc_id)?;
-    state.live.forget(doc_id);
+    state.live.stop(doc_id);
     Ok(())
 }
 
@@ -666,10 +612,7 @@ pub fn live_reset_invite_impl(state: &AppState, doc_id: DocumentId) -> Result<St
 pub fn preview_invite_impl(state: &AppState, code: String) -> Result<InvitePreview, IpcError> {
     let invite = Invite::decode(&code).map_err(live_error)?;
     let already_here = {
-        let mut svc = state
-            .service
-            .lock()
-            .map_err(|_| IpcError::internal_lock("preview_invite"))?;
+        let mut svc = state.service();
         svc.list_documents()?
             .iter()
             .any(|d| d.doc_id == invite.doc_id)
@@ -1000,9 +943,10 @@ pub fn get_projected_tree(
 #[tauri::command]
 pub async fn live_go(
     doc_id: DocumentId,
+    fresh: bool,
     state: State<'_, AppState>,
 ) -> Result<LiveSession, IpcError> {
-    live_go_impl(&state, doc_id).await
+    live_go_impl(&state, doc_id, fresh).await
 }
 
 #[tauri::command]

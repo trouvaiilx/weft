@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { AlertCircle, Check, Copy, LogIn, RefreshCw, Square } from "lucide-react";
+import { AlertCircle, Check, Copy, KeyRound, LogIn, RefreshCw, Square } from "lucide-react";
 import { getErrorMessage, weftClient } from "../api/weftClient";
 import { usePresence } from "../components/Presence";
 import type { DocumentId, InvitePreview } from "../types/ipc";
+import { firstName } from "./identity";
 
 /** Escape closes, focus returns where it was; shared by both dialogs. */
 /**
@@ -56,6 +57,8 @@ interface InviteDialogProps {
   docId: DocumentId;
   docTitle: string;
   code: string;
+  /** Whose session this is, when this computer joined it with their code. */
+  invitedBy?: string | null;
   /** The code changed (reset). */
   onCodeChange: (code: string) => void;
   onStopLive: () => void;
@@ -71,6 +74,7 @@ export function InviteDialog({
   docId,
   docTitle,
   code,
+  invitedBy,
   onCodeChange,
   onStopLive,
   onClose,
@@ -155,8 +159,9 @@ export function InviteDialog({
         {confirmReset ? (
           <div className="inline-panel live-reset-confirm" role="group" aria-label="Make a new invite">
             <p className="inline-panel-text">
-              The current code stops working and everyone here is disconnected until you send
-              them the new one.
+              {invitedBy
+                ? `You leave the session ${firstName(invitedBy)} invited you to and start your own. People here can join you once you send them the new code.`
+                : "The current code stops working and everyone here is disconnected from you until you send them the new one."}
             </p>
             <div className="inline-panel-row">
               <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void reset()}>
@@ -333,6 +338,77 @@ export function JoinLiveDialog({ onClose, onJoined, returnFocusTo }: JoinLiveDia
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+interface CodeExpiredDialogProps {
+  docTitle: string;
+  /** Who gave this computer the code. */
+  inviterName: string;
+  onEnterCode: () => void;
+  onStartOwn: () => void;
+  onClose: () => void;
+  returnFocusTo?: HTMLElement | null;
+}
+
+/**
+ * The code this computer joined with was replaced by whoever gave it
+ * (`FR-038`): what happened, that nothing here is lost, and both ways on.
+ */
+export function CodeExpiredDialog({
+  docTitle,
+  inviterName,
+  onEnterCode,
+  onStartOwn,
+  onClose,
+  returnFocusTo,
+}: CodeExpiredDialogProps) {
+  const enterRef = useRef<HTMLButtonElement>(null);
+  useDialogFocus(onClose, enterRef, returnFocusTo);
+  const name = inviterName.trim() ? firstName(inviterName) : "The person who invited you";
+  const them = inviterName.trim() ? firstName(inviterName) : "them";
+
+  return (
+    <div
+      className="modal-backdrop"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="modal-panel live-expired-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="live-expired-title"
+        aria-describedby="live-expired-description"
+      >
+        <h2 id="live-expired-title" className="modal-title">
+          This invite code no longer works
+        </h2>
+        <div id="live-expired-description" className="live-expired-body">
+          <p className="modal-description">
+            {name} uses a new code for &ldquo;{docTitle}&rdquo; now, so the one you joined with
+            can&rsquo;t connect you. Ask {them} for the new code.
+          </p>
+          <p className="modal-description">
+            Your copy is still on this computer with everything in it. You can also go live with
+            it yourself, using a code of your own.
+          </p>
+        </div>
+        <div className="modal-footer">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Not now
+          </button>
+          <button type="button" className="btn" onClick={onStartOwn}>
+            Use my own code
+          </button>
+          <button ref={enterRef} type="button" className="btn btn-primary" onClick={onEnterCode}>
+            <KeyRound size={14} aria-hidden="true" />
+            <span>Enter new code</span>
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

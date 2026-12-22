@@ -69,6 +69,18 @@ pub(crate) struct WirePresence {
     pub typing: bool,
 }
 
+/// Why a peer ends a link on purpose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Bye {
+    /// It stopped live, or Weft closed there.
+    Stopped,
+    /// It uses a new invite code now. Builds before this reason existed send and read only the
+    /// frame kind, which means `Stopped`.
+    CodeChanged,
+}
+
+const BYE_CODE_CHANGED: u8 = 1;
+
 #[derive(Debug, Clone)]
 pub(crate) enum Frame {
     Hello(Hello),
@@ -79,7 +91,7 @@ pub(crate) enum Frame {
     Presence(WirePresence),
     Activity(ActivityKind),
     Members(Vec<PeerCard>),
-    Bye,
+    Bye(Bye),
 }
 
 fn json<T: Serialize>(kind: u8, value: &T) -> Vec<u8> {
@@ -105,7 +117,8 @@ impl Frame {
             Frame::Presence(v) => json(KIND_PRESENCE, v),
             Frame::Activity(v) => json(KIND_ACTIVITY, v),
             Frame::Members(v) => json(KIND_MEMBERS, v),
-            Frame::Bye => vec![KIND_BYE],
+            Frame::Bye(Bye::Stopped) => vec![KIND_BYE],
+            Frame::Bye(Bye::CodeChanged) => vec![KIND_BYE, BYE_CODE_CHANGED],
         };
         let mut framed = Vec::with_capacity(body.len() + 4);
         framed.extend_from_slice(&(body.len() as u32).to_be_bytes());
@@ -127,7 +140,8 @@ impl Frame {
             KIND_PRESENCE => Frame::Presence(serde_json::from_slice(payload).map_err(bad)?),
             KIND_ACTIVITY => Frame::Activity(serde_json::from_slice(payload).map_err(bad)?),
             KIND_MEMBERS => Frame::Members(serde_json::from_slice(payload).map_err(bad)?),
-            KIND_BYE => Frame::Bye,
+            KIND_BYE if payload.first() == Some(&BYE_CODE_CHANGED) => Frame::Bye(Bye::CodeChanged),
+            KIND_BYE => Frame::Bye(Bye::Stopped),
             _ => return Err(WeftError::ProtocolError("unknown live frame kind".into())),
         })
     }
@@ -177,7 +191,8 @@ mod tests {
             Frame::Activity(ActivityKind::Checkpoint {
                 note: "Moved catering".into(),
             }),
-            Frame::Bye,
+            Frame::Bye(Bye::Stopped),
+            Frame::Bye(Bye::CodeChanged),
         ];
         for frame in frames {
             let encoded = frame.encode();

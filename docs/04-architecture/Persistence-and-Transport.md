@@ -2,7 +2,7 @@
 title: Persistence and Transport
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-21
+updated: 2026-12-22
 tags:
   - weft
   - stage-3
@@ -47,7 +47,7 @@ Platform user-data directory discovery (e.g., via Tauri path resolution) occurs 
 ├── live/                                     # Stage 6f, written by apps/desktop/src-tauri (LiveHub), created on first Go live or join
 │   ├── identity.key                          # iroh endpoint secret key (32 bytes); never leaves this computer
 │   ├── port                                  # UDP port last bound, reused so invite addresses stay valid
-│   └── rooms.json                            # Live documents: doc_id, room secret (hex), title, members' last addresses
+│   └── rooms.json                            # Live and stopped sessions: doc_id, room secret (hex), title, members' last addresses, live, invited_by, expired
 └── docs/
     └── <doc_id_uuid>/                        # Isolated per DocumentId (`FR-004`, `AC-004`)
         ├── doc.automerge                     # Raw automerge::AutoCommit::save() columnar binary bytes
@@ -203,7 +203,8 @@ Cross-platform verification targets (`Windows`, `macOS`, `Linux` per `NFR-009`, 
 
 ### 7.1 Local files
 
-- `live/identity.key`, `live/port` and `live/rooms.json` (§1) are written with a temp-file-and-rename pattern. `rooms.json` holds each live document's room secret in plain form: confidentiality at rest relies on the OS account, as for every other workspace file (`NFR-013`, [[Known-Limitations]]).
+- `live/identity.key`, `live/port` and `live/rooms.json` (§1) are written with a temp-file-and-rename pattern. `rooms.json` holds the room secret of each live or stopped session in plain form: confidentiality at rest relies on the OS account, as for every other workspace file (`NFR-013`, [[Known-Limitations]]).
+- `rooms.json` records carry `live` (resumed at the next start), `invited_by` (endpoint id and name of who gave the code) and `expired` (that code was replaced) since `2026-12-22`; a record without them loads as a live session started here. A record is removed when its document is deleted.
 - A live document's bytes and its links' `sync::State`s use the ordinary `docs/<doc_id>/` files. Live commits are kept in memory and written once a second when the document changed; a crash loses at most that second of local typing on this computer, and collaborators already hold whatever was sent.
 - A join stages the document in memory and writes nothing until `complete_live_join`; a failed or refused join leaves no `docs/<doc_id>/` directory.
 - `.weft` export is unchanged and never includes live secrets or `live/` files.
@@ -216,9 +217,9 @@ Each link is one QUIC bidirectional stream on an iroh connection negotiated with
 |---|---|
 | 4 | Length of kind + body, unsigned big-endian; non-zero and at most the LAN protocol's maximum message size |
 | 1 | Kind: `0x01` Hello, `0x02` Welcome, `0x03` Reject, `0x10` Sync, `0x11` Heads, `0x20` Presence, `0x21` Activity, `0x22` Members, `0x30` Bye |
-| n | Body: raw Automerge sync message bytes for `Sync`; JSON for every other kind |
+| n | Body: raw Automerge sync message bytes for `Sync`; nothing or one reason byte for `Bye`; JSON for every other kind |
 
-`Hello` carries the wire version, document id, the sender's card (name, Automerge actor) and its room proof; `Welcome` answers with the acceptor's proof and card and the other members' addresses. The proof is `BLAKE3-keyed(secret, role || EKM)` over keying material exported from the connection's TLS session (label `weft-live/1 room proof`, context the document id). A frame of the wrong size, an unknown kind or malformed JSON is a `ProtocolError` and closes the link.
+`Hello` carries the wire version, document id, the sender's card (name, Automerge actor) and its room proof; `Welcome` answers with the acceptor's proof and card and the other members' addresses. The proof is `BLAKE3-keyed(secret, role || EKM)` over keying material exported from the connection's TLS session (label `weft-live/1 room proof`, context the document id). `Reject` carries a reason; two are part of the protocol, "this document is not live here" and "the invite is not valid", and the desktop words them for the user. `Bye` has no body when the sender stopped live or closed Weft, and the single byte `0x01` when it uses another invite code now; builds from before `2026-12-22` send no body and ignore one. A frame of the wrong size, an unknown kind or malformed JSON is a `ProtocolError` and closes the link.
 
 ### 7.3 Addressing and relays
 

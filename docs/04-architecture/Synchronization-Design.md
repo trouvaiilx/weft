@@ -2,7 +2,7 @@
 title: Synchronization Design
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-21
+updated: 2026-12-22
 tags:
   - weft
   - stage-3
@@ -272,6 +272,15 @@ flowchart LR
 - A **room** exists per live document on each member. A **link** is one bidirectional QUIC stream to one other member for that document (ALPN `weft/live/1`), with its own Automerge `sync::State`.
 - Joining: the joiner dials the inviter from the invite's address, both prove the secret, the inviter's `Welcome` lists the other members, and the joiner dials them (the lower endpoint id dials when both know each other). A duplicate link between one pair keeps the one whose initiator id is smaller.
 - A lost link is redialled every 5 s from the members' last known addresses, which are also saved so a restart can reconnect.
+- **Standing of a member without a link** (`2026-12-22`, [[ADR-0011-Live-Collaboration-over-iroh]] §7):
+
+| Standing | How it comes about | Shown | Dialled |
+|---|---|---|---|
+| Expected back | The link ended without `Bye` | "Reconnecting…", for up to 2 min | Every 5–10 s |
+| Away | `Bye`, `Reject` "not live here", more than 2 min without a link, or known only from a saved session | No | When the room opens, after 5 and 15 s, then every 30 s; and at once when another member reports them |
+| On another code | `Bye` with the code-changed reason, or `Reject` "the invite is not valid" | No | No |
+
+- **Going live again** reopens the saved session (same secret, same members, same inviter) and dials everyone in it, so the side that returns last connects both. If the inviter turns out to be on another code and no one is left on this one for 2 s, the room closes as expired and the user is told the code no longer works.
 
 ### 6.3 Edit propagation and catch-up
 
