@@ -2,7 +2,7 @@
 title: Identity and Attribution
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-21
+updated: 2026-12-22
 tags:
   - weft
   - stage-3
@@ -18,6 +18,7 @@ related:
   - "[[ADR-0005-Local-Persistence-and-Crash-Recovery]]"
   - "[[ADR-0006-Identity-Attribution-and-Automerge-Author]]"
   - "[[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]]"
+  - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[Functional-Requirements]]"
   - "[[Non-Functional-Requirements]]"
   - "[[Acceptance-Criteria]]"
@@ -44,7 +45,8 @@ flowchart LR
   subgraph LOCAL["Installation LocalStore (Private Disk, Never Replicated)"]
     LP["LocalProfile (local_profile.json)"]
     LUID["LocalUserId (Uuid, Scopes last_seen.json)"]
-    AID["ActorId (actor_id_hex, Tags Automerge Commits)"]
+    AID["Profile ActorId (actor_id_hex, Documents Created Here)"]
+    CID["Copy ActorId (docs/doc_id/actor, Documents That Arrived)"]
     LS["last_seen.json (Per DocumentId and LocalUserId)"]
     LP --> LUID
     LP --> AID
@@ -60,6 +62,8 @@ flowchart LR
 
   AID -->|"Signs local commits and solo-edit filter"| CHG
   AID -->|"Upserted on create/mutate"| ACT
+  CID -->|"Signs local commits and solo-edit filter"| CHG
+  CID -->|"Upserted on mutate"| ACT
   RES -->|"ContributorInfo"| DIG["DiffDigest (Review Panel)"]
 ```
 
@@ -68,8 +72,16 @@ flowchart LR
 | Identity Concept | Concrete Type & Storage | Lifecycle & Cardinality | Primary Responsibilities |
 |---|---|---|---|
 | **`LocalUserId`** | `LocalUserId(Uuid)` in `<workspace_root>/local_profile.json` (`LocalStore`, outside CRDT) | Generated once per Weft installation on first profile setup; persistent across `display_name` edits and across all documents | Keys private `(DocumentId, LocalUserId) -> Vec<ChangeHash>` review pointers in `last_seen.json` (`FR-012`, `FR-024`). **Never** serialized into Automerge `actors`, `checkpoints`, or `Change::author()`. |
-| **`ActorId`** | `automerge::ActorId` (`actor_id_hex` lowercase hex in `local_profile.json` + commit headers) | Generated once (`ActorId::random()`) and paired **1:1** with `LocalUserId` by default; `LocalStore` / `WeftService` can additionally associate any prior/rotated installation `ActorId`s via `local_actor_ids: &[ActorId]` | Identifies commit authorship in `automerge::Change::actor_id()`, keys `root.actors`, and drives solo self-edit exclusion (`FR-025`). |
+| **`ActorId`** | `automerge::ActorId` (lowercase hex in `local_profile.json`, in `docs/<doc_id>/actor`, and in commit headers) | The profile's is generated once (`ActorId::random()`), paired **1:1** with `LocalUserId`, and used for documents created here. Since `2026-12-22` a copy that arrives by import, join or sync gets a new one, kept until the document is deleted here (§1.1) | Identifies commit authorship in `automerge::Change::actor_id()`, keys `root.actors`, and drives solo self-edit exclusion (`FR-025`). |
 | **`actors` Directory** | `root.actors: ObjType::Map` inside each `WeftDocument` (`ActorIdHex -> ActorProfile`) | Replicated across peers via `sync::State` and `.weft` archives (`ADR-0006` §2) | Maps `actor_id_hex` to mutable `{ display_name, first_seen_ms, updated_at_ms }` without rewriting historical `ChangeHash` commits. |
+
+### 1.1 One Actor per Arriving Copy (`2026-12-22`, [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] §6)
+
+Automerge numbers each change per actor, and two different changes with the same number stop a document from syncing for good. An actor may therefore only edit a copy that holds everything it has sent before. This computer cannot tell whether that is true of a copy that arrives, since the document may have been here before and been deleted. So `WeftService` gives every arriving copy a new actor (`import_weft`, `prepare_live_doc` and `open_outbound_sync_session`) and uses it for that copy from then on:
+
+- `save_doc` stores it before the document's first save. Documents without a stored actor, saved by earlier builds, go on with the profile's. A stored one that cannot be read is replaced by a new one.
+- `compute_digest` and the document list treat edits by the copy's actor and by the profile's as one's own (§4).
+- Someone who deletes a document they had created or edited, gets it back and edits it again appears in it as two actors with one name, which §3.2 tells apart by short id.
 
 ---
 
@@ -81,7 +93,7 @@ flowchart LR
    - Trim leading and trailing Unicode whitespace (`let trimmed = display_name.trim()`).
    - If `trimmed.is_empty()`, immediately reject with `Err(WeftError::InvalidOperation("display_name cannot be blank".into()))` without overwriting any prior valid `LocalProfile` (`UC-016` `7a`).
    - If no `LocalProfile` exists yet, allocate `LocalUserId(Uuid::new_v4())` and `ActorId::random()`, record `updated_at_ms`, and persist atomically to `local_profile.json`.
-   - If a `LocalProfile` already exists, preserve its existing `LocalUserId` and `ActorId`, update `display_name` to `trimmed` and `updated_at_ms`, persist atomically to `local_profile.json`, propagate the updated `ActorProfile` (`upsert_actor`) into any currently open `active_docs` where this installation has already authored or participates (`first_seen_ms` preserved), and immediately call `flush_commit()` + `store.save_doc_bytes(doc_id, &doc.save())` on each updated active document so the updated `display_name` is durably persisted on disk.
+   - If a `LocalProfile` already exists, preserve its existing `LocalUserId` and `ActorId`, update `display_name` to `trimmed` and `updated_at_ms`, persist atomically to `local_profile.json`, propagate the updated `ActorProfile` (`upsert_actor`) into any currently open `active_docs` where this installation has already authored or participates under the copy's current actor (`first_seen_ms` preserved; edits from before a delete keep the name they had), and immediately call `flush_commit()` + `store.save_doc_bytes(doc_id, &doc.save())` on each updated active document so the updated `display_name` is durably persisted on disk.
 2. **Missing-Profile Guard:**
    - Calling any operation that writes CRDT commits, assigns a local replica actor, or reads/writes `LocalUserId`-scoped `last_seen_heads`—specifically `create_document`, `add_node`, `edit_node_body`, `rename_node`, `delete_node_subtree`, `move_node`, `reorder_node`, `add_rationale_checkpoint`, `compute_digest`, `mark_reviewed`, `import_weft`, `open_outbound_sync_session`, or `sync_with_peer`—before `LocalProfile` exists returns `Err(WeftError::MissingLocalProfile)` ([[Component-Design]] §2.3).
    - Purely read-only workspace queries (`list_documents`, `open_document` when no profile exists) never fabricate or persist profile names or `ActorId` entries into CRDT state: `list_documents` falls back to read-only `DocumentSummary` rows (`last_seen_heads: None`, `review_state: ReviewState::Synced`) without computing personal digests, and `open_document` either returns `Err(WeftError::MissingLocalProfile)` or opens a read-only `ProjectedTree` view with an ephemeral non-mutating actor while keeping all edits, reviews, imports, and peer sync guarded by `MissingLocalProfile`.
@@ -183,7 +195,7 @@ function resolve_contributors(
 
 ## 4. Self-Authored Edit Exclusion (`FR-025`, `AC-025`)
 
-`WeftService` supplies `local_actor_ids: &[ActorId]` (containing the active installation `ActorId` from `local_profile.json` plus any locally recorded rotated `ActorId`s associated with `LocalUserId`) into `WeftDocument::compute_digest`. For each candidate `NodeId` in $\Delta(H_{\text{seen}}, H_{\text{target}})$:
+`WeftService` supplies `local_actor_ids: &[ActorId]` (the `ActorId` from `local_profile.json` and that of this copy of the document, §1.1) into `WeftDocument::compute_digest`. For each candidate `NodeId` in $\Delta(H_{\text{seen}}, H_{\text{target}})$:
 
 - **Excluded (`solo_local_nodes_excluded += 1`):** All touching `Change::actor_id()` values for `node_id` belong to `local_actor_ids`, zero remote commits touched `node_id`, and zero remote-caused structural anomalies (`Rescued` from remote delete, `CycleResolved` from remote cycle edge) impact `node_id`.
 - **Retained as Multi-Author Conflict:** If a local actor AND at least one remote `ActorId` (`!local_actor_ids.contains(&actor)`) modified `node_id` within $\Delta$ (or a remote delete/move triggered `Rescued` / `CycleResolved` on a locally authored node), `node_id` remains in `DiffDigest.entries` with **all** touching contributors (both local and remote) and `is_compound_or_conflict = true` (`AC-025`).
@@ -222,7 +234,7 @@ Consistent with [[System-Context]] §3 (`TB-1`) and Kleppmann & Howard (`[SRC-05
 |---|---|---|---|
 | iroh `EndpointId` (public key of `live/identity.key`) | Local `live/` folder; inside invites and `Welcome`/`Members` frames | Addressing and encrypting live connections; the link tie-break; the `live:<endpoint_id>` sync-state key | Not shown to users, not written to any document, not used for attribution |
 | Room secret | Local `live/rooms.json`; inside invite codes | Proving a peer was given the invite (`FR-038`) | Not an identity: every holder of the code has the same secret |
-| Automerge `ActorId` + `display_name` | Document (`actors`), local profile | Attribution in the digest (unchanged), and the colour of a collaborator's caret, avatar and outline dot (a hash of the actor, so the same everywhere) | Unchanged by Stage 6f |
+| Automerge `ActorId` + `display_name` | Document (`actors`), local profile | Attribution in the digest (unchanged), and the colour of a collaborator's caret, avatar and outline dot (a hash of the profile's actor, so the same in every document and for everyone) | Unchanged by Stage 6f |
 
 - **Names on carets and avatars** are the first word of the `display_name` each peer announces in its card, which is self-asserted like every name in Weft (`ASM-02`). The people panel shows the full name.
 - **Trust:** on the internet, only invite holders can connect, which is stronger than the LAN-only model of §6 but still not authentication: an invite proves possession of a code, not who someone is, and a leaked code admits anyone until it is replaced (`RISK-16`). Attribution remains workspace awareness, not proof of authorship.

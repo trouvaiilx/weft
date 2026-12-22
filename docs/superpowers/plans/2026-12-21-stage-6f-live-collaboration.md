@@ -63,3 +63,12 @@
 - [x] Docs: spec and scope amendment, requirements, use cases, acceptance criteria, traceability, planning, architecture, test strategy, study plan, known limitations, logs, README, PRODUCT.md, DESIGN.md.
 - [ ] Manual two-computer check on one LAN and across networks (relay and direct), recorded in [[Development-Log]].
 - [x] Commit (on the user's word, `7669ccf`) and re-record the frozen Stage 6 code baseline in [[Development-Log]] §8.6.
+
+### Task 7: Fixes from the user's first test with another person (`2026-12-22`)
+
+- [x] Reproduce the editor crash ("Internal workspace lock failed") in tests; remove its cause and make the service lock recover from any panic (ADR-0011 §8).
+- [x] Goodbyes, remembered sessions, going live again on the same code, and replaced codes (ADR-0011 §7) in the engine, commands and UI.
+- [x] The same questions for LAN Sync: peer list kept current, "no longer shared" said plainly.
+- [x] Tests, gates, browser preview and docs ([[Development-Log]] §8.8).
+- [x] Commit, on the user's word.
+- [ ] Re-record the frozen Stage 6 code baseline, on the user's word.

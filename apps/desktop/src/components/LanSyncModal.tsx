@@ -23,6 +23,9 @@ import type {
 } from "../types/ipc";
 import { usePresence } from "./Presence";
 
+/** How often the open window looks at who mDNS has found; this reads a local list only. */
+export const PEER_REFRESH_MS = 2_000;
+
 interface LanSyncModalProps {
   onClose: () => void;
   documents: DocumentSummary[];
@@ -249,10 +252,27 @@ export function LanSyncModal({
     }
   }, []);
 
+  /** Keeps the list true without a click: people who stop sharing go, people who return appear. */
+  const pollDiscoveredPeers = useCallback(async () => {
+    const seq = peerScanSeqRef.current;
+    try {
+      const nextPeers = await weftClient.listDiscoveredPeers();
+      if (mountedRef.current && mdnsActiveRef.current && peerScanSeqRef.current === seq) {
+        setPeers((current) =>
+          JSON.stringify(current) === JSON.stringify(nextPeers) ? current : nextPeers
+        );
+      }
+    } catch {
+      // The next look, or Refresh peers, reports it.
+    }
+  }, []);
+
   useEffect(() => {
     mdnsActiveRef.current = mdnsActive;
+    let poll: number | null = null;
     if (mdnsActive) {
       void loadDiscoveredPeers();
+      poll = window.setInterval(() => void pollDiscoveredPeers(), PEER_REFRESH_MS);
     } else {
       peerScanSeqRef.current += 1;
       setPeers([]);
@@ -260,8 +280,9 @@ export function LanSyncModal({
     }
     return () => {
       peerScanSeqRef.current += 1;
+      if (poll !== null) window.clearInterval(poll);
     };
-  }, [mdnsActive, loadDiscoveredPeers]);
+  }, [mdnsActive, loadDiscoveredPeers, pollDiscoveredPeers]);
 
   async function handleCopyListenAddr() {
     try {
@@ -386,8 +407,12 @@ export function LanSyncModal({
       setSyncOutcome(outcome);
       await onWorkspaceChanged();
     } catch (err) {
-      if (mountedRef.current) {
-        setSyncError(normalizeIpcError(err));
+      const error = normalizeIpcError(err);
+      if (mountedRef.current) setSyncError(error);
+      if (error.code === "NotShared" && queriedPeer) {
+        // Their catalog has changed since it was fetched: show what they share now.
+        const current = await weftClient.fetchPeerCatalog(queriedPeer).catch(() => null);
+        if (mountedRef.current && current) setCatalog(current);
       }
     } finally {
       if (mountedRef.current) {
@@ -419,16 +444,21 @@ export function LanSyncModal({
   function renderErrorBanner(err: IpcError) {
     const isUnreachable = err.code === "PeerUnreachable";
     const isInterrupted = err.code === "TransportInterrupted";
+    const isNotShared = err.code === "NotShared";
     const title = isUnreachable
       ? "Peer unreachable"
       : isInterrupted
         ? "Sync transfer interrupted"
-        : "Sync error";
+        : isNotShared
+          ? "No longer shared"
+          : "Sync error";
     const guidance = isUnreachable
       ? "Your local edits are unaffected. Check the peer address and that Weft is running on that machine."
       : isInterrupted
         ? "Your local edits are unaffected. Retry to resume from the saved state."
-        : null;
+        : isNotShared
+          ? "Your copy is unaffected. Ask them to share it again, then fetch the catalog."
+          : null;
 
     return (
       <div

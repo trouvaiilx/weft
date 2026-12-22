@@ -67,6 +67,12 @@ export const localPresence = {
     schedule();
   },
 
+  /** The open document went live: say where we are now, not at the next move. */
+  resend(): void {
+    lastSent = "";
+    schedule();
+  },
+
   /** Focus left the section's fields. */
   blur(nodeId: NodeId): void {
     if (current.node_id !== nodeId) return;

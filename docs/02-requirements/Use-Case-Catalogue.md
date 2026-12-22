@@ -387,7 +387,7 @@ This catalogue defines **51 distinct, non-duplicative actor-goal use cases (`UC-
   1. `ACT-1` enters a non-empty local `display_name` (for example, `"Alice"`).
   2. `weft-core` pairs `display_name` with the installation's persistent Automerge `ActorId`.
   3. `ACT-3` persists the local actor profile outside any network dependency.
-  4. When `ACT-1` creates, joins, or commits to a document, `weft-core` records or updates the entry in that document's in-document `actors` directory (`ActorId -> ActorProfile`) and tags local commits with that `ActorId`.
+  4. When `ACT-1` creates, joins, or commits to a document, `weft-core` records or updates the entry in that document's in-document `actors` directory (`ActorId -> ActorProfile`) and tags local commits with that `ActorId`. A document that arrived by import, join or sync has an `ActorId` of its own for this (`2026-12-22`).
 - **7. Alternate and Exception Flows:**
   - `7a.` *Blank `display_name` submitted:* The UI rejects the blank entry and retains the prior profile or prompts for a valid non-empty string.
   - `7b.` *Two peers independently choose the same `display_name` (e.g., `"Sam"`):* Both distinct `ActorId`s persist cleanly in `actors`; review digests disambiguate them via short `ActorId` suffixes (`UC-028`, `NFR-007`).
@@ -889,7 +889,7 @@ This catalogue defines **51 distinct, non-duplicative actor-goal use cases (`UC-
   - `7a.` *Export first:* `ACT-1` exports a `.weft` backup (`UC-033`), then confirms or cancels.
   - `7b.` *Cancel or `Escape`:* Nothing changes; focus returns to the row.
   - `7c.` *Storage error before the rename:* An error is shown and the document stays fully present.
-  - `7d.` *Later sync from a peer that still shares it:* Choosing Sync on it in the peer's catalog re-downloads it as a fresh join (`UC-019`).
+  - `7d.` *Later sync from a peer that still shares it:* Choosing Sync on it in the peer's catalog re-downloads it as a fresh join (`UC-019`). The peer may be behind; the document still syncs with everyone afterwards (`2026-12-22`).
 - **8. Postconditions:** No file of the document remains in the local workspace; collaborators are unaffected.
 - **9. Related FR and NFR:** `FR-034`; `NFR-004`, `NFR-010`
 - **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
@@ -983,6 +983,7 @@ This catalogue defines **51 distinct, non-duplicative actor-goal use cases (`UC-
   - `7a.` *No display name:* Going live is refused with a message pointing to the name setting.
   - `7b.` *No network at all:* The room opens; the document stays editable and the code still names this computer's last address.
   - `7c.` *Invite later:* "Live invite…" in the document menu or "Invite…" in the people panel shows the code again.
+  - `7d.` *Live before:* The earlier session continues instead of a new one, without the invite dialog (`UC-050`).
 - **8. Postconditions:** The document is live and resumes being live after a restart (`FR-046`).
 - **9. Related FR and NFR:** `FR-037`, `FR-038`, `FR-046`; `NFR-003`, `NFR-013`
 - **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
@@ -1002,7 +1003,8 @@ This catalogue defines **51 distinct, non-duplicative actor-goal use cases (`UC-
   3. The document opens as a normal local document, live, with the other people shown in the title bar.
 - **7. Alternate and Exception Flows:**
   - `7a.` *Malformed code:* The dialog says the code is not a Weft invite; Join stays disabled.
-  - `7b.` *Code replaced or wrong:* The inviter refuses; nothing of the document is left behind.
+  - `7b.` *Code replaced or wrong:* The inviter refuses; the dialog says the code no longer works and to ask for the new one; nothing of the document is left behind, and a session already running on another code is not disturbed.
+  - `7e.` *Not live right now:* The inviter's Weft answers that the document is not live; the dialog says to ask them to go live, then join again. The code is still good.
   - `7c.` *Inviter unreachable for 30 s:* The join fails with a message; nothing is left behind.
   - `7d.` *Own invite, or document already here:* Refused, or the local document is put live instead.
 - **8. Postconditions:** `ACT-1` holds a complete local copy that works offline (`NFR-003`).
@@ -1083,6 +1085,8 @@ This catalogue defines **51 distinct, non-duplicative actor-goal use cases (`UC-
   3. When this computer has changes no one has confirmed yet, the panel says how many.
 - **7. Alternate and Exception Flows:**
   - `7a.` *More than four collaborators:* The title bar shows four avatars and "+N".
+  - `7b.` *Someone left:* A person who stopped live or closed Weft is not listed. One whose connection broke is listed as reconnecting for up to 2 minutes.
+  - `7c.` *Everyone left:* The panel says the people worked with here reconnect by themselves when they go live.
 - **8. Postconditions:** None.
 - **9. Related FR and NFR:** `FR-042`; `NFR-015`
 - **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
@@ -1111,16 +1115,20 @@ This catalogue defines **51 distinct, non-duplicative actor-goal use cases (`UC-
 ### UC-050: Stop, re-invite, or resume a live document
 
 - **1. ID and Name:** `UC-050` — Stop, re-invite, or resume a live document
-- **2. Goal and Description:** Allow `ACT-1` to end live collaboration, revoke old invites, and keep live documents across restarts.
+- **2. Goal and Description:** Allow `ACT-1` to leave live collaboration and come back to it, revoke old invites, and keep live documents across restarts.
 - **3. Primary and Supporting Actors:** Primary: `ACT-1`; Supporting: `ACT-3`, `ACT-4`
-- **4. Trigger:** `ACT-1` chooses "Stop live" or "New invite…", restarts the app, or deletes the document.
-- **5. Preconditions:** The document is live.
+- **4. Trigger:** `ACT-1` chooses "Stop live", "Go live" on a document that was live before, or "New invite…", restarts the app, or deletes the document.
+- **5. Preconditions:** The document is live, or was.
 - **6. Main Success Flow:**
-  1. *Stop live:* Connections close; the document stays local and can still be synced on demand (`FR-046`).
-  2. *New invite:* After confirming, a new secret replaces the old; old codes stop working and current connections close (`FR-038`).
-  3. *Restart:* Live documents resume with the same identity, address and secret.
-  4. *Delete:* Live stops first, then the document is deleted from this computer only (`FR-034`).
-- **7. Alternate and Exception Flows:** None.
+  1. *Stop live:* `ACT-1`'s connections close and `ACT-1` leaves everyone's list; the others stay live with each other. The document stays local and can still be synced on demand (`FR-046`).
+  2. *Go live again:* The same session continues with the same code, `ACT-1`'s own or the one they were given, and the people met in it reconnect by themselves. A notice says so; no code is shown or asked for.
+  3. *New invite:* After confirming, a new secret replaces the old; old codes stop working and current connections close (`FR-038`).
+  4. *Restart:* Documents that were live resume with the same identity, address and secret; stopped ones wait for "Go live".
+  5. *Delete:* Live stops first, then the document and its session are deleted from this computer only (`FR-034`).
+- **7. Alternate and Exception Flows:**
+  - `7a.` *The code was replaced:* Weft says the code no longer works, who has the new one, and that `ACT-1`'s copy is intact, and offers "Enter new code" and "Use my own code" (a new session). The same dialog appears when the inviter replaces the code while `ACT-1` is live and no one else is left on the old one; while others are, they keep working together and only a notice is shown.
+  - `7b.` *No one had joined yet:* Going live again shows the invite dialog, since the code still has to be sent.
+  - `7c.` *The others are not live:* The document is live with no one else here; they connect when they go live.
 - **8. Postconditions:** Room secrets exist only in the local workspace (`NFR-013`).
 - **9. Related FR and NFR:** `FR-046`, `FR-038`, `FR-034`; `NFR-013`
 - **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`

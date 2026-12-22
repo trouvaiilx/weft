@@ -324,13 +324,81 @@ Committed as `55b2468`. About to share a document for the first time, the user c
 
 **Frozen Stage 6 code baseline (Stage 7 reproducibility):** `55b2468418a6183bdb1ff05dbce200bda8579215` (`55b2468`) on `stage-6f-live-collaboration`, recorded on the user's word on `2026-12-22`. It replaces `7669ccf` (§8.6). Only `apps/desktop/src` changed in code; `Cargo.lock`, `crates/`, `apps/desktop/src-tauri/`, `apps/desktop/package.json`, `apps/desktop/pnpm-lock.yaml`, `spikes/` and [[Evaluation-Results]] are byte-identical to `7669ccf`. Stage 7 builds, benchmarks, probes and usability sessions must check out `55b2468` (or the merge that brings it into `main`) and install with the frozen lockfiles. The manual two-computer check ([[Test-Strategy]] §5) is still to be run; a code fix that comes out of it needs a new recorded baseline.
 
+### 8.8 Leaving and Returning Live, Replaced Codes, and an Editor Crash (`2026-12-22`)
+
+On `stage-6f-live-collaboration`, committed after `f967aca` on the user's word on `2026-12-22`, code, tests and docs in one commit; not pushed. The user tried live collaboration with another person and reported two faults, asking that stopping concern only the person who stops, that going live again use the same code and find the same people (the inviter's code, for someone who joined), that a replaced code say so, and that LAN Sync be checked for the same faults.
+
+**Fault 1, root causes:** a link that ended for any reason left its member listed as "Reconnecting…" and redialled for good, although a `Bye` had been sent; Stop live dropped the room's secret and members, so the next Go live made a new code, for guests too; nothing told a guest that a code had been replaced; and pasting another code for a document already live did nothing. **Fix** ([[ADR-0011-Live-Collaboration-over-iroh]] §7): goodbyes are honoured (and sent before the app closes), stopped sessions are remembered in `rooms.json`, Go live continues them, and a replaced code is detected and explained.
+
+**Fault 2, root cause:** pressing Enter in a numbered list above a collaborator's caret failed with "Internal workspace lock failed during edit_node_body_blocks", and so did every later save until a restart. Automerge `0.12.0`'s debug-only self-check panics for a cursor on a deleted character at the end of a text (`op_set.rs:846`), and it did so while the live pump held the service mutex. Reproduced in `weft-core` tests with the user's exact panic; the tests also showed a second one, present in release builds too, for a caret pointing into another section (`op_set.rs:870`). **Fix** (§8 there): the self-check is off for that crate, caret lookups cannot panic, and `WeftService::lock_shared` recovers the service after any panic.
+
+**LAN Sync, checked for the same faults:** turning discovery off and on is seen by other computers within about a second (measured once between two instances on this computer), but the open window only re-read the list on **Refresh peers**; it now does so every 2 s. Syncing a document whose owner stopped sharing it gave a generic protocol error; it now says so, and fetches the catalog again. LAN Sync keeps no session, so there is nothing to reconnect.
+
+| Area | Files | Scope |
+|---|---|---|
+| **`weft-core`** | `Cargo.toml` (workspace, `[profile.dev.package.automerge]`), `src/{document,service,sync_session}.rs`, `tests/live_and_merge_tests.rs` (`+4`, `TEST-060`) | `lock_shared` with recovery; guarded cursor lookup. |
+| **`weft-sync`** | `src/live/{mod,wire}.rs`, `src/server.rs`, `tests/live_tests.rs` (`+6`, `TEST-061`), `2` unit tests | Members present, away or on another code; `Bye` reasons; remembered and expired sessions; `GoneLive`/`LiveStart`; `CodeExpired`; joining asks before it opens a room. |
+| **Desktop shell** | `src-tauri/src/{commands,error,lib,live,state}.rs`, `tests/live_ipc_tests.rs` (`+3`, `TEST-062`), `tests/ipc_smoke_tests.rs` | `live_go` gains `fresh` and says how it started; `LiveHub::stop` and `forget`; `AppState::close`; errors `LiveCodeExpired`, `LiveNotLive`, `NotShared`. |
+| **Frontend** | `src/App.tsx`, `src/live/{LiveDialogs,LiveUi}.tsx`, `src/live/{liveStore,presence,useLiveSync}.ts`, `src/components/LanSyncModal.tsx`, `src/api/{weftClient,previewMock}.ts`, `src/types/ipc.ts`, `src/styles/app.css`, `src/__tests__/{live,review_and_sync}.test.tsx` (`+7`, `TEST-017`, `TEST-065`, `TEST-066`) | "Live again…" notice instead of the invite, the replaced-code dialog, new notices, position sent again when a session restarts, LAN peer list refresh. |
+
+**Two test faults met on the way:** `three_peers_form_a_mesh_from_one_invite` failed once in 12 runs because the test read a body and wrote it back under two locks, so an edit arriving between them was overwritten; it now does both under one. The new restart test failed now and then while it gave the restarted peer a new identity, which the app never does; with the same identity, 12 runs of the suite had no failed dial.
+
+**Gates (`2026-12-22`, working tree, `Confirmed`):** `cargo fmt --all -- --check` exit `0`; `cargo clippy --workspace --all-targets --locked -- -D warnings` exit `0`; `cargo test --workspace --locked` exit `0`, `163` passed, `0` failed (`+15`); `core_benchmarks -- --test` all `27` smoke cases `Success`; `cargo tree -p weft-core -e normal --locked` has no networking or desktop crates; `pnpm --dir apps/desktop typecheck` exit `0`; `test` exit `0`, `11` files, `114` passed (`+7`); `build` exit `0` (`index-*.css` `83.00 kB`, `index-*.js` `472.89 kB`, `editor-*.js` `428.12 kB`); Impeccable `detect` `[]`; 21st `check` on the new dialog reported one error, the click-outside-to-close backdrop, which every dialog here has together with `Esc` and buttons. Browser preview: join, stop, go live again (notice, no code), a replaced code (dialog at full size and at `480x640`, `Esc` returns focus to Go live, both actions). Not run: the fixes between two computers, and a native `cargo run -p weft-desktop` session.
+
+**Baseline:** `55b2468` stays the recorded frozen Stage 6 code baseline until a new one is recorded on the user's word.
+
+### 8.9 A Crash Right After a Live Edit No Longer Splits a Document (`2026-12-22`)
+
+On `stage-6f-live-collaboration`, after `7a03731`, in the working tree. [[Known-Limitations]] §18 recorded the fault as not fixed: live edits were sent at once but reached this computer's disk only with the next once-a-second write. After a crash in between, the next edit reused a change number collaborators already had, and the document refused to sync for good (`duplicate seq N found for actor …`).
+
+**Reproduced first**, in tests that failed before the fix: on the real file store, for live links and for typing during an on-demand LAN sync, and between two live nodes over loopback. The reload from disk after a panic (§8.8) had the same gap.
+
+**Fix** ([[ADR-0011-Live-Collaboration-over-iroh]] §9, where the alternatives are compared): an edit is appended to a per-document change log before the message that carries it is generated, and the log is flushed to disk before that message leaves. The user chose this over writing the whole document before each send. Typing waits for neither the flush nor the network.
+
+| Area | Files | Scope |
+|---|---|---|
+| **`weft-core`** | `src/change_log.rs` (new), `src/{fs_store,memory_store,traits,document,service,sync_session,lib}.rs`, `tests/live_crash_tests.rs` (new, `11`) and `tests/common/` (new), `tests/service_and_sync_tests.rs`, `5` unit tests (`TEST-060`) | `changes.log`; `LocalStore::append_doc_changes` and `flush_doc_changes`; `log_unsaved_edits` before every generated message; the on-demand session flushes before it sends. |
+| **`weft-sync`** | `src/live/mod.rs`, `tests/live_tests.rs` (`+3`, `TEST-061`) | Link writers flush before a `Sync` frame, without the service lock. |
+
+**Found on the way:** a log left by a crash could have kept a document from opening if an older build had edited it in between, so each log names the `doc.automerge` it extends and is ignored for any other.
+
+**Cost, measured once while choosing the fix** (a scratch program on this Windows computer with an NVMe SSD, not Stage 7 data): appending took 25–42 µs at the median and flushing 2.0–2.3 ms, 43 ms at worst; writing the whole document instead took about 5 ms at the median, plus up to 6 ms to encode one with 20,000 changes.
+
+**Do the tests notice?** Seven parts of the fix were taken out one at a time: the log, both flushes, the order of appending and marking as saved, the document id in the log, and the rules for unfinished joins and received edits. Each time at least one test failed.
+
+**Gates (`2026-12-22`, working tree, `Confirmed`):** `cargo fmt --all -- --check` exit `0`; `cargo clippy --workspace --all-targets --locked -- -D warnings` exit `0`; every suite of `cargo test --workspace --locked` exit `0`, `182` passed, `0` failed (`+19`; run as five parallel groups); `core_benchmarks -- --test` all `27` smoke cases `Success`; `cargo tree -p weft-core -e normal --locked` has no networking or desktop crates; `pnpm --dir apps/desktop typecheck` exit `0`; `test` exit `0`, `11` files, `114` passed; `build` exit `0`. The frontend did not change. Not run: a crash of the real app, a real power loss, and the fix between two computers.
+
+**Baseline:** unchanged, `55b2468`, until a new one is recorded on the user's word.
+
+### 8.10 A Document Brought Back After a Delete Still Syncs (`2026-12-22`)
+
+On `stage-6f-live-collaboration`, after `6e4dfd4` (§8.9), in the working tree. Found while fixing §8.9: a document deleted here and brought back as an older copy reached the same `duplicate seq` fault without any crash. This computer edited it as the same actor as before, from an earlier point in that actor's numbering.
+
+**Reproduced first**, on the real file store, in four tests that failed before the fix: importing an older `.weft`, joining live again from someone who is behind, joining from someone who has none of this person's edits, and LAN Sync from someone who is behind.
+
+**Fix** ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] §6, where the alternatives are compared): every copy that arrives by import, join or sync gets an actor of its own, stored beside the document. Documents created here, and those saved by earlier builds, are edited as the profile's actor, as before. The user approved it together with §8.9. Typing reads and writes nothing more than it did.
+
+| Area | Files | Scope |
+|---|---|---|
+| **`weft-core`** | `src/{service,traits,fs_store,memory_store,document}.rs`, `tests/returning_copy_tests.rs` (new, `9`), `tests/{document_lifecycle_tests,live_crash_tests,service_and_sync_tests}.rs` (`TEST-052`, `TEST-060`) | `docs/<doc_id>/actor`; `LocalStore::save_doc_actor` and `load_doc_actor`; both of a person's actors count as their own in the digest and the document list. |
+| **`weft-sync`** | `tests/live_tests.rs` | Its test store passes the two new methods on. |
+| **Desktop** | `src/components/SettingsDialog.tsx` | The Actor ID row in Settings now says "Marks your edits in documents created on this device". |
+
+**Changed on purpose:** a test that expected a peer's rename to carry the peer's profile actor now expects the actor of their copy. Someone who comes back to a document they had worked on, and edits it, is shown with a short id behind their name there ([[Known-Limitations]] §15).
+
+**Do the tests notice?** Eight parts of the fix were taken out one at a time: the new actor on import, on a live join and on LAN Sync, storing it, using it after a name change, replacing a damaged one, and each of the two actors in the filter for one's own edits. Each time at least one test failed.
+
+**Gates (`2026-12-22`, working tree, `Confirmed`):** `cargo fmt --all -- --check` exit `0`; `cargo clippy --workspace --all-targets --locked -- -D warnings` exit `0`; every suite of `cargo test --workspace --locked` exit `0`, `191` passed, `0` failed (`+9`; run as five parallel groups); `core_benchmarks -- --test` all `27` smoke cases `Success`; `cargo tree -p weft-core -e normal --locked` has no networking or desktop crates; `pnpm --dir apps/desktop typecheck` exit `0`; `test` exit `0`, `11` files, `114` passed; `build` exit `0`. Not run: the fix in the real app, or between two computers.
+
+**Baseline:** unchanged, `55b2468`, until a new one is recorded on the user's word.
+
 ---
 
 ## 9. Pending Work Beyond Stage 6d (Stage 7)
 
 - **Reproducibility anchor:** every Stage 7 artefact must record that it was produced from the frozen Stage 6 code baseline `55b2468` (§8.7, the visible Join button; it replaced Stage 6f live collaboration's `7669ccf` (§8.6), which replaced Stage 6e rich section text's `eea6e52` (§8.5), which replaced the review digest list, checkpoint confirmation and pinned documents' `7a6ef26` (§8.4), which replaced the truncation tooltip fixes' `e5eb6a0`, which replaced the UX polish pass's `dc63a67`, which replaced Stage 6d's `86b547b`, which replaced `d65bdc2`); a code change after the freeze requires a new recorded baseline.
 
-- **Live collaboration (Stage 6f, §8.6):** built before Stage 7 by user decision (`2026-12-21`) and committed as `7669ccf`, followed by the visible Join button `55b2468` (§8.7), the frozen baseline. The manual two-computer check is still to be run; a code fix from it re-records the baseline.
+- **Live collaboration (Stage 6f, §8.6):** built before Stage 7 by user decision (`2026-12-21`) and committed as `7669ccf`, followed by the visible Join button `55b2468` (§8.7), the frozen baseline. The user's first test with another person led to the fixes in §8.8, the crash hazard found then is fixed in §8.9, and the same fault after a delete in §8.10; all three need a new recorded baseline. The manual two-computer check is still to be run in full.
 
 - **Document rename & delete:** moved ahead of Stage 7 by user decision (`2026-12-17`) and built as Stage 6d (§7), which re-recorded the frozen Stage 6 code baseline as `86b547b`. Stage 7 starts only after the user says everything is polished.
 

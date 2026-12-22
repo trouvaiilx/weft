@@ -28,9 +28,9 @@ import { TitleBar } from "./components/TitleBar";
 import { TombstoneModal } from "./components/TombstoneModal";
 import { TruncationTooltip } from "./components/TruncationTooltip";
 import { WorkspaceSidebar } from "./components/WorkspaceSidebar";
-import { InviteDialog, JoinLiveDialog } from "./live/LiveDialogs";
+import { CodeExpiredDialog, InviteDialog, JoinLiveDialog } from "./live/LiveDialogs";
 import { LiveNotices, LiveTitleControl } from "./live/LiveUi";
-import { peersOf, setFollowing, useLive } from "./live/liveStore";
+import { peersOf, pushNotice, roomOf, setFollowing, useLive } from "./live/liveStore";
 import { localPresence } from "./live/presence";
 import { useLiveSync } from "./live/useLiveSync";
 import { splitPinnedDocuments, usePinnedDocuments } from "./pinnedDocuments";
@@ -127,6 +127,12 @@ export function App() {
   /** The invite being shown for a live document (Stage 6f). */
   const [invite, setInvite] = useState<{ docId: DocumentId; code: string } | null>(null);
   const [joinOpen, setJoinOpen] = useState(false);
+  /** A live document whose code its giver has replaced. */
+  const [expiredCode, setExpiredCode] = useState<{
+    docId: DocumentId;
+    title: string;
+    name: string;
+  } | null>(null);
   const [tombstoneInspect, setTombstoneInspect] = useState<{
     entry: DiffEntry | null;
     tombstone: TombstoneRecord | null;
@@ -407,13 +413,14 @@ export function App() {
   );
 
   const firstRunModalOpen = Boolean(snapshot && snapshot.local_profile === null);
-  const hasBlockingModal =
+  const otherModalOpen =
     firstRunModalOpen ||
     lanSyncOpen ||
     tombstoneInspect !== null ||
     deleteTarget !== null ||
     invite !== null ||
     joinOpen;
+  const hasBlockingModal = otherModalOpen || expiredCode !== null;
   const settingsDialogOpen = settingsOpen && !hasBlockingModal;
   const workspaceInert = hasBlockingModal || settingsDialogOpen;
 
@@ -922,6 +929,13 @@ export function App() {
     refreshWorkspace: () => {
       void refreshWorkspace().catch(() => {});
     },
+    codeExpired: (docId, title, name) => {
+      setInvite((current) => (current?.docId === docId ? null : current));
+      // Someone already entering a code needs no telling.
+      if (joinOpen) return;
+      if (!workspaceInert) rememberReturnFocus();
+      setExpiredCode({ docId, title, name });
+    },
     refreshEpoch: () => treeEpochRef.current,
   });
   liveRefreshTreeRef.current = liveSync.refreshTree;
@@ -959,6 +973,9 @@ export function App() {
     [followedNodeId]
   );
 
+  /** Whose session the invite being shown belongs to, if not ours. */
+  const invitedBy = useLive((s) => roomOf(s, invite?.docId ?? null)?.invited_by ?? null);
+
   /** What opened a dialog, read before the workspace goes inert and blurs it. */
   function rememberReturnFocus() {
     const active = document.activeElement;
@@ -971,11 +988,33 @@ export function App() {
     setJoinOpen(true);
   }
 
-  async function handleGoLive(docId: DocumentId) {
-    rememberReturnFocus();
+  /**
+   * Goes live. The invite is shown only when there is someone to send it to
+   * still: continuing a session reconnects its people by itself, and in someone
+   * else's session the code is theirs.
+   */
+  async function handleGoLive(docId: DocumentId, fresh = false) {
+    if (!fresh) rememberReturnFocus();
     try {
-      const session = await weftClient.liveGo(docId);
-      setInvite({ docId: session.doc_id, code: session.invite });
+      const session = await weftClient.liveGo(docId, fresh);
+      if (session.start === "expired") {
+        setExpiredCode({
+          docId,
+          title: documents.find((d) => d.doc_id === docId)?.title ?? "this document",
+          name: session.invited_by ?? "",
+        });
+      } else if (session.start === "new" || (session.start === "resumed" && session.people === 0)) {
+        if (session.invite) setInvite({ docId, code: session.invite });
+      } else {
+        pushNotice({
+          docId,
+          peerId: "",
+          name: "",
+          actorHex: snapshot?.local_profile?.actor_id_hex ?? "",
+          activity: { kind: "resumed", invitedBy: session.invited_by },
+          atMs: Date.now(),
+        });
+      }
     } catch (err) {
       reportError(err);
     }
@@ -1373,6 +1412,7 @@ export function App() {
             docId={shown.docId}
             docTitle={documents.find((d) => d.doc_id === shown.docId)?.title ?? "this document"}
             code={shown.code}
+            invitedBy={invitedBy}
             onCodeChange={(code) => setInvite({ docId: shown.docId, code })}
             onStopLive={() => void handleStopLive(shown.docId)}
             onClose={() => setInvite(null)}
@@ -1386,6 +1426,26 @@ export function App() {
           <JoinLiveDialog
             onClose={() => setJoinOpen(false)}
             onJoined={() => void handleJoined()}
+            returnFocusTo={modalReturnFocusRef.current}
+          />
+        )}
+      </Presence>
+
+      {/* It can arrive at any time: a dialog already open is finished first. */}
+      <Presence value={otherModalOpen ? null : expiredCode}>
+        {(expired) => (
+          <CodeExpiredDialog
+            docTitle={expired.title}
+            inviterName={expired.name}
+            onEnterCode={() => {
+              setExpiredCode(null);
+              setJoinOpen(true);
+            }}
+            onStartOwn={() => {
+              setExpiredCode(null);
+              void handleGoLive(expired.docId, true);
+            }}
+            onClose={() => setExpiredCode(null)}
             returnFocusTo={modalReturnFocusRef.current}
           />
         )}

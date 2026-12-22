@@ -53,7 +53,7 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { .. } = event {
                 if let Some(state) = window.try_state::<AppState>() {
-                    state.shutdown();
+                    state.close();
                 }
             }
         })
@@ -107,7 +107,7 @@ pub fn run() {
     app.run(|app_handle, event| {
         if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit) {
             if let Some(state) = app_handle.try_state::<AppState>() {
-                state.shutdown();
+                state.close();
             }
         }
     });

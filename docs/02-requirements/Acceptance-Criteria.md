@@ -2,7 +2,7 @@
 title: Acceptance Criteria
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-21
+updated: 2026-12-22
 tags:
   - weft
   - stage-2
@@ -151,7 +151,7 @@ related:
 - **Verifies:** `FR-015` (`UC-016`, `UC-028`)
 - **Given:** A fresh local Weft installation (`ACT-1`).
 - **When:** The user sets `display_name` to `"Alice"` and creates or edits a document.
-- **Then:** The installation pairs `"Alice"` with a stable Automerge `ActorId`, records `"Alice"` in the document's `actors` directory, and tags subsequent local commits with that `ActorId` without external account registration.
+- **Then:** The installation pairs `"Alice"` with a stable Automerge `ActorId`, records `"Alice"` in the document's `actors` directory, and tags subsequent local commits with that `ActorId`, or, in a document that arrived by import, join or sync, with the stable `ActorId` of that copy (amended `2026-12-22`), without external account registration.
 - **Verification Mode:** Automated `weft-core` identity-binding test.
 
 ### AC-016: Direct LAN Peer Connection via Manual `IP:port`
@@ -166,9 +166,9 @@ related:
 
 - **Verifies:** `FR-017` (`UC-017`)
 - **Given:** Two Weft instances (`ACT-1`, `ACT-2`) on the same LAN subnet with optional mDNS discovery enabled, and a separate control run with mDNS disabled.
-- **When:** Both instances advertise on the subnet, or when mDNS is toggled off.
-- **Then:** When enabled, each instance lists the discovered peer name and `IP:port` for selection; when disabled or blocked, manual `IP:port` connection (`AC-016`) and all local features operate normally without error.
-- **Verification Mode:** Automated/controlled `weft-sync` mDNS toggle test + manual subnet smoke test.
+- **When:** Both instances advertise on the subnet, or when mDNS is toggled off; with the LAN Sync window open on one, the other turns discovery off and on again.
+- **Then:** When enabled, each instance lists the discovered peer name and `IP:port` for selection, and the open window drops and lists the other again without a click; when disabled or blocked, manual `IP:port` connection (`AC-016`) and all local features operate normally without error.
+- **Verification Mode:** Automated/controlled `weft-sync` mDNS toggle test + `apps/desktop` Vitest (`TEST-017`) + manual subnet smoke test.
 
 ### AC-018: Session-Shared Document Catalog Exchange and Initial Pull
 
@@ -415,7 +415,7 @@ related:
 - **Verifies:** `FR-034` (`UC-039`)
 - **Given:** Doc1 stored locally with `doc.automerge`, `last_seen.json` and two `sync_states/*.bin` files, shared in the LAN session, open with an uncommitted edit, alongside Doc2.
 - **When:** `ACT-1` confirms Delete on Doc1.
-- **Then:** Doc1 is unshared (an inbound `SyncStart` is refused), its pending edit is flushed before removal, `docs/<doc_id>/` no longer exists, the document list omits it, and Doc2 is untouched; peers' copies are unchanged; an interruption after the commit-point directory rename leaves no listable Doc1 and the leftover is swept on the next start, while a failure before it leaves Doc1 fully loadable with the flushed edit; choosing Sync on Doc1 from a peer's catalog later re-downloads it as `Synced`.
+- **Then:** Doc1 is unshared (an inbound `SyncStart` is refused), its pending edit is flushed before removal, `docs/<doc_id>/` no longer exists, the document list omits it, and Doc2 is untouched; peers' copies are unchanged; an interruption after the commit-point directory rename leaves no listable Doc1 and the leftover is swept on the next start, while a failure before it leaves Doc1 fully loadable with the flushed edit; choosing Sync on Doc1 from a peer's catalog later re-downloads it as `Synced`. If the copy that comes back, by sync, live join or import, lacks edits this computer had sent, Doc1 can still be edited here and syncs with every peer afterwards, and edits from before and after count as this user's own (amended `2026-12-22`).
 - **Verification Mode:** `weft-core` integration and fault-injection tests + `apps/desktop` Vitest.
 
 ---
@@ -470,8 +470,8 @@ related:
 
 - **Verifies:** `FR-038` (`UC-043`, `UC-044`, `UC-050`); `NFR-013`
 - **Given:** A has Doc1 live with invite `I1`.
-- **When:** B previews `I1`; B joins with `I1`; D joins with `I1` altered to carry another secret; A chooses New invite (`I2`); E joins with `I1`; F joins with `I2`; A pastes `I2` into their own Join dialog; someone pastes `"hello"`.
-- **Then:** The preview shows Doc1's title and A's name without any connection being made; B joins and receives all of Doc1; D is refused and no Doc1 directory remains on D's computer; after the reset B's link closes, E is refused, F joins; A's own invite is refused; `"hello"` is reported as not a Weft invite code.
+- **When:** B previews `I1`; B joins with `I1`; D joins with `I1` altered to carry another secret; A chooses New invite (`I2`); E joins with `I1`; F joins with `I2`; A pastes `I2` into their own Join dialog; someone pastes `"hello"`; G, who joined with `I1` and stopped live before the reset, goes live again; A stops live and H joins with `I2`.
+- **Then:** The preview shows Doc1's title and A's name without any connection being made; B joins and receives all of Doc1; D is refused and no Doc1 directory remains on D's computer; after the reset B's link closes, B hears that A uses a new code and, with no one left on `I1`, that the code no longer works; E is refused with that reason, F joins; A's own invite is refused; `"hello"` is reported as not a Weft invite code; G is told the code no longer works and that A has the new one, keeps their copy, and can enter the new code or start a session of their own; H is told the document is not live right now, not that the code is bad.
 - **Verification Mode:** `weft-sync` loopback tests (`TEST-061`) + desktop command tests (`TEST-062`).
 
 ### AC-054: The Open Document Catches Up Without a Manual Sync
@@ -503,7 +503,7 @@ related:
 - **Verifies:** `FR-042` (`UC-048`)
 - **Given:** Live Doc1 with Noor on the local network (3 ms, typing) and Kai through a relay (84 ms, idle); the viewer has 2 changes no one has confirmed.
 - **When:** The viewer looks at the title bar and opens its people panel; later 4 more people join.
-- **Then:** The title bar shows 3 people (including the viewer) with Noor's and Kai's avatars; the panel lists `Local network · 3 ms · typing` for Noor and `Relay · 84 ms · idle` for Kai and says 2 edits are waiting to send; with 6 collaborators the title bar shows four avatars and `+2`; the document list marks Doc1 as live.
+- **Then:** The title bar shows 3 people (including the viewer) with Noor's and Kai's avatars; the panel lists `Local network · 3 ms · typing` for Noor and `Relay · 84 ms · idle` for Kai and says 2 edits are waiting to send; when Kai stops live or closes Weft the count drops to 2 and Kai is gone from the panel, while if Kai's network drops Kai stays, as reconnecting, for at most 2 minutes; with 6 collaborators the title bar shows four avatars and `+2`; the document list marks Doc1 as live.
 - **Verification Mode:** `apps/desktop` Vitest (`TEST-065`) + browser preview (`?live=demo`); the `+N` overflow by inspection.
 
 ### AC-058: Notices, and Checkpoint Notes in Every Digest
@@ -534,8 +534,8 @@ related:
 
 - **Verifies:** `FR-046` (`UC-050`)
 - **Given:** A has Doc1 live with B connected.
-- **When:** A restarts the app; then chooses Stop live; then deletes Doc2, which is also live.
-- **Then:** After the restart Doc1 is live again with the same endpoint id, address and secret and B reconnects with the old invite; after Stop live B's link is closed, Doc1 is still editable and shareable on demand, and `rooms.json` no longer lists it; Doc2 stops being live before it is deleted; no log line or error message contains an invite code or secret.
+- **When:** A restarts the app; then chooses Stop live, restarts, and goes live again; then B stops live and goes live again; then A deletes Doc2, which is also live.
+- **Then:** After the restart Doc1 is live again with the same endpoint id, address and secret and B reconnects with the old invite; after Stop live A is gone from B's list, B stays live, Doc1 is still editable and shareable on demand on A's computer, and does not go live by itself at the next start; going live again uses the same code and A and B are connected without either entering it; B's own return uses A's code, shows no code of B's, and says so; Doc2 stops being live before it is deleted and `rooms.json` no longer lists it; no log line or error message contains an invite code or secret.
 - **Verification Mode:** desktop command tests (`TEST-062`) + inspection.
 
 ### AC-062: Encrypted, Proven, Unpublished

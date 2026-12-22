@@ -2,7 +2,7 @@
 title: Component Design
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-21
+updated: 2026-12-22
 tags:
   - weft
   - stage-3
@@ -385,8 +385,24 @@ pub trait LocalStore: Send + Sync {
     /// Atomically persists raw Automerge document bytes for `doc_id`.
     fn save_doc_bytes(&self, doc_id: &DocumentId, bytes: &[u8]) -> Result<(), WeftError>;
 
-    /// Loads raw Automerge document bytes for `doc_id`, returning `None` if absent.
+    /// Adds encoded Automerge changes to a stored document without rewriting it; the next
+    /// `save_doc_bytes` replaces them (Stage 6f, `ADR-0011` §9).
+    fn append_doc_changes(&self, doc_id: &DocumentId, changes: &[u8]) -> Result<(), WeftError>;
+
+    /// Waits until everything written for `doc_id` survives a power loss. Called without the
+    /// service lock.
+    fn flush_doc_changes(&self, doc_id: &DocumentId) -> Result<(), WeftError>;
+
+    /// Loads raw Automerge document bytes for `doc_id`, followed by any appended changes,
+    /// returning `None` if absent.
     fn load_doc_bytes(&self, doc_id: &DocumentId) -> Result<Option<Vec<u8>>, WeftError>;
+
+    /// Persists the Automerge actor id that signs this installation's edits to its copy of
+    /// `doc_id` (`ADR-0009` §6). Written before the document itself, and deleted with it.
+    fn save_doc_actor(&self, doc_id: &DocumentId, actor_id_hex: &str) -> Result<(), WeftError>;
+
+    /// Loads that actor id, returning `None` for a copy from before each had its own.
+    fn load_doc_actor(&self, doc_id: &DocumentId) -> Result<Option<String>, WeftError>;
 
     /// Atomically persists external review frontier `last_seen_heads` strictly outside the CRDT.
     fn save_last_seen(
@@ -427,7 +443,7 @@ pub trait LocalStore: Send + Sync {
     /// Lists all `DocumentId` values present in local storage (`FR-002`, `FR-004`).
     fn list_document_ids(&self) -> Result<Vec<DocumentId>, WeftError>;
 
-    /// Removes everything stored for `doc_id` on this computer: document bytes, every local
+    /// Removes everything stored for `doc_id` on this computer: document bytes, actor, every local
     /// user's `last_seen_heads` and every per-peer `sync::State` (`FR-034`, `ADR-0009`).
     /// All-or-nothing from a reader's view; removing an absent document succeeds.
     fn delete_document(&self, doc_id: &DocumentId) -> Result<(), WeftError>;
@@ -758,6 +774,7 @@ impl<S: LocalStore> WeftService<S> {
     pub fn export_weft(&mut self, doc_id: DocumentId, include_local_last_seen: bool) -> Result<Vec<u8>, WeftError>;
 
     /// Imports `.weft` archive bytes, persists the document, and initializes `last_seen_heads` (`FR-024`, `FR-031`).
+    /// The copy is edited under a new actor from then on (`ADR-0009` §6).
     pub fn import_weft(&mut self, archive_bytes: &[u8]) -> Result<DocumentId, WeftError>;
 
     /// Prepares an outbound `ServiceSyncSession` by acquiring the service lock briefly to load
@@ -824,7 +841,7 @@ impl<S: LocalStore> WeftService<S> {
 ```
 
 
-**Live steps (Stage 6f, [[ADR-0011-Live-Collaboration-over-iroh]]).** `WeftService` adds synchronous steps for the live engine, each one Automerge operation under the caller's short lock: `prepare_live_doc` (open, or stage an empty document for a join), `live_sync_state`, `live_generate` and `live_receive` (one sync message out or in on a link), `complete_live_join` / `abandon_live_doc`, `commit_live` (commit pending edits without a disk write), `persist_live` (write the document and links' states when changed), `live_heads`, `live_has_heads`, `live_local_changes_since` (queued edits), `body_cursor` / `resolve_body_cursor` (Automerge cursors for carets), `project_tree` (the tree alone) and `edit_node_body_blocks_from` (base-aware write, `merge_body_blocks` in `body_merge.rs`). No networking enters `weft-core`.
+**Live steps (Stage 6f, [[ADR-0011-Live-Collaboration-over-iroh]]).** `WeftService` adds synchronous steps for the live engine, each one Automerge operation under the caller's short lock: `prepare_live_doc` (open, or stage an empty document for a join), `live_sync_state`, `live_generate` and `live_receive` (one sync message out or in on a link), `complete_live_join` / `abandon_live_doc`, `commit_live` (commit pending edits and append them to the change log), `persist_live` (write the whole document and links' states when changed), `store` (to flush the change log without the service lock), `live_heads`, `live_has_heads`, `live_local_changes_since` (queued edits), `body_cursor` / `resolve_body_cursor` (Automerge cursors for carets), `project_tree` (the tree alone) and `edit_node_body_blocks_from` (base-aware write, `merge_body_blocks` in `body_merge.rs`). No networking enters `weft-core`.
 
 ---
 
@@ -937,13 +954,13 @@ impl MdnsDiscovery {
 
 | Type | Responsibility | Key Dependencies | Requirements |
 |---|---|---|---|
-| `LiveNode<S>` | One iroh `Endpoint` per installation (minimal preset, ALPN `weft/live/1`, `LiveRelay::Default` or `Disabled`). `go_live`, `join`, `stop`, `invite`, `reset_invite`, `statuses`, `presence`, `local_change`, `update_presence`, `send_activity`, `records`, `shutdown`. Holds a `Room` per live document with its links, members and presence. | `iroh 1.7.0`, `tokio`, `blake3` | `FR-037`..`FR-043`, `FR-046` |
+| `LiveNode<S>` | One iroh `Endpoint` per installation (minimal preset, ALPN `weft/live/1`, `LiveRelay::Default` or `Disabled`). `go_live`, `join`, `stop`, `forget`, `remember`, `invite`, `reset_invite`, `statuses`, `presence`, `local_change`, `update_presence`, `send_activity`, `records`, `shutdown`. Holds a `Room` per live document with its links, members and presence, and a `RoomRecord` per stopped session; `go_live` returns how it went live (`LiveStart`: new, resumed, rejoined with the inviter's code, or expired). | `iroh 1.7.0`, `tokio`, `blake3` | `FR-037`..`FR-043`, `FR-046` |
 | `Invite` | Encodes and decodes `weft:` + base64 JSON invite codes (document id, secret, title, inviter, address), at most 8 KiB. | `base64`, `serde_json` | `FR-038` |
 | `wire::Frame` | Length-prefixed frames (`Hello`, `Welcome`, `Reject`, `Sync`, `Heads`, `Presence`, `Activity`, `Members`, `Bye`), see [[Persistence-and-Transport]] §7.2. | `iroh` streams | `FR-037`, `NFR-013` |
-| `LiveEvent` / `LiveEventSink` | What the engine tells the UI: `DocChanged`, `Joined`, `Presence`, `Status`, `Closed`, `Activity`; coalesced per room every 33 ms. | — | `FR-039`..`FR-043` |
-| `RoomRecord` | What survives a restart: document id, secret, title, members' last addresses. | `serde` | `FR-046` |
+| `LiveEvent` / `LiveEventSink` | What the engine tells the UI: `DocChanged`, `Joined`, `Presence`, `Status`, `Closed`, `CodeExpired`, `Activity` (joined, left, lost, code changed, checkpoint); coalesced per room every 33 ms. | — | `FR-039`..`FR-043` |
+| `RoomRecord` | What a session keeps while stopped and across restarts: document id, secret, title, members' last addresses, whether it is live, who gave the code, whether that code was replaced. | `serde` | `FR-046` |
 
-`LiveNode` calls only the synchronous live steps of `WeftService` (`prepare_live_doc`, `live_sync_state`, `live_generate`, `live_receive`, `complete_live_join`, `abandon_live_doc`, `persist_live`, `live_heads`, `live_has_heads`, `live_local_changes_since`, `body_cursor`, `resolve_body_cursor`), each under a short lock that is never held across `.await` ([[Synchronization-Design]] §6).
+`LiveNode` calls only the synchronous live steps of `WeftService` (`prepare_live_doc`, `live_sync_state`, `live_generate`, `live_receive`, `complete_live_join`, `abandon_live_doc`, `persist_live`, `live_heads`, `live_has_heads`, `live_local_changes_since`, `body_cursor`, `resolve_body_cursor`), each under a short lock that is never held across `.await` ([[Synchronization-Design]] §6). A link's writer calls `LocalStore::flush_doc_changes` without that lock before a frame that may carry local edits ([[ADR-0011-Live-Collaboration-over-iroh]] §9). The lock is taken with `WeftService::lock_shared(&Mutex<Self>)`, as everywhere outside `weft-core`: if an earlier holder panicked, it rebuilds the open documents and clears the poison instead of failing every later command ([[ADR-0011-Live-Collaboration-over-iroh]] §8).
 
 ---
 
@@ -1017,7 +1034,7 @@ pub struct AppState {
 }
 ```
 
-*Stage 6f:* `AppState` also holds `live: LiveHub`, which creates the `LiveNode` lazily on the first Go live or join, keeps `<workspace>/live/` files, commits live typing every 100 ms, and resumes saved rooms at startup; and an `EventBridge` that forwards `LiveEvent`s to the webview as `weft://live` and turns the LAN server's diagnostics for an inbound session that changed a document into `weft://sync-applied` (`FR-045`).
+*Stage 6f:* `AppState` also holds `live: LiveHub`, which creates the `LiveNode` lazily on the first Go live or join, keeps `<workspace>/live/` files, commits live typing every 100 ms, resumes at startup the rooms that were live, and keeps stopped sessions for the next Go live; `AppState::service()` locks the service through `WeftService::lock_shared`, and `AppState::close()` (window close and exit) flushes, says goodbye to live peers within 500 ms, then shuts down; and an `EventBridge` that forwards `LiveEvent`s to the webview as `weft://live` and turns the LAN server's diagnostics for an inbound session that changed a document into `weft://sync-applied` (`FR-045`).
 
 ### 5.2 Tauri Command Surface (`#[tauri::command]`)
 
@@ -1051,9 +1068,9 @@ pub struct AppState {
 | `import_weft_archive(path, state)` | `WeftService::import_weft` | Imports `.weft` archive into isolated workspace entry (`FR-031`) |
 | `set_study_mode(mode: StudyMode, state)` | `AppState::study_mode` | Toggles `Review` vs. `SilentMerge` study mode (`FR-031`, `NFR-012`) |
 | `get_projected_tree(doc_id, state) -> Option<ProjectedTree>` | `WeftService::project_tree` | Stage 6f (`FR-039`, `NFR-015`): the open document's tree alone, without a digest or a document list, for refreshing after a live change |
-| `live_go(doc_id, state) -> LiveSession` | `LiveHub::ensure_node` + `LiveNode::go_live` | Stage 6f (`FR-037`, `FR-038`): starts the live endpoint on first use, opens the room and returns the invite code; needs a display name |
-| `live_join(code, state) -> DocumentId` | `LiveNode::join` | Stage 6f (`FR-038`): connects to the inviter, proves the secret, copies the document and opens it; a failure leaves nothing behind |
-| `live_stop(doc_id, state)` | `AppState::flush_if_pending` + `LiveHub::forget` | Stage 6f (`FR-046`): closes the room; the document stays local |
+| `live_go(doc_id, fresh, state) -> LiveSession` | `LiveHub::ensure_node` + `LiveNode::go_live` | Stage 6f (`FR-037`, `FR-038`, `FR-046`): starts the live endpoint on first use, continues the document's earlier session or opens a new one (always new when `fresh`), and returns the invite code, how it started, who gave the code and how many people were met in it; no code when that code was replaced; needs a display name |
+| `live_join(code, state) -> DocumentId` | `LiveNode::join` | Stage 6f (`FR-038`): connects to the inviter, proves the secret, copies the document and opens it; a failure leaves nothing behind and says whether the code no longer works (`LiveCodeExpired`) or the document is not live right now (`LiveNotLive`) |
+| `live_stop(doc_id, state)` | `AppState::flush_if_pending` + `LiveHub::stop` | Stage 6f (`FR-046`): closes the room and keeps its session; the document stays local |
 | `live_invite(doc_id, state) -> Option<String>` | `LiveNode::invite` | Stage 6f (`FR-038`): the current invite code |
 | `live_reset_invite(doc_id, state) -> String` | `LiveNode::reset_invite` | Stage 6f (`FR-038`): replaces the secret; earlier codes stop working and current links close |
 | `preview_invite(code, state) -> InvitePreview` | `Invite::decode` | Stage 6f (`FR-038`): title, inviter and whether the document is already here, without connecting |
@@ -1067,7 +1084,7 @@ The React + TypeScript + Vite frontend strictly consumes `WorkspaceSnapshot`, `P
 
 - **`WorkspaceSidebar`:** Document switcher (`DocumentSummary`), local listening `IP:port` display, `LocalProfile` badge, and `.weft` export/import actions. Since Stage 6d each document row's right-click and `⋯` menus also offer `Rename…` (`F2`, inline in the row, via `rename_document`) and `Delete…` (`Delete`), which opens **`DeleteDocumentDialog`**: an `alertdialog` that names the document, states it is removed from this computer only and that peers keep their copies, offers `Export .weft first…`, and calls `delete_document` (`FR-033`, `FR-034`). The same menus offer `Pin to top` / `Unpin` (UX polish before Stage 7): pinned documents are listed in their own `Pinned` group above the rest, in list order. Pins are a webview preference (`pinnedDocuments.ts`, `weft.pinnedDocuments` in `localStorage`): no IPC command, nothing written to the document or shared with peers, and a deleted document's pin is dropped.
 - **`DocumentTree` & `NodeEditor`:** Deterministic hierarchical outline rendered from `ProjectedTree`, expand/collapse/selection state, inline `title` + plain-text `body` editing, structural controls (`add`, `delete`, `move`, `reorder`), and optional `"Checkpoint / Add rationale note"` trigger. A successful `add_rationale_checkpoint` shows a `Checkpoint saved` confirmation in a persistent `role="status"` region for `2.6s`, then lets it leave through `Presence`.
-- **`LanSyncModal`:** Manual `IP:port` target input (`FR-016`), optional mDNS peer picker (`FR-017`), peer shared-catalog browser (`FR-018`), and non-blocking unreachable/interrupted sync status banner (`FR-013`, `FR-020`).
+- **`LanSyncModal`:** Manual `IP:port` target input (`FR-016`), optional mDNS peer picker (`FR-017`), peer shared-catalog browser (`FR-018`), and non-blocking unreachable/interrupted sync status banner (`FR-013`, `FR-020`). While open with discovery on, it re-reads the local peer list every 2 s, so peers that leave or return show without Refresh peers; a document the peer stopped sharing is reported as `NotShared`, and the catalog is fetched again.
 - **`ReviewDigestPanel`:** Conditionally mounted **only when `study_mode === "Review"`** (`FR-031`, `NFR-012`). A `DiffDigest::document_rename` renders as a first `Document title` row (Stage 6d, `FR-033`). Displays each `DiffEntry` as a two-line disclosure row (title, then `SemanticFacet` words and a contributor summary; a `Conflict` marker for compound or multi-author changes). Opening a row shows move path diffs, plain-text excerpts, honest `ContributorInfo` labels, `RationaleStatus` (`"No rationale note provided"` fallback) and the rescue flag, and selects a live section (or offers tombstone modal inspection per `FR-029`); `"Mark reviewed"` stays snapshot-locked (`FR-030`). The layout changed before Stage 7; the DTOs it reads did not.
 - **Shell chrome (UX polish before Stage 7):** `ZoomIndicator`, `TruncationTooltip`, `PanelResizer` and `Presence` are presentation-only. `Presence` keeps a closing menu or dialog mounted, inert, until its exit keyframes end; dialogs read `usePresence()` to release Escape and return focus as closing starts. They read no DTOs beyond what is already rendered, add no IPC commands, and keep their state in the webview: zoom in `weft.displayPreferences` (applied natively with Tauri's `Webview::setZoom`, CSS `zoom` on `#root` in the browser preview), the left sidebar width in `weft.sidebarWidth`, the review digest width in `weft.drawerWidth`. `PanelResizer` is a WAI-ARIA window splitter (`role="separator"`, `aria-orientation="vertical"`, `aria-valuenow`/`min`/`max`), used on the sidebar's right edge (`200`–`480px`) and on the open review digest's left edge (`280`–`560px`): drag, arrow keys (`Shift` for larger steps; on the digest `←` widens), `Home`/`End`, double-click to reset, and CSS keeps the editor at least `400px` wide in narrow windows.
 - **Find in document and the Parent picker (UX polish before Stage 7):** `FindBar` (`Ctrl+F` / `⌘F`) searches the already-projected `ProjectedTree` in the webview (`find.ts`: plain, case-insensitive matches over titles and bodies in depth-first outline order); it selects each match's section and expands its ancestors through the same handler the review digest uses, and paints highlights in a layer behind the title input (`FindHighlights`) and, since Stage 6e, as ProseMirror decorations on the body's text. `ParentPicker` replaces the native `<select>` for `Parent` with a WAI-ARIA select-only combobox and still calls the existing `move_node` command, only for a real change. Neither adds IPC commands or stores anything.

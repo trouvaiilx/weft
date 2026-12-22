@@ -7,3 +7,10 @@ members = [
     "apps/desktop/src-tauri",
 ]
 exclude = ["spikes/move-tree-spike"]
+
+# Automerge 0.12 checks its fast cursor lookup against a slow one in debug builds, and the slow
+# one is wrong about a deleted character at the end of a text: it finds nothing, and the check
+# panics on a correct answer. A collaborator's caret on text they just deleted hits it. Release
+# builds never run these checks, so development builds (and tests) now match them.
+[profile.dev.package.automerge]
+debug-assertions = false

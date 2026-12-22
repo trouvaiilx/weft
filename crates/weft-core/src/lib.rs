@@ -4,6 +4,7 @@
 pub mod archive;
 pub mod attribution;
 pub mod body_merge;
+mod change_log;
 pub mod diff;
 pub mod document;
 pub mod error;

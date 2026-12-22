@@ -2,7 +2,7 @@
 title: "ADR-0009: Document Lifecycle — Attributed Rename and Local-Only Delete"
 status: Proposed
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-22
 tags:
   - weft
   - stage-6
@@ -120,7 +120,24 @@ The desktop command cancels the document's debounce timer before the call and cl
 
 ### 5. Re-sync after delete
 
-LAN sync only runs when the user fetches a peer's catalog and chooses Sync on one document ([[Synchronization-Design]]). If the user chooses Sync on a document they deleted, `open_outbound_sync_session` finds no local bytes and no `last_seen`, stages `WeftDocument::empty_for_sync`, and the session completes as an initial pull: full history returns and `last_seen_heads` is initialized to the pulled heads (`FR-024`, state `Synced`). Changes made by peers before the re-download are therefore not shown as unreviewed. No deletion list is kept, the `/weft/v1` protocol is unchanged and `weft-sync` is untouched.
+LAN sync only runs when the user fetches a peer's catalog and chooses Sync on one document ([[Synchronization-Design]]). If the user chooses Sync on a document they deleted, `open_outbound_sync_session` finds no local bytes and no `last_seen`, stages `WeftDocument::empty_for_sync`, and the session completes as an initial pull: full history returns and `last_seen_heads` is initialized to the pulled heads (`FR-024`, state `Synced`). Changes made by peers before the re-download are therefore not shown as unreviewed. No deletion list is kept, the `/weft/v1` protocol is unchanged and `weft-sync` is untouched. Since `2026-12-22` the copy that comes back is edited under a new actor (§6).
+
+### 6. A copy that arrives gets an actor of its own (`2026-12-22`)
+
+As first built, every document was edited as the profile's `ActorId`. Automerge numbers each change per actor, so that is only safe while this computer's copy holds everything it has ever sent. A copy that comes back after a delete can be older than that: a `.weft` exported a while ago, or the copy of a collaborator who is behind. The next edit made here then reused a number that others already had, and from then on every exchange with them failed with `duplicate seq N found for actor …`. Import, joining live and LAN Sync were all affected.
+
+| Option | Verdict |
+|---|---|
+| **Remember what was deleted and what it had sent (D2 again)** | Needs a list that outlives the document, and knows nothing of documents deleted by earlier builds. |
+| **Use a new actor only if the arriving copy has edits by this one** | Misses a copy from someone who has none of them yet, which fails in the same way. |
+| **Give every arriving copy a new actor (selected)** | Always safe, and needs to know nothing about the past. |
+
+- **Where it is kept:** `docs/<doc_id>/actor`, written before the document is first saved and removed with it ([[Persistence-and-Transport]] §1). It stays the same across restarts and name changes.
+- **Documents created here** are edited as the profile's actor, as before. So are documents saved by earlier builds, which have no `actor` file. If the file cannot be read as an actor, a new one replaces it.
+- **One's own edits** are those of the copy's actor and of the profile's, so what someone wrote before a delete is not put up for their own review (`FR-025`).
+- **What people see:** a first join or import looks the same as before. When someone returns to a document they had created or edited and edits it again, it holds two actors with their name, so everyone sees a short id behind it, as for two people with the same name (`"Avery (9a0f1d)"`, [[Identity-and-Attribution]] §3.2). That stays, as history is not rewritten.
+- **Cost:** one small file when a document is first saved. Typing reads and writes nothing more.
+- **Not covered:** see [[Known-Limitations]] §15.
 
 ---
 
@@ -130,9 +147,11 @@ LAN sync only runs when the user fetches a peer's catalog and chooses Sync on on
   - Every replica agrees on a document's name; peers see who renamed it and why (when a rationale note exists).
   - Delete needs no protocol change and cannot destroy anyone else's copy.
   - No crash leaves a half-loadable document or orphaned sync state that could confuse a later re-download.
+  - A document can be deleted and brought back from any copy, however old, and still syncs (§6).
 - **Negative / Costs:**
   - A deleted document cannot be restored from this computer; the confirmation dialog offers "Export .weft first…", and a peer that still shares it can be synced again.
   - A re-download after delete starts a fresh review frontier, so earlier peer changes are not listed as unreviewed.
+  - Someone who returns to a document they had created or edited is shown with a short id behind their name once they edit it again (§6).
   - The diff-accuracy corpus scores document renames against a document target, which extends the `(NodeId, FacetLabel)` scheme ([[Diff-Accuracy-Evaluation]]).
 - **Risks & Mitigations:**
   - *Accidental deletion* (`RISK-13`): explicit confirmation naming the document, local-only wording, export option, and keyboard focus that never lands on the destructive button by default.
@@ -142,5 +161,6 @@ LAN sync only runs when the user fetches a peer's catalog and chooses Sync on on
 ## Verification Plan
 
 - `crates/weft-core/tests/document_lifecycle_tests.rs`: rename attribution, blank and no-op titles, concurrent rename convergence, list and summaries after rename and delete, every file removed, shared-document delete (inbound refused, outbound re-join), crash ordering (`TEST-049`, `TEST-050`, `TEST-052`).
+- `crates/weft-core/tests/returning_copy_tests.rs`: a document deleted and brought back from an older copy by import, live join and LAN Sync still syncs; the copy's actor across restarts, a second return, an earlier build and a damaged file; one's own edits stay out of review (`TEST-052`).
 - `crates/weft-core/tests/semantic_diff_tests.rs` and `weft-eval` corpus Category G (`TEST-051`).
 - `apps/desktop` IPC smoke and Vitest suites for menus, keys, inline rename, the dialog and deleting the open document (`TEST-053`).

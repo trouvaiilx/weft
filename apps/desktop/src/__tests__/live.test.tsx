@@ -5,6 +5,7 @@ import type {
   DiffDigest,
   DocumentSummary,
   LiveEvent,
+  LiveSession,
   PeerPresence,
   ProjectedTree,
   RoomStatus,
@@ -94,6 +95,8 @@ function room(overrides: Partial<RoomStatus> = {}): RoomStatus {
     ],
     queued_changes: 0,
     joining: false,
+    invited_by: null,
+    away: 0,
     ...overrides,
   };
 }
@@ -349,7 +352,7 @@ function digest(note: string | null): DiffDigest {
   };
 }
 
-function installApp(options: { live: boolean }) {
+function installApp(options: { live: boolean; session?: Partial<LiveSession> }) {
   let current = tree("Pizza for 40");
   let currentDigest = digest(null);
   const docs: DocumentSummary[] = [
@@ -395,7 +398,14 @@ function installApp(options: { live: boolean }) {
         return [];
       case "live_go":
         liveRooms = [room({ members: [] })];
-        return { doc_id: args?.docId, invite: "weft:invite-code-for-test" };
+        return {
+          doc_id: String(args?.docId),
+          invite: "weft:invite-code-for-test",
+          start: "new",
+          invited_by: null,
+          people: 0,
+          ...(args?.fresh ? {} : options.session),
+        } satisfies LiveSession;
       case "live_invite":
         return "weft:invite-code-for-test";
       case "live_stop":
@@ -528,7 +538,124 @@ describe("the app, live", () => {
     await waitFor(() =>
       expect(navigator.clipboard.writeText).toHaveBeenCalledWith("weft:invite-code-for-test")
     );
-    expect(invokeMock).toHaveBeenCalledWith("live_go", { docId: DOC });
+    expect(invokeMock).toHaveBeenCalledWith("live_go", { docId: DOC, fresh: false });
+  });
+
+  it("continues a session without showing the invite again", async () => {
+    installApp({ live: false, session: { start: "resumed", people: 2 } });
+    render(<App />);
+    await screen.findByRole("textbox", { name: "Node content" });
+    fireEvent.click(await screen.findByRole("button", { name: "Go live" }));
+    const notices = screen.getByRole("list", { name: "Collaboration notices" });
+    await within(notices).findByText("Live again with the same invite code");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("shows the invite again when nobody has joined with it yet", async () => {
+    installApp({ live: false, session: { start: "resumed", people: 0 } });
+    render(<App />);
+    await screen.findByRole("textbox", { name: "Node content" });
+    fireEvent.click(await screen.findByRole("button", { name: "Go live" }));
+    await screen.findByRole("dialog", { name: /Invite people/ });
+  });
+
+  it("goes live again with the code someone gave, not with one of its own", async () => {
+    installApp({ live: false, session: { start: "rejoined", invited_by: "Kai Tanaka", people: 1 } });
+    render(<App />);
+    await screen.findByRole("textbox", { name: "Node content" });
+    fireEvent.click(await screen.findByRole("button", { name: "Go live" }));
+    const notices = screen.getByRole("list", { name: "Collaboration notices" });
+    await within(notices).findByText("Live again with the code from Kai");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("says when the code no longer works, and offers a new code or a session of one's own", async () => {
+    installApp({
+      live: false,
+      session: { start: "expired", invite: null, invited_by: "Kai Tanaka" },
+    });
+    render(<App />);
+    await screen.findByRole("textbox", { name: "Node content" });
+    const goLive = await screen.findByRole("button", { name: "Go live" });
+    fireEvent.click(goLive);
+    let dialog = await screen.findByRole("dialog", { name: "This invite code no longer works" });
+    expect(dialog).toHaveTextContent(/Kai uses a new code for “Hackathon Plan” now/);
+    expect(dialog).toHaveTextContent(/Your copy is still on this computer/);
+    expect(within(dialog).getByRole("button", { name: "Enter new code" })).toHaveFocus();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Enter new code" }));
+    dialog = await screen.findByRole("dialog", { name: "Join a live document" });
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(goLive);
+    dialog = await screen.findByRole("dialog", { name: "This invite code no longer works" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Use my own code" }));
+    await screen.findByRole("dialog", { name: /Invite people/ });
+    expect(invokeMock).toHaveBeenCalledWith("live_go", { docId: DOC, fresh: true });
+  });
+
+  it("tells a live user whose code is replaced, and who is only reconnecting", async () => {
+    installApp({ live: true });
+    render(<App />);
+    await screen.findByRole("textbox", { name: "Node content" });
+    await waitFor(() => expect(listeners.has("weft://live")).toBe(true));
+    const activity = (kind: "left" | "lost" | "code_changed") =>
+      emit("weft://live", {
+        type: "activity",
+        doc_id: DOC,
+        peer_id: "peer-noor",
+        name: "Noor Rahman",
+        actor_hex: "5c3e9a71d2b8",
+        activity: { kind },
+        at_ms: 1,
+      } satisfies LiveEvent);
+    const notices = screen.getByRole("list", { name: "Collaboration notices" });
+    activity("left");
+    expect(notices).toHaveTextContent("Noor left");
+    activity("lost");
+    expect(notices).toHaveTextContent("Noor lost connection. Reconnecting…");
+    activity("code_changed");
+    expect(notices).toHaveTextContent("Noor uses a new invite code now.");
+
+    // Everyone gone: the panel says they come back by themselves, not "send the code".
+    emit("weft://live", {
+      type: "status",
+      ...room({ members: [], away: 2, invited_by: "Noor Rahman" }),
+    } satisfies LiveEvent);
+    fireEvent.click(screen.getByRole("button", { name: "Live, no one else here yet" }));
+    expect(screen.getByRole("dialog", { name: "People in this live document" })).toHaveTextContent(
+      /No one else is live right now.*reconnect by themselves/
+    );
+
+    emit("weft://live", {
+      type: "code_expired",
+      doc_id: DOC,
+      title: "Hackathon Plan",
+      name: "Noor Rahman",
+    } satisfies LiveEvent);
+    emit("weft://live", { type: "closed", doc_id: DOC } satisfies LiveEvent);
+    const dialog = await screen.findByRole("dialog", { name: "This invite code no longer works" });
+    expect(dialog).toHaveTextContent(/Noor uses a new code/);
+  });
+
+  it("tells the room where this user is as soon as the document goes live", async () => {
+    installApp({ live: false });
+    render(<App />);
+    await screen.findByRole("textbox", { name: "Node content" });
+    await waitFor(() => expect(listeners.has("weft://live")).toBe(true));
+    const sent = () =>
+      invokeMock.mock.calls.filter(
+        ([cmd, args]) =>
+          cmd === "live_update_presence" &&
+          (args as { update: { node_id: string } }).update.node_id === NODE_A
+      ).length;
+    emit("weft://live", { type: "status", ...room() } satisfies LiveEvent);
+    await waitFor(() => expect(sent()).toBe(1));
+    // Stopped and live again without moving: the new session has not heard it yet.
+    emit("weft://live", { type: "closed", doc_id: DOC } satisfies LiveEvent);
+    emit("weft://live", { type: "status", ...room() } satisfies LiveEvent);
+    await waitFor(() => expect(sent()).toBe(2));
   });
 
   it("joins from the sidebar's Join button: previews the code, joins, and opens the document", async () => {
