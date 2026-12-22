@@ -50,6 +50,7 @@ Split view needs up to four views on screen, each with its own place and its own
 5. **Live sync follows every document on screen.** `useLiveSync` refreshes each document on its own, one request at a time per document; presence reports the focused pane only.
 6. **The digest width stays one value for the workspace,** written as a CSS variable on the common ancestor, so all digests resize together without rendering.
 7. **Persistence is per installation** (`localStorage`, `weft.panes`), like panel widths and pins. Stored data is validated on load and dropped if it cannot be trusted.
+8. **Every way in runs the same command** (`panes/usePaneCommands.ts`). Menus, shortcuts and drops share one set of limits, focus rules and announcements, so none of them can do what another refuses. A refusal is shown on screen as well as read out.
 
 ---
 

@@ -34,6 +34,7 @@ related:
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
   - "[[2026-12-21-stage-6e-prosemirror-editor]]"
   - "[[ADR-0011-Live-Collaboration-over-iroh]]"
+  - "[[ADR-0012-Split-View-Panes]]"
 ---
 
 # Known Limitations and Implementation Nuances
@@ -163,6 +164,7 @@ related:
 - **Per-installation, UI-only preferences:** Theme (`weft.themePreference`) and display preferences (`weft.displayPreferences`: interface font, document font, document text size, zoom, motion, contrast, relaxed spacing, row-action visibility) live in the WebView's `localStorage` for the installation. They are never written to the workspace, documents or sync state, never travel over LAN, and do not affect `Review`/`SilentMerge` behaviour or any Stage 7 measurement. `index.html` applies them before first paint; zoom is applied once the WebView API is available (Tauri `Webview::setZoom`, capability `core:webview:allow-set-webview-zoom`; CSS `zoom` on `#root` in the browser preview only).
 - **Bundled fonts are Latin subsets:** Inter, Literata, Atkinson Hyperlegible Next and OpenDyslexic ship as self-hosted Latin-subset WOFF2 files under `apps/desktop/public/fonts/` with their SIL OFL 1.1 licences. Text in other scripts falls back to the platform system font within the same stack. They are served from the app bundle, never a CDN, so `NFR-003` (offline availability) still holds; the default interface font remains the platform system font.
 - **Panel widths and pinned documents are per installation too:** the sidebar and review digest widths (`weft.sidebarWidth`, `weft.drawerWidth`) and pinned documents (`weft.pinnedDocuments`, a list of document ids) follow the same rule: `localStorage` only, never in a `.weft` export or over LAN, so a document opened on another computer is not pinned there. A pin is dropped when the document is deleted in this app; ids of documents that are gone otherwise stay in the list harmlessly and are never shown.
+- **The pane layout is per installation too:** open panes, their documents, sections, expanded rows and digests (`weft.panes`), and whether the sidebar is collapsed (`weft.sidebarCollapsed`), follow the same rule.
 - **Droplet theme transition depends on View Transitions:** WebView2 (Chromium) supports it; a WebView without `document.startViewTransition` (older WebKitGTK/WKWebView) switches the theme instantly, as does reduced motion.
 
 ---
@@ -195,3 +197,12 @@ related:
 - **A replaced code is only noticed when the inviter can be reached:** a guest who goes live again while the person who gave the code is off live waits, live with no one else, and is told once that person is back (they are tried every 30 s).
 - **Coming back relies on last known addresses:** going live again dials the addresses people had last. If both computers changed networks meanwhile and no relay can be reached, a current code from anyone in the session (**Invite…**) connects them again.
 - **Automerge's internal self-check is off in development builds:** Automerge `0.12.0` checks its cursor lookup against a slower one when debug assertions are on, and the check itself fails for carets on deleted trailing text. `Cargo.toml` turns debug assertions off for that crate only; release builds never had them ([[ADR-0011-Live-Collaboration-over-iroh]] §8).
+
+## 19. Split View (`2026-12-22 — Built, Not Tried on macOS`)
+
+- **Four panes at most, none under `280×200px`:** in the smallest window (`960×620`) four fit two by two, but not in a row. A refused split says why ([[ADR-0012-Split-View-Panes]]).
+- **Panes share one window:** a pane cannot be moved to a second window or monitor.
+- **Two panes on one section both write:** an edit made in one reaches the other as an outside change, with its caret kept in place, as a collaborator's would. Undo belongs to the pane where the text was typed.
+- **Reopening is per session:** `Ctrl+Shift+T` brings back panes closed since Weft started, not from an earlier run.
+- **Dragging needs a mouse or pen:** touch scrolls the outline instead; the menus and shortcuts do everything dragging does.
+- **Not seen on macOS or Linux:** the window configuration for native macOS controls (`tauri.macos.conf.json`) and the native window on both systems are written but untested (`TEST-041`).

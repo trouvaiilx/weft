@@ -394,11 +394,38 @@ On `stage-6f-live-collaboration`, after `6e4dfd4` (§8.9), in the working tree. 
 
 ---
 
+### 8.11 Interface Overhaul and Split View (`2026-12-22`)
+
+On `ui-overhaul-split-view`, cut from `main` at `60e5d90`; one commit per phase, not pushed. The user asked for the interface to be redesigned throughout and for a split view, planned first ([[2026-12-22-ui-overhaul-split-view]]) and then built. Decisions about panes are in [[ADR-0012-Split-View-Panes]]; the look and behaviour are in `DESIGN.md`.
+
+| Commit | Scope |
+|---|---|
+| `cd7c2fb` | Audit and plan. |
+| `5282902` | **Design system:** one scale each for type, spacing, controls, corners, layers and motion in `tokens.css`; contrast raised where it fell under 4.5:1; stylesheet moved onto the tokens. |
+| `552ddc8` | **Shell:** no title bar; the sidebar's top row and the pane header drag the window. The sidebar collapses to a rail, has Back and Forward, and keeps only the user's name and Settings at its foot. `tauri.macos.conf.json` keeps the native macOS controls. |
+| `0e43f4c` | **Components:** editor, review digest, dialogs, menus, find bar and live controls refined onto the system. |
+| `6ca2622` | **Split view:** `src/panes/`, the read-only `get_document_view` command, live refresh for every document on screen, panes kept between launches. |
+| `3eeb96f` | **Dragging** documents, sections and panes, and **Open in Split View**. |
+| `5044e53` | Regression tests for what panes share with the rest of the app. |
+| `21ba33a` | Findings of the final review, below. |
+
+**Final review.** Reading the branch as a whole, and using it zoomed and with reduced motion, found faults the tests had not: a refused shortcut was only read out, not shown; a pane that became narrow squeezed its text for a moment before its digest gave way; reduced motion gave every property a `1ms` transition, so sizes read right after a change were the old ones (this rule was older than the overhaul); closing the other panes left someone followed in a pane that was gone; and reopening a pane ignored the minimum size. All are fixed; each except the reduced motion rule, which jsdom cannot run, has a test. What can be done to panes moved out of `App.tsx` into `panes/usePaneCommands.ts`.
+
+**Measured in the browser preview** (four panes, development build): 120 pointer moves of a drag made 51 DOM changes and no long task; a keystroke took a median `0.8 ms` and changed nothing in a pane on another document. These are checks against regressions, not evaluation results (`NFR-005`).
+
+**Gates (`2026-12-22`, `Confirmed`):** at `21ba33a`, `pnpm --dir apps/desktop typecheck` exit `0`; every test file, run as four parallel groups, `16` files, `170` passed, `0` failed (`+56`); `vite build` exit `0` (`index-*.css` `94.93 kB`, `index-*.js` `514.63 kB`, `editor-*.js` `428.12 kB`; Vite notes that one chunk is over `500 kB`); `cargo fmt --all -- --check` exit `0`. At `6ca2622`, the last commit with a Rust change, `cargo clippy --workspace --all-targets -- -D warnings` exit `0` and `cargo test --workspace --locked` `192` passed, `0` failed (`+1`). Not run: the desktop window itself, on any system (everything above used the browser preview and the tests); macOS and Linux; `core_benchmarks`; Impeccable `detect`.
+
+**Baseline:** unchanged, `55b2468`, until a new one is recorded on the user's word.
+
+---
+
 ## 9. Pending Work Beyond Stage 6d (Stage 7)
 
 - **Reproducibility anchor:** every Stage 7 artefact must record that it was produced from the frozen Stage 6 code baseline `55b2468` (§8.7, the visible Join button; it replaced Stage 6f live collaboration's `7669ccf` (§8.6), which replaced Stage 6e rich section text's `eea6e52` (§8.5), which replaced the review digest list, checkpoint confirmation and pinned documents' `7a6ef26` (§8.4), which replaced the truncation tooltip fixes' `e5eb6a0`, which replaced the UX polish pass's `dc63a67`, which replaced Stage 6d's `86b547b`, which replaced `d65bdc2`); a code change after the freeze requires a new recorded baseline.
 
 - **Live collaboration (Stage 6f, §8.6):** built before Stage 7 by user decision (`2026-12-21`) and committed as `7669ccf`, followed by the visible Join button `55b2468` (§8.7), the frozen baseline. The user's first test with another person led to the fixes in §8.8, the crash hazard found then is fixed in §8.9, and the same fault after a delete in §8.10; all three need a new recorded baseline. The manual two-computer check is still to be run in full.
+
+- **Interface overhaul and split view (§8.11):** on `ui-overhaul-split-view`, for the user to try and merge. The desktop window is still to be checked, on Windows and on macOS, and it needs a new recorded baseline.
 
 - **Document rename & delete:** moved ahead of Stage 7 by user decision (`2026-12-17`) and built as Stage 6d (§7), which re-recorded the frozen Stage 6 code baseline as `86b547b`. Stage 7 starts only after the user says everything is polished.
 

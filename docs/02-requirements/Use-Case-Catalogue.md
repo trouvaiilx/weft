@@ -25,17 +25,18 @@ related:
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
   - "[[ADR-0011-Live-Collaboration-over-iroh]]"
+  - "[[ADR-0012-Split-View-Panes]]"
 ---
 
 # Use-Case Catalogue
 
 > **Status:** `Proposed` (Five purely core authoring/CRDT-convergence use cases—`UC-004`..`UC-007` and `UC-021`—reflect `Approved` [[Project-Charter]] mandates and `[User decision]` rules with zero `Proposed` dependencies; all remaining use cases carry `Proposed` status because they rely on `Proposed` requirements, `Proposed` system actors `ACT-3`/`ACT-4`, or unresolved Stage 3–7 open questions `OQ-01`..`OQ-08` per [[Requirements-Overview]] §6.)
 
-This catalogue defines **51 distinct, non-duplicative actor-goal use cases (`UC-001`..`UC-051`)** aligned with [[Stakeholders-and-Actors]] (`ACT-1`..`ACT-5`), [[Functional-Requirements]] (`FR-001`..`FR-046`), [[Non-Functional-Requirements]] (`NFR-001`..`NFR-015`), and [[Acceptance-Criteria]] (`AC-001`..`AC-064`). Domain 6 (`UC-037`..`UC-039`) was added in Stage 6d (`2026-12-17`), Domain 7 (`UC-040`..`UC-042`) in Stage 6e (`2026-12-21`) and Domain 8 (`UC-043`..`UC-051`) in Stage 6f (`2026-12-21`). Visual system-boundary grouping appears in [[Use-Case-Diagram]], and forward traceability is compiled in [[Requirements-Traceability-Matrix]].
+This catalogue defines **52 distinct, non-duplicative actor-goal use cases (`UC-001`..`UC-052`)** aligned with [[Stakeholders-and-Actors]] (`ACT-1`..`ACT-5`), [[Functional-Requirements]] (`FR-001`..`FR-047`), [[Non-Functional-Requirements]] (`NFR-001`..`NFR-015`), and [[Acceptance-Criteria]] (`AC-001`..`AC-065`). Domain 6 (`UC-037`..`UC-039`) was added in Stage 6d (`2026-12-17`), Domain 7 (`UC-040`..`UC-042`) in Stage 6e (`2026-12-21`) Domain 8 (`UC-043`..`UC-051`) in Stage 6f (`2026-12-21`) and Domain 9 (`UC-052`) with the interface overhaul (`2026-12-22`). Visual system-boundary grouping appears in [[Use-Case-Diagram]], and forward traceability is compiled in [[Requirements-Traceability-Matrix]].
 
 ---
 
-## Use-Case Index (`UC-001`..`UC-051`)
+## Use-Case Index (`UC-001`..`UC-052`)
 
 | Domain | ID Range | Count | Focus & Primary Actors |
 |---|---|---|---|
@@ -47,6 +48,7 @@ This catalogue defines **51 distinct, non-duplicative actor-goal use cases (`UC-
 | **6. Document Lifecycle Maintenance** | `UC-037`..`UC-039` | 3 | Attributed document rename, reviewing a peer's document rename, and local-only document delete (`ACT-1`..`ACT-4`) |
 | **7. Rich Section Text** | `UC-040`..`UC-042` | 3 | Formatting a section body, adding and opening links, and reviewing a peer's formatting change (`ACT-1`..`ACT-3`) |
 | **8. Live Collaboration** | `UC-043`..`UC-051` | 9 | Going live and inviting, joining, real-time co-editing, carets and outline presence, following, connection details, activity and checkpoint notices, stop/re-invite/resume, and seeing a peer's on-demand sync (`ACT-1`..`ACT-4`) |
+| **9. Workspace Layout** | `UC-052` | 1 | Working in several panes at once: splitting, moving, resizing, closing and restoring (`ACT-1`, `ACT-3`) |
 
 ---
 
@@ -1152,3 +1154,32 @@ This catalogue defines **51 distinct, non-duplicative actor-goal use cases (`UC-
 - **10. Priority and Release:** `Must` (`MVP`) | Status: `Proposed`
 - **11. Acceptance Criteria:** `AC-060`
 - **12. Notes and Assumptions:** Applies whether or not the document is live.
+
+---
+
+## Domain 9: Workspace Layout (`UC-052`)
+
+### UC-052: Work in several panes at once
+
+- **1. ID and Name:** `UC-052` — Work in several panes at once
+- **2. Goal and Description:** Allow `ACT-1` to see and edit up to four sections, of one or several documents, side by side, each with its own place and review digest.
+- **3. Primary and Supporting Actors:** Primary: `ACT-1`; Supporting: `ACT-3`
+- **4. Trigger:** `ACT-1` drags a document or section onto a pane, chooses **Open in Split View** or **Split right** / **Split down**, or presses `Ctrl+\`.
+- **5. Preconditions:** A document is open.
+- **6. Main Success Flow:**
+  1. While dragging, the system marks where a pane can go and outlines exactly where the new one will be (`FR-047`).
+  2. On release the pane opens there, showing the item, and is ready to type in.
+  3. `ACT-1` works in any pane; the sidebar's outline follows the pane in use, and an edit shows in every pane on that document.
+  4. `ACT-1` resizes, moves or closes panes; the others keep their text, caret and scroll position.
+  5. At the next start the same panes come back (`ACT-3`).
+- **7. Alternate and Exception Flows:**
+  - `2a.` *Dropped in the middle of a pane:* The item opens in that pane instead of a new one.
+  - `2b.` *Dropped elsewhere, or `Esc`:* Nothing changes.
+  - `2c.` *Four panes are open, or there is no room:* The system does not split and says why.
+  - `2d.` *Chosen from the menu while another pane shows it:* That pane becomes the active one.
+  - `5a.` *A document was deleted meanwhile:* Its panes are left out.
+- **8. Postconditions:** No document changed because of the layout.
+- **9. Related FR and NFR:** `FR-047`, `FR-003`, `FR-025`, `FR-031`; `NFR-008`, `NFR-012`
+- **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
+- **11. Acceptance Criteria:** `AC-065`
+- **12. Notes and Assumptions:** The layout belongs to this installation and is never shared with peers.

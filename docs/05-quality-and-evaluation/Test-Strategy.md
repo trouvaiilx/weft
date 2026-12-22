@@ -35,11 +35,12 @@ related:
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
   - "[[ADR-0011-Live-Collaboration-over-iroh]]"
+  - "[[ADR-0012-Split-View-Panes]]"
 ---
 
 # Test Strategy
 
-> **Status:** `Proposed` (Defines Weft's five-tier verification pyramid, workspace quality gates, and exhaustive `TEST-001`..`TEST-066` traceability matrix covering 100% of `FR-001`..`FR-046`, `NFR-001`..`NFR-015`, and `AC-001`..`AC-064` ahead of Stage 6 implementation `WBS-5.1`–`WBS-5.8` and Stage 7 execution `WBS-6.1`–`WBS-6.5`.)
+> **Status:** `Proposed` (Defines Weft's five-tier verification pyramid, workspace quality gates, and exhaustive `TEST-001`..`TEST-069` traceability matrix covering 100% of `FR-001`..`FR-047`, `NFR-001`..`NFR-015`, and `AC-001`..`AC-065` ahead of Stage 6 implementation `WBS-5.1`–`WBS-5.8` and Stage 7 execution `WBS-6.1`–`WBS-6.5`.)
 
 Weft's test architecture leverages the strict core/UI separation established in [[Architecture-Overview]] and [[Component-Design]]: all domain, CRDT, projection, diff, attribution, and local-store logic is verifiable headlessly in `crates/weft-core` and `crates/weft-eval` without instantiating Tauri, while network framing (`crates/weft-sync`), desktop IPC (`apps/desktop`), and human evaluation (`OQ-05`) occupy isolated outer verification tiers.
 
@@ -85,9 +86,9 @@ Every Stage 6 pull request / task commit and Stage 7 release freeze enforces the
 
 ---
 
-## 3. Master Verification & Test Traceability Matrix (`TEST-001`..`TEST-066`)
+## 3. Master Verification & Test Traceability Matrix (`TEST-001`..`TEST-069`)
 
-`TEST-001`..`TEST-032` map 1:1 to `FR-001`..`FR-032` (`AC-001`..`AC-032`), `TEST-033`..`TEST-044` map 1:1 to `NFR-001`..`NFR-012` (`AC-033`..`AC-044`), and `TEST-045`..`TEST-048` bind cross-cutting Stage 3 ADR edge cases (`H_A || H_C` multi-peer DAGs, `ServiceSyncSession` lock-free concurrency, `SyncTurnIdle` mutual-quiescence wire protocol, and equal-key/`Author` corner cases). `TEST-049`..`TEST-053` (Stage 6d) verify `FR-033` and `FR-034` (`AC-045`..`AC-047`). `TEST-054`..`TEST-059` (Stage 6e) verify the amended `FR-006` (`AC-006`), `FR-035` and `FR-036` (`AC-048`..`AC-051`). `TEST-060`..`TEST-066` (Stage 6f) verify `FR-037`..`FR-046` and `NFR-013`..`NFR-015` (`AC-052`..`AC-064`); the cross-network behaviour of `AC-052` and the Stage 7 measurements of `AC-063`/`AC-064` are outside the automated suites (§5).
+`TEST-001`..`TEST-032` map 1:1 to `FR-001`..`FR-032` (`AC-001`..`AC-032`), `TEST-033`..`TEST-044` map 1:1 to `NFR-001`..`NFR-012` (`AC-033`..`AC-044`), and `TEST-045`..`TEST-048` bind cross-cutting Stage 3 ADR edge cases (`H_A || H_C` multi-peer DAGs, `ServiceSyncSession` lock-free concurrency, `SyncTurnIdle` mutual-quiescence wire protocol, and equal-key/`Author` corner cases). `TEST-049`..`TEST-053` (Stage 6d) verify `FR-033` and `FR-034` (`AC-045`..`AC-047`). `TEST-054`..`TEST-059` (Stage 6e) verify the amended `FR-006` (`AC-006`), `FR-035` and `FR-036` (`AC-048`..`AC-051`). `TEST-060`..`TEST-066` (Stage 6f) verify `FR-037`..`FR-046` and `NFR-013`..`NFR-015` (`AC-052`..`AC-064`); the cross-network behaviour of `AC-052` and the Stage 7 measurements of `AC-063`/`AC-064` are outside the automated suites (§5). `TEST-067`..`TEST-069` verify `FR-047` (`AC-065`).
 
 | Test ID | Test Suite / Target Path | Tier & Method | Mapped Reqs & ACs | WBS / Milestone | Observable Oracle / Pass Condition |
 |---|---|---|---|---|---|
@@ -157,6 +158,9 @@ Every Stage 6 pull request / task commit and Stage 7 release freeze enforces the
 | **TEST-064** | `live.test.tsx` (remote carets in `BodyEditor`) | Desktop Integration (Vitest + TipTap) | `FR-040`, `AC-055` | `WBS-5.8` (`M7a.3`) | Each collaborator's caret shows their first name, a selection highlights its text, an idle caret has the idle class, carets are `aria-hidden` and not part of the document text, and the local caret is reported as plain offsets. |
 | **TEST-065** | `live.test.tsx` (the app, live) | Desktop Integration (Vitest) | `FR-039`, `FR-041`..`FR-043`, `FR-045`, `NFR-015`, `AC-054`, `AC-056`..`AC-058`, `AC-060`, `AC-064` | `WBS-5.8` (`M7a.3`) | The title bar shows people and the panel their paths and Follow; a live change fetches `get_projected_tree` and `compute_digest` without `get_workspace_snapshot`; a checkpoint raises a notice with its note; an inbound on-demand sync reloads the workspace; left, lost and changed-code notices read differently, an empty room says who comes back by themselves, and a code replaced while live opens the dialog; this user's position is sent again when a session restarts. |
 | **TEST-066** | `live.test.tsx` (Go live, invite, join, merged save) + updated `workspace.test.tsx` / `review_and_sync.test.tsx` | Desktop Integration (Vitest) | `FR-037`, `FR-038`, `FR-044`, `AC-052`, `AC-053`, `AC-059` | `WBS-5.8` (`M7a.3`) | Go live opens the invite dialog with a copyable code and says where to paste it; the sidebar's Join button opens the join dialog, which previews the code, joins, and gives focus back when closed; an empty sidebar offers Join; a body save sends the editor's base and shows the merged body returned; existing flows send `base` with body saves and list "Go live…" in the document menu. Going live again shows a notice instead of the code, for this user's own session and for one they were invited to; a session no one joined shows the code; a replaced code opens a dialog that leads to a new code or a session of one's own. |
+| **TEST-067** | `apps/desktop/src/__tests__/{pane_layout,pane_workspace,drop_regions}.test.ts` | Unit (Vitest) | `FR-047`, `AC-065` | Interface overhaul (`2026-12-22`) | The split tree places, shares, nests, removes, swaps and clamps panes; splits past four panes or below the minimum size are refused; two panes on one document share nothing but the document; a closed pane reopens as it was; stored panes that cannot be trusted are ignored; drop regions hold at their borders. |
+| **TEST-068** | `apps/desktop/src/__tests__/split_view.test.tsx` | Desktop Integration (Vitest) | `FR-047`, `FR-025`, `NFR-012`, `AC-065` | Interface overhaul (`2026-12-22`) | Through the whole app: split, edit in two panes, move without remounting an editor, the limit of four, close and reopen, restart, dividers and the shared digest width; dragging sections, documents and panes, cancelling, clicks that are not drags; **Open in Split View**; history, find, digests and document deletion per pane. |
+| **TEST-069** | `apps/desktop/src/__tests__/live_panes.test.tsx`; `document_view_reads_any_document_without_opening_or_committing` in `src-tauri/tests/ipc_smoke_tests.rs` | Unit (Vitest) + Desktop Integration (Rust) | `FR-039`, `FR-045`, `FR-047`, `NFR-015`, `AC-054`, `AC-060`, `AC-065` | Interface overhaul (`2026-12-22`) | Every live document on screen is refreshed on its own, one request at a time; a slow one holds up no other; an answer for a closed pane is dropped; `SilentMerge` computes no digest; reading a document for a pane neither opens nor commits it. |
 
 ---
 

@@ -29,3 +29,12 @@ FIRST VIEWPORT: Full-width `34px` integrated frameless title bar across the top 
 FORM: Candidate 3 (Architectural Slate-Teal & Weft Provenance Thread), position 3 on the grounded Operate list; seed:21027340773bf123
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+
+## Amendment, 2026-12-22: interface overhaul and split view
+
+The direction contract above is the original brief and is kept as written. Where it differs from this section, this section and `DESIGN.md` hold.
+
+- **Look:** "Graphite on paper, colour only as thread" replaced the slate-teal surfaces in Stage 6c; the overhaul added one type, spacing, control and layer scale (`tokens.css`).
+- **Shell:** no title bar, app mark or status footer. The sidebar's top row and the pane headers form one `40px` line that drags the window. The sidebar collapses to a `48px` rail; the user's name and Settings sit at its foot. Settings is a centred dialog.
+- **Workspace:** one to four panes (`src/panes`, `FR-047`), each with its own document, section, outline state, history, find bar and `ReviewDigestPanel`; one digest width for all. `SilentMerge` has the same panes without digests.
+- **Section text** has basic formatting (Stage 6e), and documents can be live (Stage 6f).

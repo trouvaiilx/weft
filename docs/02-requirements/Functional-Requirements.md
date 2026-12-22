@@ -25,13 +25,14 @@ related:
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
   - "[[ADR-0011-Live-Collaboration-over-iroh]]"
+  - "[[ADR-0012-Split-View-Panes]]"
 ---
 
 # Functional Requirements
 
 > **Status:** `Proposed` (Contains `Approved` requirements directly mandated by [[Project-Charter]] / [[Project-Outline-Reference]] and `[User decision]` rules in [[2026-12-09-weft-design]]—with zero `OQ-*`, `[Agent call]`, or `Proposed` dependencies—alongside `Proposed` requirements whose mechanisms or dependencies rely on `[Agent call]` choices, Stage 3 ADRs `OQ-01`..`OQ-08`, or `Proposed` upstream requirements.)
 
-This specification defines 46 atomic, testable functional requirements (`FR-001`..`FR-046`) organized across ten cohesive groups. Detailed actor-goal flows (`UC-001`..`UC-051`) reside in [[Use-Case-Catalogue]], and observable verification steps (`AC-001`..`AC-032`, `AC-045`..`AC-061`) reside in [[Acceptance-Criteria]]. Group 8 (`FR-033`, `FR-034`) was added in Stage 6d (`2026-12-17`) by user decision ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]); Group 9 (`FR-035`, `FR-036`) and the `FR-006` amendment were added in Stage 6e (`2026-12-21`) by user decision ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]); Group 10 (`FR-037`..`FR-046`) was added in Stage 6f (`2026-12-21`) by user decision ([[ADR-0011-Live-Collaboration-over-iroh]]). Explicit scope exclusions are documented in [[Requirements-Overview]] and [[Scope-and-Boundaries]].
+This specification defines 47 atomic, testable functional requirements (`FR-001`..`FR-047`) organized across eleven cohesive groups. Detailed actor-goal flows (`UC-001`..`UC-052`) reside in [[Use-Case-Catalogue]], and observable verification steps (`AC-001`..`AC-032`, `AC-045`..`AC-061`, `AC-065`) reside in [[Acceptance-Criteria]]. Group 8 (`FR-033`, `FR-034`) was added in Stage 6d (`2026-12-17`) by user decision ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]); Group 9 (`FR-035`, `FR-036`) and the `FR-006` amendment were added in Stage 6e (`2026-12-21`) by user decision ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]); Group 10 (`FR-037`..`FR-046`) was added in Stage 6f (`2026-12-21`) by user decision ([[ADR-0011-Live-Collaboration-over-iroh]]); Group 11 (`FR-047`) was added with the interface overhaul (`2026-12-22`) at the user's request ([[ADR-0012-Split-View-Panes]]). Explicit scope exclusions are documented in [[Requirements-Overview]] and [[Scope-and-Boundaries]].
 
 ---
 
@@ -486,4 +487,17 @@ This specification defines 46 atomic, testable functional requirements (`FR-001`
 - **MoSCoW Priority:** `Should` — Lifecycle of `FR-037` (Release Tier: `MVP`).
 - **Acceptance Criteria:** `AC-061`
 - **Dependencies & Related Use Cases:** Dependencies: `FR-012`, `FR-034`, `FR-037`, `FR-038` | Related UCs: `UC-050`
+- **Status:** `Proposed`
+
+---
+
+## Group 11: Workspace Layout (`FR-047`)
+
+### FR-047: Split View with up to Four Independent Panes
+
+- **Statement:** The system shall let the user show one to four editor panes at once, side by side, stacked or nested, created by dragging a document, section or pane onto a side of a pane, by **Open in Split View** in a document's or section's menu, or by keyboard; each pane shall keep its own document, section, outline expansion, scroll position and history and, in `Review`, its own digest of the document it shows, while one digest width applies to every pane; an edit in one pane shall appear in every other pane on that document; panes shall be resizable, movable and closable by pointer and by keyboard without discarding unsaved text or remounting other editors; the system shall refuse a split beyond four panes or below a pane's minimum size and say why; it shall restore the panes at the next start; and it shall never commit or change a document merely because it is on screen. Panes shall be the same in `Review` and `SilentMerge` except for the digest (`FR-031`).
+- **Rationale / Source:** Interface overhaul requested by the user on `2026-12-22` ([[2026-12-22-ui-overhaul-split-view]], [[ADR-0012-Split-View-Panes]]): comparing sections, or reading one document while writing another, meant switching back and forth.
+- **MoSCoW Priority:** `Should` — A single pane covers the core slice (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-065`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-003`, `FR-004`, `FR-025`, `FR-031`, `FR-039` | Related UCs: `UC-052`
 - **Status:** `Proposed`
