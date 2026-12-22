@@ -92,7 +92,8 @@ export function TombstoneModal({
           <button
             type="button"
             className="icon-btn"
-            aria-label="Dismiss deleted node details"
+            aria-label="Dismiss deleted section details"
+            data-tooltip="Close"
             onClick={onClose}
           >
             <X size={16} aria-hidden="true" />
@@ -102,14 +103,14 @@ export function TombstoneModal({
         <div className="tombstone-meta-strip">
           <span className="facet-badge facet-badge--delete">
             <Trash2 size={12} aria-hidden="true" />
-            <span>Tombstoned</span>
+            <span>Deleted</span>
           </span>
           <span className="tombstone-meta-item">
             Last parent <strong>{lastParentTitle}</strong>
           </span>
           {nodeId && (
             <span className="tombstone-meta-item mono-tabular">
-              Node {nodeId.slice(0, 8)}
+              Section {nodeId.slice(0, 8)}
             </span>
           )}
         </div>

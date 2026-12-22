@@ -179,7 +179,7 @@ function DigestPeople({ contributors }: { contributors: ContributorInfo[] }) {
           {index > 0 && ", "}
           <span
             className={`digest-person${contributor.is_unknown_actor ? " digest-person--unknown" : ""}`}
-            title={`Actor ID ${contributor.actor_id_hex}`}
+            data-tooltip={`Actor ID ${contributor.actor_id_hex}`}
           >
             {contributor.is_unknown_actor && <HelpCircle size={12} aria-hidden="true" />}
             {contributor.display_label}
@@ -286,7 +286,7 @@ function DigestItem({
           <DigestItemMeta facets={facets} contributors={contributors} />
         </span>
         {conflict && (
-          <span className="digest-item-conflict" title="Concurrent or compound change: check it closely">
+          <span className="digest-item-conflict" data-tooltip="Concurrent or compound change: check it closely">
             <AlertTriangle size={14} aria-hidden="true" />
             <span>Conflict</span>
           </span>
@@ -370,7 +370,7 @@ export function DigestContributorList({
         <span
           key={contributor.actor_id_hex}
           className={`contributor-chip${contributor.is_unknown_actor ? " contributor-chip--unknown" : ""}`}
-          title={`Actor ID ${contributor.actor_id_hex}`}
+          data-tooltip={`Actor ID ${contributor.actor_id_hex}`}
         >
           {contributor.is_unknown_actor ? (
             <span className="contributor-avatar contributor-avatar--unknown" aria-hidden="true">
@@ -464,12 +464,12 @@ function FacetDetailBlock({
       <div className="digest-detail-row">
         <span className="digest-detail-label">Moved</span>
         <span className="digest-trail">
-          <span className="mono-tabular digest-trail-old">
+          <span className="digest-trail-old">
             <span className="sr-only">from </span>
             {oldTrail}
           </span>
           <ArrowRight size={12} aria-hidden="true" className="digest-trail-arrow" />
-          <span className="mono-tabular digest-trail-new">
+          <span className="digest-trail-new">
             <span className="sr-only">to </span>
             {newTrail}
           </span>
@@ -517,7 +517,7 @@ function FacetDetailBlock({
     return (
       <div className="digest-anomaly-note">
         Rescued from deleted parent &ldquo;{deletedName}&rdquo; to{" "}
-        <span className="mono-tabular">{rescuedName}</span>
+        <strong>{rescuedName}</strong>
       </div>
     );
   }
@@ -533,7 +533,7 @@ function FacetDetailBlock({
   return (
     <div className="digest-anomaly-note">
       Cycle resolved: detached from &ldquo;{brokenName}&rdquo; to{" "}
-      <span className="mono-tabular">{reassignedName}</span>
+      <strong>{reassignedName}</strong>
     </div>
   );
 }
@@ -1099,7 +1099,7 @@ export function ReviewDigestPanel({
               <>
                 Marks{" "}
                 {snapshotShort ? (
-                  <span className="mono-tabular" title="Review snapshot (frozen target heads)">
+                  <span className="mono-tabular" data-tooltip="Review snapshot (frozen target heads)">
                     snapshot {snapshotShort}
                   </span>
                 ) : (

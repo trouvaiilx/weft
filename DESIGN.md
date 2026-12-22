@@ -320,7 +320,7 @@ Weft Desktop is an offline-first outline editor where a small LAN group catches 
 - **Teal accent** (`accent-teal` / `dark-accent-teal`): focus rings, text-field focus halo (`accent-teal-tint`), caret, text selection (`selection-teal`), checkboxes, and the thread stroke in the Weft mark. Nothing else.
 
 ### Status
-- **Danger** (`danger-*`): destructive confirmation, `Tombstoned` tags, `Delete…` menu items, error alerts.
+- **Danger** (`danger-*`): destructive confirmation, `Deleted` tags, `Delete…` menu items, error alerts.
 - **Success** (`success-*`): `All changes reviewed`, LAN convergence, `Saved` state, and the live-endpoint dot.
 - **Warning** (`warning-*`): the digest's `Conflict` pill, `Unknown actor`, interrupted transfers.
 
@@ -329,7 +329,7 @@ Weft Desktop is an offline-first outline editor where a small LAN group catches 
 
 ### Named rules
 **The Thread-Only Colour Rule.** Hue appears where it carries provenance or status. Resting surfaces, primary buttons, chrome and chips stay neutral.
-**The Non-Colour Pairing Rule.** Every facet hue and status colour is paired with a text label (`Edit`, `Tombstoned`, `Unknown actor`, `Unreviewed · 4`) so colour-blind users and tests never depend on hue.
+**The Non-Colour Pairing Rule.** Every facet hue and status colour is paired with a text label (`Edit`, `Deleted`, `Unknown actor`, `Unreviewed · 4`) so colour-blind users and tests never depend on hue.
 
 ## Typography
 
@@ -364,6 +364,7 @@ Seven steps, from `tokens.css`: `--text-micro` `11px`, `--text-caption` `12px`, 
 
 - **Grid:** `264px` sidebar (`48px` when collapsed) | editor pane. A pane is a `40px` header over the editor and, in `Review`, its digest (`360px`). Sidebar and digest can be resized; see Navigation. `SilentMerge` has the same pane without the digest or its switch.
 - **Editor column:** `720px` centred, `24px 40px 48px` padding: title, one structure toolbar (parent, `Add root`, `Add child`, then move, delete and a `⋯` section menu), the body, then the checkpoint line. Below `620px` of editor the toolbar keeps its icons and drops the words; below `480px` the `Parent` label goes too.
+- **Scrollbars:** a `4px` thumb in a `10px` gutter, no track and no arrow buttons, on every scrolling surface.
 - **Rows:** documents `32px`, outline and menu items `28px`; controls are `24px`, `28px` or `32px` (`--control-sm`, `-md`, `-lg`); all spacing on the `4px` grid, with `2px` for tight pairs.
 - **Layers:** stacking uses the named `--z-*` tokens; `1` to `3` are free for local use inside one component.
 - **Compact width (≤ `1120px`):** sidebar `240px`, drawer `304px`, editor padding `20px 24px 32px`.
@@ -482,7 +483,7 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
 - **Pane header (`40px`):** the path (document in primary ink, then each section above, then the current one; the middle gives way first and folds to `…` below `560px`), then the save state, the live control and the review digest's switch with its unreviewed count. The switch stays in place whether the digest is open or not (`Ctrl+Shift+D`), so focus never has to move.
 - **Save state:** a tick when saved, a dashed ring while saving, and for a failure an alert glyph with words and `Retry`. The words are always in the tooltip and announced; on screen they would flicker beside the text at every keystroke.
 - **Window controls:** `46px` Windows-style buttons with the red close hover, over the top right corner. macOS uses its native ones (`tauri.macos.conf.json`).
-- **Sidebar lists:** sentence-case headings with `⋯` (and `+` for the outline); documents show a file glyph and a mono unreviewed count; the outline has hairline indent guides, a rotating caret, surface-step selection, full arrow-key navigation and typeahead. Empty states offer the next action inline.
+- **Sidebar lists:** sentence-case headings with `⋯` (and `+` for the outline); documents show a file glyph and a mono unreviewed count; the outline has hairline indent guides, a rotating caret, surface-step selection, full arrow-key navigation and typeahead. A row's `⋯` takes no width until it shows, so titles use the whole row. Empty states offer the next action inline.
 - **Pinned documents:** `Pin to top` in a document's menu (right-click or `⋯`) moves it into a `Pinned` group above the rest: a small muted label with a pin glyph, the pinned rows in their usual order, then a hairline and the other documents (`Other documents`). `Unpin` puts it back. Pins belong to this installation (`localStorage`, `weft.pinnedDocuments`), are never shared with peers, and are forgotten when the document is deleted. With nothing pinned the list looks as before.
 - **Sidebar width:** the sidebar's right edge is a window splitter (`role="separator"`, `aria-orientation="vertical"`, `aria-valuenow`/`min`/`max`, `Resize sidebar`). An `8px` hit strip centred on the hairline shows the `col-resize` cursor and, after `150ms` of hover, a `2px` neutral line (`--border-selected`; `--ink-muted` while dragging; the teal focus ring colour for keyboard focus). Drag it, or focus it and use `←`/`→` (`16px`; `Shift` `64px`), `Home`/`End`; double-click puts the default back (`264px`, `240px` in compact windows). The range is `200`–`480px`, kept in `localStorage` as `weft.sidebarWidth`. A narrow window holds the sidebar back so the editor keeps at least `400px`. While dragging, the whole window shows the resize cursor and nothing gets selected.
 - **Review digest width:** the open digest's left edge is the same kind of splitter (`Resize review digest`). It mirrors the sidebar's: dragging left or pressing `←` widens it, `→` narrows it; `Home`/`End` give the bounds and double-click the default (`360px`). The range is `280`–`560px`, kept as `weft.drawerWidth`. The editor still keeps at least `400px`: in a narrow window the drawer gives way first. The handle goes away with the digest. In a pane under `680px` the two cannot sit side by side, so the digest lies over the editor when asked for and leaves on `Esc`, a press in the editor, or opening a section.

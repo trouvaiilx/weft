@@ -421,7 +421,7 @@ export function WorkspaceSidebar({
     { kind: "separator", id: "sep-live" },
     {
       id: "join-live",
-      label: "Join live document…",
+      label: "Join a live document…",
       icon: Users,
       disabled: !canGoLive,
       onSelect: onJoinLive,
@@ -608,7 +608,7 @@ export function WorkspaceSidebar({
             <span
               className="doc-badge doc-badge--unreviewed"
               data-review-badge="unreviewed"
-              title={`${unreviewedCount} unreviewed ${unreviewedCount === 1 ? "change" : "changes"}`}
+              data-tooltip={`${unreviewedCount} unreviewed ${unreviewedCount === 1 ? "change" : "changes"}`}
             >
               <span className="sr-only">Unreviewed · </span>
               {unreviewedCount}
@@ -623,7 +623,7 @@ export function WorkspaceSidebar({
           type="button"
           className="row-more"
           aria-label="Document options"
-          title="More"
+          data-tooltip="More"
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           onClick={(event) => openDocumentMenu(doc, event.currentTarget)}
@@ -856,16 +856,6 @@ export function WorkspaceSidebar({
             <button type="button" className="btn btn-ghost btn-sm" onClick={onImportWeft}>
               <FileInput size={14} aria-hidden="true" />
               <span>Import .weft</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              aria-haspopup="dialog"
-              disabled={!canGoLive}
-              onClick={onJoinLive}
-            >
-              <Users size={14} aria-hidden="true" />
-              <span>Join live document</span>
             </button>
           </div>
         ) : (
