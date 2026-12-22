@@ -36,7 +36,7 @@ related:
 
 ## Status
 
-`Proposed` — User decisions of `2026-12-21` for Stage 6f ([[2026-12-21-stage-6f-live-collaboration]]); realizes `FR-037`..`FR-046` and `NFR-013`..`NFR-015` ([[Functional-Requirements]], [[Non-Functional-Requirements]]). Amends, by dated amendment, the spec's non-goals on relays, access control and presence and its on-demand sync cadence ([[2026-12-09-weft-design]] §2.2, §5.7a; [[Scope-and-Boundaries]] §3.2). On-demand LAN sync ([[ADR-0008-LAN-Transport-and-Frontend-Stack]]) is unchanged. Amended `2026-12-22` after the user's first test with another person: §7 (leaving, returning and replaced codes) and §8 (faults inside a live step).
+`Proposed` — User decisions of `2026-12-21` for Stage 6f ([[2026-12-21-stage-6f-live-collaboration]]); realizes `FR-037`..`FR-046` and `NFR-013`..`NFR-015` ([[Functional-Requirements]], [[Non-Functional-Requirements]]). Amends, by dated amendment, the spec's non-goals on relays, access control and presence and its on-demand sync cadence ([[2026-12-09-weft-design]] §2.2, §5.7a; [[Scope-and-Boundaries]] §3.2). On-demand LAN sync ([[ADR-0008-LAN-Transport-and-Frontend-Stack]]) is unchanged. Amended `2026-12-22` after the user's first test with another person: §7 (leaving, returning and replaced codes), §8 (faults inside a live step) and §9 (edits are on disk before they are sent).
 
 ---
 
@@ -115,7 +115,7 @@ Turning on push sync for every document would change what the usability study me
 - **Mesh:** `Welcome` and `Members` frames tell each peer who else is in the room; the peer with the lower endpoint id dials. A duplicate link between the same pair keeps the one whose initiator id is smaller. Lost links are redialled every 5 s; people who left are tried again every 30 s (§7).
 - **Sync:** each link keeps an Automerge `sync::State`. A local change is sent to every link at once. A peer answers only on the link a message came from; it does not forward. Instead, 1.2 s after a remote change it announces its heads (`Heads`), and every 5 s it announces them again; a peer that lacks those heads clears its in-flight marker and pulls. This heals pairs that cannot connect directly, without multiplying traffic by room size.
 - **Joining:** the joiner stages an empty document, syncs from the inviter until in sync, then `complete_live_join` makes it a normal local document (failure or timeout after 30 s removes the staged copy).
-- **Costs:** the desktop commits typing to Automerge every 100 ms without writing to disk; once a second, and only if the document changed, the room writes it with its links' sync states. Events to the UI are coalesced per room every 33 ms. The `weft-core` service mutex is held only for single synchronous Automerge steps, never across network I/O.
+- **Costs:** the desktop commits typing to Automerge every 100 ms and appends it to a small change log (§9); once a second, and only if the document changed, the room writes the whole document with its links' sync states. Events to the UI are coalesced per room every 33 ms. The `weft-core` service mutex is held only for single synchronous Automerge steps, never across network I/O.
 - **Paths:** iroh picks the path. The UI reports **Local network** (private or loopback address), **Direct** (public address) or **Relay**, and the round-trip time. With the default relay mode, iroh's public relays are used only to start connections and when no direct path works; `LiveRelay::Disabled` (tests) uses direct paths only.
 
 ### 4. Base-aware body writes (`FR-044`)
@@ -154,6 +154,23 @@ The live pump resolves collaborators' carets through Automerge cursors. Automerg
 - **Cause removed:** the workspace builds Automerge without debug assertions in the `dev` and `test` profiles too (release builds never had the check), and `resolve_body_cursor` treats a panic inside the lookup as "no caret", because a cursor pointing into another section's body panics in every build.
 - **No lasting damage from any panic:** all users of the shared service take it through `WeftService::lock_shared`. After a panic it rebuilds each open document from its own bytes, or reloads it from disk if that fails, marks it to be written, and clears the poison, so later saves work.
 
+### 9. Edits are on disk before they are sent (`2026-12-22`)
+
+As first built, an edit went out to collaborators at once and reached this computer's disk with the next once-a-second write. Automerge numbers each change per actor, and an installation keeps one actor for good ([[Identity-and-Attribution]] §1). If Weft or the computer went down in between, collaborators held change N and this computer did not; the next edit made here became another change N, and from then on every exchange between the two copies failed with `duplicate seq N found for actor …`. Nothing repaired it. On-demand LAN sync had the same gap for typing done while a sync ran, and so did the reload from disk after a panic (§8).
+
+| Option | Verdict |
+|---|---|
+| **Write the whole document before every send** | Correct, but rewrites and flushes the whole file up to ten times a second while someone types, and the cost grows with the document. |
+| **Send only what the once-a-second write has saved** | Correct and simple, but everyone would see typing up to a second late, and latency is the user's first priority (`NFR-014`). |
+| **A new actor id for every run** | A lost edit could no longer clash, but attribution would have to join many actors per person, and every document would gather one per start. |
+| **Append each edit to a change log, and send it after that (selected)** | Writes about as many bytes as were typed. Typing never waits for the disk; only the send does. |
+
+- **The log** is `docs/<doc_id>/changes.log` ([[Persistence-and-Transport]] §2.4). Before a message for a collaborator is generated, live or on demand, `WeftService` appends every change that is not on disk yet. Collaborators' unsaved changes are included when a local edit follows them: Automerge sets a change aside, without an error, while one it was made on is missing. Changes that were only received are not logged, since whoever sent them can send them again.
+- **Then the disk is flushed, then the message leaves.** The append happens under the service lock and is enough for a crash of Weft. The flush, which makes it safe from a power loss, takes longer, so the link's writer does it, outside the lock and once for all links.
+- **If the log cannot be written, nothing is sent.** Typing goes on in memory, and sending resumes by itself after a write succeeds.
+- **Every reader sees the log:** `load_doc_bytes` returns the document followed by its logged changes, so opening, listing and the reload after a panic all include them.
+- **Not covered:** documents that had split before this change stay split; [[Known-Limitations]] §18 says how to repair one.
+
 ---
 
 ## Consequences
@@ -164,6 +181,7 @@ The live pump resolves collaborators' carets through Automerge cursors. Automerg
 - No Weft-operated server; documents never leave the participants' computers except as end-to-end encrypted sync traffic.
 - Latency is one QUIC hop on the best path; idle rooms send a heads announcement every 5 s per link; UI work per keystroke is one coalesced event and one outline fetch.
 - Concurrent edits in the same section merge instead of overwriting.
+- A crash or power loss at any moment leaves a document that still syncs, and loses less typing than before (§9).
 
 **Negative / Risks** (see [[Known-Limitations]], `RISK-15`..`RISK-18`)
 
@@ -171,6 +189,7 @@ The live pump resolves collaborators' carets through Automerge cursors. Automerg
 - Possession of an invite is the only access check: anyone who obtains a code can join until it is reset. Names stay self-asserted.
 - Full mesh grows as n·(n−1)/2 links; above about 10 people the link count and presence fan-out grow quickly.
 - `rooms.json` holds room secrets in plain form on the local disk, protected only by the user's account; since `2026-12-22` that includes stopped sessions, until the document is deleted.
+- Each edit now waits for a disk flush before it leaves, which adds a few milliseconds on an SSD and more on a slow disk. An older build ignores a change log it finds, so going back to one after a crash brings the fault of §9 back.
 - A replaced code can only be recognized by reaching the person who gave it. While they are off live, a guest waits on the old code without being told.
 - Cross-network behaviour (NAT traversal, relay fallback) is verified by design and by iroh, not by Weft's automated tests, which run on loopback with relays disabled.
 
@@ -178,8 +197,8 @@ The live pump resolves collaborators' carets through Automerge cursors. Automerg
 
 ## Verification Plan
 
-- `weft-core`: live sync API, `merge_body_blocks`, carets on deleted and foreign text, and saves after a panic (`TEST-060`).
-- `weft-sync`: two- and three-peer rooms on loopback: join, edits both ways, mesh from one invite, wrong secret, presence through concurrent edits, checkpoint notes, reset invite; stop and go live again as host and as guest, across a restart, with a replaced code, and with others still on it (`TEST-061`).
+- `weft-core`: live sync API, `merge_body_blocks`, carets on deleted and foreign text, and saves after a panic; crashes simulated right after an edit was sent, on the real file store, live and during an on-demand sync; a change log that is torn, left over, from another version or not writable (`TEST-060`).
+- `weft-sync`: two- and three-peer rooms on loopback: join, edits both ways, mesh from one invite, wrong secret, presence through concurrent edits, checkpoint notes, reset invite; stop and go live again as host and as guest, across a restart, with a replaced code, and with others still on it; an edit that waits for a slow disk while typing goes on, and a crash before the document was written (`TEST-061`).
 - Desktop commands: go live, preview, join, typing reaching the peer in under 600 ms, stale-base merge, presence, checkpoint activity, restart resuming the same id, secret and address; stop, restart and go live again; replaced code; closing the app; a panic that leaves the workspace usable; inbound LAN sync event (`TEST-062`).
 - Frontend: store, presence throttling, identity, caret mapping, remote carets and idle fade, title bar and panel, outline dots, follow, live refresh, notices, Go live and invite, merged save (`TEST-063`..`TEST-066`).
 - Manual: two computers on one LAN and on different networks; recorded in [[Development-Log]] when done. Latency and traffic targets of `NFR-014`/`NFR-015` are measured in Stage 7 ([[Performance-Evaluation]]).

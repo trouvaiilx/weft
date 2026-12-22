@@ -13,6 +13,7 @@ use crate::types::DocumentId;
 /// drops the `MutexGuard` before returning to async transport callers.
 pub struct ServiceSyncSession<S: LocalStore> {
     service: Arc<Mutex<WeftService<S>>>,
+    store: Arc<S>,
     doc_id: DocumentId,
     peer_key: String,
     sync_state: automerge::sync::State,
@@ -31,8 +32,10 @@ impl<S: LocalStore> ServiceSyncSession<S> {
         sync_state: automerge::sync::State,
         is_initial_pull: bool,
     ) -> Self {
+        let store = WeftService::lock_shared(&service).store();
         Self {
             service,
+            store,
             doc_id,
             peer_key,
             sync_state,
@@ -66,6 +69,10 @@ impl<S: LocalStore> SyncRoundHandler for ServiceSyncSession<S> {
             let mut guard = WeftService::lock_shared(&self.service);
             guard.step_sync_generate(self.doc_id, &mut self.sync_state)?
         };
+        // Typing done during the session goes out with this message: it must be on disk first.
+        if msg.is_some() {
+            self.store.flush_doc_changes(&self.doc_id)?;
+        }
         self.local_quiescent = msg.is_none();
         Ok(msg)
     }

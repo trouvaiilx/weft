@@ -45,6 +45,20 @@ impl LocalStore for InMemoryStore {
         Ok(())
     }
 
+    fn append_doc_changes(&self, doc_id: &DocumentId, changes: &[u8]) -> Result<(), WeftError> {
+        let mut guard = self.lock_inner("append_doc_changes")?;
+        guard
+            .docs
+            .get_mut(doc_id)
+            .ok_or(WeftError::DocumentNotFound(*doc_id))?
+            .extend_from_slice(changes);
+        Ok(())
+    }
+
+    fn flush_doc_changes(&self, _doc_id: &DocumentId) -> Result<(), WeftError> {
+        Ok(())
+    }
+
     fn load_doc_bytes(&self, doc_id: &DocumentId) -> Result<Option<Vec<u8>>, WeftError> {
         let guard = self.lock_inner("load_doc_bytes")?;
         Ok(guard.docs.get(doc_id).cloned())

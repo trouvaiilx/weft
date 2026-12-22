@@ -38,7 +38,18 @@ pub trait LocalStore: Send + Sync {
     /// Atomically persists raw Automerge document bytes for `doc_id`.
     fn save_doc_bytes(&self, doc_id: &DocumentId, bytes: &[u8]) -> Result<(), WeftError>;
 
-    /// Loads raw Automerge document bytes for `doc_id`, returning `None` if absent.
+    /// Adds encoded Automerge changes to a stored document without rewriting it (`ADR-0011` §9).
+    /// They survive the app crashing once this returns, and a power loss once
+    /// [`Self::flush_doc_changes`] has. The next [`Self::save_doc_bytes`] replaces them, so the
+    /// document it writes must hold them.
+    fn append_doc_changes(&self, doc_id: &DocumentId, changes: &[u8]) -> Result<(), WeftError>;
+
+    /// Waits until everything written for `doc_id` survives a power loss. Slow (a disk flush)
+    /// when there is something new, so callers do not hold the service lock over it.
+    fn flush_doc_changes(&self, doc_id: &DocumentId) -> Result<(), WeftError>;
+
+    /// Loads raw Automerge document bytes for `doc_id`, followed by any changes appended since
+    /// they were saved, returning `None` if absent.
     fn load_doc_bytes(&self, doc_id: &DocumentId) -> Result<Option<Vec<u8>>, WeftError>;
 
     /// Atomically persists external review frontier `last_seen_heads` strictly outside the CRDT.

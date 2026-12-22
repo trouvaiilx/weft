@@ -201,6 +201,8 @@ Every inbound `sync::Message` applied inside `step_sync_receive` flushes in stri
 3. Persist `doc.automerge` via `store.save_doc_bytes(&doc_id, &doc.save())`.
 4. Persist `sync_state` via `store.save_sync_state(&doc_id, peer_key, &sync_state.encode())`.
 
+Edits typed while a session runs are appended to the document's change log before the message that carries them is generated, and flushed before it is sent ([[Persistence-and-Transport]] §2.4, `2026-12-22`).
+
 If a socket drops on round $k > 0$:
 - Rounds $1 \dots k-1$ are already durably committed in `doc.automerge` and `sync_states/<peer_key>.bin`.
 - `LanSyncClient` invokes `handler.finalize(false)` and returns `Err(WeftError::TransportInterrupted { endpoint, partial_state_saved: k > 1, detail })`.
@@ -294,9 +296,10 @@ sequenceDiagram
   participant B as B: room
   participant BU as B: webview
   UI->>H: edit (debounced IPC write)
-  H->>CORE: commit_live (every 100 ms, no disk write)
+  H->>CORE: commit_live (every 100 ms, appended to the change log)
   H->>R: local_change(doc)
-  R->>B: Sync frame (live_generate per link)
+  R->>R: live_generate per link, then flush the change log
+  R->>B: Sync frame
   B->>B: live_receive, answer on the same link
   B-->>BU: doc_changed (coalesced, 33 ms)
   BU->>BU: get_projected_tree; digest after 600 ms quiet (Review only)
@@ -307,7 +310,7 @@ sequenceDiagram
 
 - **No forwarding:** a change goes from its author to each link once. Each member answers only on the link a message arrived on. This keeps traffic proportional to links, not to links × members.
 - **Heads announcements** heal everything else: after a remote merge (1.2 s) and every 5 s, a member sends its heads on every link; a receiver that lacks them clears the link's in-flight marker and generates a sync message, pulling what it misses. This covers members that cannot reach each other directly, and messages lost to a dropped link.
-- **Persistence:** commits made while live are kept in memory; once a second, and only if the document changed, the room writes it together with its links' `sync::State`s (`persist_live`), through the same atomic writes as §4.1.
+- **Persistence:** commits made while live are appended to the document's change log before they are sent, and a link's writer flushes it before a `Sync` frame leaves, so a crash cannot take back what a collaborator has ([[ADR-0011-Live-Collaboration-over-iroh]] §9); once a second, and only if the document changed, the room writes it together with its links' `sync::State`s (`persist_live`), through the same atomic writes as §4.1.
 - **Review state:** live sync never touches `last_seen_heads`. Opening a joined document for the first time starts with nothing to review, as for a first pull (§3).
 
 ### 6.4 Presence and activity

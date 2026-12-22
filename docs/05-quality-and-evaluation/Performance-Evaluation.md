@@ -2,7 +2,7 @@
 title: Performance Evaluation Protocol
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-21
+updated: 2026-12-22
 tags:
   - weft
   - stage-5
@@ -88,7 +88,7 @@ For each of the 9 workload cells, `criterion` (`--release`) measures:
 ### 3.2 Track B — LAN Transport Wall-Clock Latency (`crates/weft-sync`)
 
 Measured separately using `LanSyncServer` + `LanSyncClient` backed by `FsLocalStore` (`doc.automerge` + `sync_state` atomic writes):
-- **Loopback (`127.0.0.1`):** Captures WebSocket framing + `std::sync::Mutex` lock-free-over-I/O scheduling + `FsLocalStore::save_doc_bytes` (`sync_all` + rename) overhead across representative cells (`W_50_100`, `W_500_1000`, `W_2000_1000`, `W_2000_10000`).
+- **Loopback (`127.0.0.1`):** Captures WebSocket framing + `std::sync::Mutex` lock-free-over-I/O scheduling + `FsLocalStore::save_doc_bytes` (`sync_all` + rename) overhead, and since `2026-12-22` the disk flush before each outgoing sync message ([[ADR-0011-Live-Collaboration-over-iroh]] §9), across representative cells (`W_50_100`, `W_500_1000`, `W_2000_1000`, `W_2000_10000`).
 - **Physical Two-Host LAN (`IP:port`):** Captures real NIC/Wi-Fi/Ethernet round-trip wall time across heterogeneous test hosts (`NFR-009`), keeping network transport conditions documented separately from Track A.
 
 ### 3.2a Track D — Live Collaboration Latency and Room-Scale Cost (Stage 6f, `NFR-014`, `NFR-015`, [[ADR-0011-Live-Collaboration-over-iroh]])

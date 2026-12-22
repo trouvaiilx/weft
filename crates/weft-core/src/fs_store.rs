@@ -1,17 +1,18 @@
 //! Atomic filesystem implementation of `LocalStore` (`ADR-0005`, `Persistence-and-Transport.md`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use automerge::ChangeHash;
 use uuid::Uuid;
 
+use crate::change_log::{read_changes, BaseId, ChangeLog};
 use crate::error::WeftError;
 use crate::traits::LocalStore;
 use crate::types::{DocumentId, LocalProfile, LocalUserId};
@@ -20,6 +21,8 @@ static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 const DOCS_DIR: &str = "docs";
 const DOC_FILE: &str = "doc.automerge";
+/// Changes made since [`DOC_FILE`] was last written (`ADR-0011` §9).
+const CHANGE_LOG_FILE: &str = "changes.log";
 const LAST_SEEN_FILE: &str = "last_seen.json";
 const SYNC_STATES_DIR: &str = "sync_states";
 const LOCAL_PROFILE_FILE: &str = "local_profile.json";
@@ -45,6 +48,12 @@ pub fn encode_peer_key_hex(peer_key: &str) -> String {
 pub struct FsLocalStore {
     root_dir: PathBuf,
     write_lock: Mutex<()>,
+    /// Change logs opened in this run. Kept open: opening costs ten times an append.
+    change_logs: Mutex<BTreeMap<DocumentId, Arc<ChangeLog>>>,
+    /// Documents whose last save survives a power loss (Windows only, see `flush_doc_changes`).
+    settled: Mutex<BTreeSet<DocumentId>>,
+    /// Held over a disk flush, so that callers waiting for the same changes share one.
+    flushing: Mutex<()>,
 }
 
 impl FsLocalStore {
@@ -59,6 +68,9 @@ impl FsLocalStore {
         Ok(Self {
             root_dir,
             write_lock: Mutex::new(()),
+            change_logs: Mutex::new(BTreeMap::new()),
+            settled: Mutex::new(BTreeSet::new()),
+            flushing: Mutex::new(()),
         })
     }
 
@@ -81,6 +93,33 @@ impl FsLocalStore {
 
     fn doc_bytes_path(&self, doc_id: &DocumentId) -> PathBuf {
         self.doc_dir(doc_id).join(DOC_FILE)
+    }
+
+    fn change_log_path(&self, doc_id: &DocumentId) -> PathBuf {
+        self.doc_dir(doc_id).join(CHANGE_LOG_FILE)
+    }
+
+    fn change_log(&self, doc_id: &DocumentId) -> Result<Arc<ChangeLog>, WeftError> {
+        let mut logs = lock(&self.change_logs);
+        if let Some(log) = logs.get(doc_id) {
+            return Ok(Arc::clone(log));
+        }
+        let open_err = |e| persistence_err("append_doc_changes", e);
+        let base = match BaseId::of_file(&self.doc_bytes_path(doc_id)) {
+            Ok(base) => base,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                return Err(WeftError::DocumentNotFound(*doc_id));
+            }
+            Err(e) => return Err(open_err(e)),
+        };
+        let log = ChangeLog::open(&self.change_log_path(doc_id), base).map_err(open_err)?;
+        let log = Arc::new(log);
+        #[cfg(unix)]
+        fs::File::open(self.doc_dir(doc_id))
+            .and_then(|dir| dir.sync_all())
+            .map_err(open_err)?;
+        logs.insert(*doc_id, Arc::clone(&log));
+        Ok(log)
     }
 
     fn last_seen_path(&self, doc_id: &DocumentId) -> PathBuf {
@@ -109,11 +148,70 @@ impl FsLocalStore {
 impl LocalStore for FsLocalStore {
     fn save_doc_bytes(&self, doc_id: &DocumentId, bytes: &[u8]) -> Result<(), WeftError> {
         let _guard = self.lock_writes("save_doc_bytes")?;
-        atomic_write("save_doc_bytes", &self.doc_bytes_path(doc_id), bytes)
+        let saved = atomic_write("save_doc_bytes", &self.doc_bytes_path(doc_id), bytes);
+        lock(&self.settled).remove(doc_id);
+        let mut logs = lock(&self.change_logs);
+        if saved.is_err() {
+            // Which version is on disk is not certain, so the next append looks again.
+            logs.remove(doc_id);
+            return saved;
+        }
+        // The document holds what the log held. The log is emptied only now, and file systems
+        // that make the rename safe also keep these two in order through a power loss.
+        match logs.get(doc_id) {
+            Some(log) => log.restart(BaseId::of(bytes)),
+            None => {
+                let _ = fs::remove_file(self.change_log_path(doc_id));
+            }
+        }
+        Ok(())
+    }
+
+    fn append_doc_changes(&self, doc_id: &DocumentId, changes: &[u8]) -> Result<(), WeftError> {
+        let _guard = self.lock_writes("append_doc_changes")?;
+        self.change_log(doc_id)?
+            .append(changes)
+            .map_err(|e| persistence_err("append_doc_changes", e))
+    }
+
+    fn flush_doc_changes(&self, doc_id: &DocumentId) -> Result<(), WeftError> {
+        let _one_at_a_time = lock(&self.flushing);
+        // A save ends in a rename. On Unix it then syncs the directory, which makes the rename
+        // durable. Rust has no such call on Windows, where flushing the renamed file does it: here
+        // and not in the save, because only a document about to be sent needs it. Noted before
+        // the flush, so that a save meanwhile takes the note back.
+        if cfg!(windows) && lock(&self.settled).insert(*doc_id) {
+            let flushed = OpenOptions::new()
+                .write(true)
+                .open(self.doc_bytes_path(doc_id))
+                .and_then(|file| file.sync_all());
+            if let Err(e) = flushed {
+                lock(&self.settled).remove(doc_id);
+                if e.kind() != io::ErrorKind::NotFound {
+                    return Err(persistence_err("flush_doc_changes", e));
+                }
+            }
+        }
+        let open = lock(&self.change_logs).get(doc_id).cloned();
+        let log = match open {
+            Some(log) => log,
+            // One that an earlier run left, and may not have flushed.
+            None if self.change_log_path(doc_id).is_file() => self.change_log(doc_id)?,
+            None => return Ok(()),
+        };
+        log.flush()
+            .map_err(|e| persistence_err("flush_doc_changes", e))
     }
 
     fn load_doc_bytes(&self, doc_id: &DocumentId) -> Result<Option<Vec<u8>>, WeftError> {
-        read_optional_bytes("load_doc_bytes", &self.doc_bytes_path(doc_id))
+        let Some(mut bytes) = read_optional_bytes("load_doc_bytes", &self.doc_bytes_path(doc_id))?
+        else {
+            return Ok(None);
+        };
+        let changes = read_changes(&self.change_log_path(doc_id), BaseId::of(&bytes))
+            .map_err(|e| persistence_err("load_doc_bytes", e))?;
+        bytes.extend_from_slice(&changes);
+        Ok(Some(bytes))
     }
 
     fn save_last_seen(
@@ -241,6 +339,12 @@ impl LocalStore for FsLocalStore {
             Err(e) => return Err(persistence_err("delete_document", e)),
         }
 
+        // Windows does not rename a directory while a file in it is open, so wait for a flush
+        // that is running and close the change log.
+        let _no_flush = lock(&self.flushing);
+        lock(&self.change_logs).remove(doc_id);
+        lock(&self.settled).remove(doc_id);
+
         let pid = std::process::id();
         let counter = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
         let doomed = self
@@ -259,6 +363,12 @@ impl LocalStore for FsLocalStore {
         let _ = fs::remove_dir_all(&doomed);
         Ok(())
     }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn persistence_err(operation: &str, detail: impl std::fmt::Display) -> WeftError {

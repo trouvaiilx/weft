@@ -20,7 +20,8 @@ use crate::types::{
 /// Stateful application service orchestrating `WeftDocument` operations, `LocalStore`
 /// atomic persistence, `last_seen_heads` checkpoints, and sync session coordination.
 pub struct WeftService<S: LocalStore> {
-    store: S,
+    /// Shared so that a disk flush can run without the service lock (see [`Self::store`]).
+    store: Arc<S>,
     active_docs: BTreeMap<DocumentId, WeftDocument>,
     session_shared: BTreeMap<DocumentId, bool>,
     checkpoint_baselines: BTreeMap<DocumentId, Vec<ChangeHash>>,
@@ -42,7 +43,7 @@ impl<S: LocalStore> WeftService<S> {
     /// Initializes `WeftService` around a concrete `LocalStore` implementation.
     pub fn new(store: S) -> Result<Self, WeftError> {
         Ok(Self {
-            store,
+            store: Arc::new(store),
             active_docs: BTreeMap::new(),
             session_shared: BTreeMap::new(),
             checkpoint_baselines: BTreeMap::new(),
@@ -51,12 +52,19 @@ impl<S: LocalStore> WeftService<S> {
         })
     }
 
+    /// The store, for [`LocalStore::flush_doc_changes`]: whoever sends a message produced by
+    /// [`Self::live_generate`] flushes the document first, after releasing the service lock.
+    pub fn store(&self) -> Arc<S> {
+        Arc::clone(&self.store)
+    }
+
     /// Locks a service shared between threads, recovering it if a panic was holding the lock.
     ///
     /// Rust marks such a lock as poisoned, and treating that as an error meant one panic made
     /// every later save fail until a restart. Instead each open document is read back from its
     /// own saved form (see `WeftDocument::rebuilt`), which keeps its edits; one that does not
-    /// survive that is dropped and read again from disk when next used.
+    /// survive that is dropped and read again from disk when next used. Disk holds every edit
+    /// that was sent to anyone (`log_unsaved_edits`), so the copy still syncs with theirs.
     pub fn lock_shared(service: &Mutex<Self>) -> MutexGuard<'_, Self> {
         match service.lock() {
             Ok(guard) => guard,
@@ -79,10 +87,16 @@ impl<S: LocalStore> WeftService<S> {
                 }
                 None => {
                     eprintln!("[weft-core] reloading doc_id={doc_id} from disk after a panic");
-                    self.live_dirty.remove(&doc_id);
+                    self.drop_from_memory(doc_id);
                 }
             }
         }
+    }
+
+    /// Forgets what is in memory of a document, so that its next use reads it from disk.
+    fn drop_from_memory(&mut self, doc_id: DocumentId) {
+        self.active_docs.remove(&doc_id);
+        self.live_dirty.remove(&doc_id);
     }
 
     /// Configures or updates the installation's local identity (`display_name` + `ActorId`) (`FR-015`).
@@ -116,7 +130,7 @@ impl<S: LocalStore> WeftService<S> {
                 };
                 self.store.save_local_profile(&updated)?;
 
-                for (&doc_id, doc) in &mut self.active_docs {
+                for doc in self.active_docs.values_mut() {
                     if doc.last_committed_heads().is_empty() {
                         continue;
                     }
@@ -124,8 +138,7 @@ impl<S: LocalStore> WeftService<S> {
                     if doc.participates_actor(&actor)? {
                         doc.upsert_actor(trimmed, now)?;
                         doc.flush_commit()?;
-                        let bytes = doc.save();
-                        self.store.save_doc_bytes(&doc_id, &bytes)?;
+                        save_doc(&*self.store, doc)?;
                     }
                 }
 
@@ -236,10 +249,8 @@ impl<S: LocalStore> WeftService<S> {
         doc.upsert_actor(&profile.display_name, current_epoch_ms())?;
         doc.flush_commit()?;
 
-        let bytes = doc.save();
+        save_doc(&*self.store, &mut doc)?;
         let heads = doc.last_committed_heads().to_vec();
-
-        self.store.save_doc_bytes(&doc_id, &bytes)?;
         self.store
             .save_last_seen(&doc_id, &profile.local_user_id, &heads)?;
 
@@ -268,20 +279,17 @@ impl<S: LocalStore> WeftService<S> {
         }
         let (profile, actor) = self.require_local_profile()?;
 
-        let maybe_bytes = {
-            let doc = self.ensure_active_doc_mut(doc_id, actor)?;
-            let had_pending = doc.pending_ops() > 0;
+        let store = self.store();
+        let doc = self.ensure_active_doc_mut(doc_id, actor)?;
+        let had_pending = doc.pending_ops() > 0;
+        doc.flush_commit()?;
+        let renamed = doc.set_title(trimmed)?;
+        if renamed {
+            doc.ensure_actor_upserted(&profile.display_name, current_epoch_ms())?;
             doc.flush_commit()?;
-            let renamed = doc.set_title(trimmed)?;
-            if renamed {
-                doc.ensure_actor_upserted(&profile.display_name, current_epoch_ms())?;
-                doc.flush_commit()?;
-            }
-            (had_pending || renamed).then(|| doc.save())
-        };
-
-        if let Some(bytes) = maybe_bytes {
-            self.store.save_doc_bytes(&doc_id, &bytes)?;
+        }
+        if had_pending || renamed {
+            save_doc(&*store, doc)?;
         }
         Ok(trimmed.to_string())
     }
@@ -323,8 +331,7 @@ impl<S: LocalStore> WeftService<S> {
             .filter(|d| !d.last_committed_heads().is_empty() && d.pending_ops() > 0)
         {
             doc.flush_commit()?;
-            let bytes = doc.save();
-            self.store.save_doc_bytes(&doc_id, &bytes)?;
+            save_doc(&*self.store, doc)?;
         }
         self.store.delete_document(&doc_id)
     }
@@ -485,10 +492,10 @@ impl<S: LocalStore> WeftService<S> {
     /// Flushes uncommitted Automerge operations for `doc_id` and persists `doc.automerge` atomically (`FR-011`).
     pub fn flush_document(&mut self, doc_id: DocumentId) -> Result<Vec<ChangeHash>, WeftError> {
         let (_, actor) = self.require_local_profile()?;
+        let store = self.store();
         let doc = self.ensure_active_doc_mut(doc_id, actor)?;
         let heads = doc.flush_commit()?;
-        let bytes = doc.save();
-        self.store.save_doc_bytes(&doc_id, &bytes)?;
+        save_doc(&*store, doc)?;
         Ok(heads)
     }
 
@@ -508,7 +515,7 @@ impl<S: LocalStore> WeftService<S> {
         let start_override = start_heads.map(|h| h.to_vec());
         let end_override = end_heads.map(|h| h.to_vec());
 
-        let (cp_id, final_end_heads, bytes) = {
+        let (cp_id, final_end_heads) = {
             let now = current_epoch_ms();
             let _ = self.ensure_active_doc_mut(doc_id, actor.clone())?;
             let baseline = self.checkpoint_baselines.get(&doc_id).cloned();
@@ -523,11 +530,10 @@ impl<S: LocalStore> WeftService<S> {
                 .unwrap_or_else(|| baseline.unwrap_or_else(|| doc.last_committed_heads().to_vec()));
             let end = end_override.unwrap_or(flushed_heads);
             let cp_id = doc.add_rationale_checkpoint(&start, &end, note, now)?;
-            let bytes = doc.save();
-            (cp_id, end, bytes)
+            save_doc(&*self.store, doc)?;
+            (cp_id, end)
         };
 
-        self.store.save_doc_bytes(&doc_id, &bytes)?;
         self.checkpoint_baselines.insert(doc_id, final_end_heads);
         Ok(cp_id)
     }
@@ -550,22 +556,19 @@ impl<S: LocalStore> WeftService<S> {
         let target_override = target_heads.map(|h| h.to_vec());
         let last_seen = self.store.load_last_seen(&doc_id, &profile.local_user_id)?;
 
-        let (target, pending_save) = {
-            let doc = self.ensure_active_doc_mut(doc_id, actor.clone())?;
-            match target_override {
-                Some(h) => (h, None),
-                None => {
-                    let had_pending = doc.pending_ops() > 0;
-                    let heads = doc.heads();
-                    let bytes = if had_pending { Some(doc.save()) } else { None };
-                    (heads, bytes)
+        let store = self.store();
+        let doc = self.ensure_active_doc_mut(doc_id, actor.clone())?;
+        let target = match target_override {
+            Some(heads) => heads,
+            None => {
+                let had_pending = doc.pending_ops() > 0;
+                let heads = doc.heads();
+                if had_pending {
+                    save_doc(&*store, doc)?;
                 }
+                heads
             }
         };
-
-        if let Some(bytes) = pending_save {
-            self.store.save_doc_bytes(&doc_id, &bytes)?;
-        }
 
         let from = last_seen.unwrap_or_else(|| target.clone());
         let doc = self
@@ -588,19 +591,12 @@ impl<S: LocalStore> WeftService<S> {
             });
         }
 
-        let maybe_doc_bytes = {
-            let doc = self.ensure_active_doc_mut(doc_id, actor)?;
-            doc.validate_heads(target_heads)?;
-            if doc.pending_ops() == 0 {
-                Some(doc.save())
-            } else {
-                None
-            }
-        };
-
+        let store = self.store();
+        let doc = self.ensure_active_doc_mut(doc_id, actor)?;
+        doc.validate_heads(target_heads)?;
         // Stage 1 -> Stage 3 ordering: ensure doc.automerge is durable before advancing last_seen.json.
-        if let Some(bytes) = maybe_doc_bytes {
-            self.store.save_doc_bytes(&doc_id, &bytes)?;
+        if doc.pending_ops() == 0 {
+            save_doc(&*store, doc)?;
         }
         self.store
             .save_last_seen(&doc_id, &profile.local_user_id, target_heads)?;
@@ -633,8 +629,7 @@ impl<S: LocalStore> WeftService<S> {
             .filter(|d| !d.last_committed_heads().is_empty())
         {
             doc.flush_commit()?;
-            let bytes = doc.save();
-            self.store.save_doc_bytes(&doc_id, &bytes)?;
+            save_doc(&*self.store, doc)?;
             return doc.export_weft(last_seen.as_deref());
         }
 
@@ -656,12 +651,10 @@ impl<S: LocalStore> WeftService<S> {
             return Err(WeftError::DocumentAlreadyExists(doc_id));
         }
 
-        let doc_bytes = doc.save();
+        // Strict Stage 1 -> Stage 3 persistence order.
+        save_doc(&*self.store, &mut doc)?;
         let current_heads = doc.last_committed_heads().to_vec();
         let initial_last_seen = embedded_last_seen.unwrap_or_else(|| current_heads.clone());
-
-        // Strict Stage 1 -> Stage 3 persistence order.
-        self.store.save_doc_bytes(&doc_id, &doc_bytes)?;
         self.store
             .save_last_seen(&doc_id, &profile.local_user_id, &initial_last_seen)?;
 
@@ -684,6 +677,7 @@ impl<S: LocalStore> WeftService<S> {
     ) -> Result<ServiceSyncSession<S>, WeftError> {
         let (sync_state, is_initial_pull) = {
             let mut guard = Self::lock_shared(&service);
+            let store = guard.store();
             let (profile, actor) = guard.require_local_profile()?;
 
             if let Some(doc) = guard
@@ -693,8 +687,7 @@ impl<S: LocalStore> WeftService<S> {
             {
                 doc.set_actor(actor);
                 doc.flush_commit()?;
-                let bytes = doc.save();
-                guard.store.save_doc_bytes(&doc_id, &bytes)?;
+                save_doc(&*store, doc)?;
             } else if !guard.active_docs.contains_key(&doc_id) {
                 match guard.store.load_doc_bytes(&doc_id)? {
                     Some(bytes) => {
@@ -737,6 +730,7 @@ impl<S: LocalStore> WeftService<S> {
     ) -> Result<ServiceSyncSession<S>, WeftError> {
         let sync_state = {
             let mut guard = Self::lock_shared(&service);
+            let store = guard.store();
             if !guard.is_doc_shared(doc_id) {
                 return Err(WeftError::ProtocolError("document not shared".into()));
             }
@@ -752,8 +746,7 @@ impl<S: LocalStore> WeftService<S> {
                 .filter(|d| !d.last_committed_heads().is_empty())
             {
                 doc.flush_commit()?;
-                let bytes = doc.save();
-                guard.store.save_doc_bytes(&doc_id, &bytes)?;
+                save_doc(&*store, doc)?;
             } else {
                 let bytes = guard
                     .store
@@ -776,12 +769,13 @@ impl<S: LocalStore> WeftService<S> {
     }
 
     /// Synchronous single-step outbound Automerge sync message generator called transiently inside
-    /// `ServiceSyncSession::generate_next_message`.
+    /// `ServiceSyncSession::generate_next_message`, which flushes the document before sending.
     pub fn step_sync_generate(
         &mut self,
         doc_id: DocumentId,
         sync_state: &mut automerge::sync::State,
     ) -> Result<Option<Vec<u8>>, WeftError> {
+        self.log_unsaved_edits(doc_id)?;
         let doc = self
             .active_docs
             .get_mut(&doc_id)
@@ -799,22 +793,15 @@ impl<S: LocalStore> WeftService<S> {
         sync_state: &mut automerge::sync::State,
         msg_bytes: &[u8],
     ) -> Result<(), WeftError> {
-        let maybe_doc_bytes = {
-            let doc = self
-                .active_docs
-                .get_mut(&doc_id)
-                .ok_or(WeftError::DocumentNotFound(doc_id))?;
-            doc.receive_sync_message(sync_state, msg_bytes)?;
-            if doc.last_committed_heads().is_empty() {
-                None
-            } else {
-                Some(doc.save())
-            }
-        };
+        let doc = self
+            .active_docs
+            .get_mut(&doc_id)
+            .ok_or(WeftError::DocumentNotFound(doc_id))?;
+        doc.receive_sync_message(sync_state, msg_bytes)?;
 
         // Strict Stage 1 -> Stage 2 flush ordering (`doc.automerge -> sync_state`).
-        if let Some(doc_bytes) = maybe_doc_bytes {
-            self.store.save_doc_bytes(&doc_id, &doc_bytes)?;
+        if !doc.last_committed_heads().is_empty() {
+            save_doc(&*self.store, doc)?;
             self.store
                 .save_sync_state(&doc_id, peer_key, &sync_state.encode())?;
         }
@@ -843,10 +830,9 @@ impl<S: LocalStore> WeftService<S> {
             self.active_docs.remove(&doc_id);
             return Ok(Vec::new());
         }
-        let doc_bytes = doc.save();
 
         // Stage 1: doc.automerge
-        self.store.save_doc_bytes(&doc_id, &doc_bytes)?;
+        save_doc(&*self.store, doc)?;
         // Stage 2: sync_states/<peer_key_hex>.bin
         self.store
             .save_sync_state(&doc_id, peer_key, &sync_state.encode())?;
@@ -903,8 +889,10 @@ impl<S: LocalStore> WeftService<S> {
     // ---- Stage 6f live sessions (`ADR-0011` §3) -------------------------------------------
     //
     // A live link exchanges Automerge sync messages for as long as it stays open, so these
-    // steps do not write to disk on every message: a document they change is marked dirty and
+    // steps do not rewrite the document on every message: one they change is marked dirty and
     // written by `persist_live`, which the live engine calls on a short timer and on close.
+    // Local edits do not wait for that. They go to the change log before they are sent
+    // (`log_unsaved_edits`), so a crash cannot take back what a collaborator already has.
 
     /// Readies `doc_id` for a live link. A document not stored here yet (a join from an invite)
     /// is staged empty, as for a first pull. Returns true when it has no review frontier yet,
@@ -948,22 +936,43 @@ impl<S: LocalStore> WeftService<S> {
     }
 
     /// The next sync message for a live peer, if it lacks anything. Generating closes any open
-    /// local transaction, so typing that has not been committed yet goes out with it.
+    /// local transaction, so typing that has not been committed yet goes out with it. The
+    /// caller flushes the document (see [`Self::store`]) before sending the message.
     pub fn live_generate(
         &mut self,
         doc_id: DocumentId,
         sync_state: &mut automerge::sync::State,
     ) -> Result<Option<Vec<u8>>, WeftError> {
+        self.log_unsaved_edits(doc_id)?;
         let doc = self
             .active_docs
             .get_mut(&doc_id)
             .ok_or(WeftError::DocumentNotFound(doc_id))?;
-        let before = doc.last_committed_heads().to_vec();
-        let msg = doc.generate_sync_message(sync_state);
-        if doc.last_committed_heads() != before.as_slice() {
-            self.live_dirty.insert(doc_id);
+        Ok(doc.generate_sync_message(sync_state))
+    }
+
+    /// Puts local edits that are not on disk yet, and whatever they were made on, in the change
+    /// log. Every message to a collaborator is generated after this.
+    ///
+    /// Automerge numbers each change per actor. Were an edit sent and then lost in a crash, the
+    /// next one made here would take its number, and the two copies could not sync again. If
+    /// the log cannot be written nothing is sent, and the next message tries again.
+    fn log_unsaved_edits(&mut self, doc_id: DocumentId) -> Result<(), WeftError> {
+        let Some(doc) = self.active_docs.get_mut(&doc_id) else {
+            return Ok(());
+        };
+        if !doc.has_unsaved_local_changes() {
+            return Ok(());
         }
-        Ok(msg)
+        doc.flush_commit()?;
+        if !doc.is_stored() {
+            return save_doc(&*self.store, doc);
+        }
+        self.live_dirty.insert(doc_id);
+        self.store
+            .append_doc_changes(&doc_id, &doc.unsaved_changes())?;
+        doc.mark_saved();
+        Ok(())
     }
 
     /// Applies a live peer's sync message in memory and marks the document dirty if it changed.
@@ -1014,8 +1023,7 @@ impl<S: LocalStore> WeftService<S> {
         if heads.is_empty() {
             return Ok(false);
         }
-        let bytes = doc.save();
-        self.store.save_doc_bytes(&doc_id, &bytes)?;
+        save_doc(&*self.store, doc)?;
         self.store
             .save_last_seen(&doc_id, &profile.local_user_id, &heads)?;
         self.checkpoint_baselines.insert(doc_id, heads);
@@ -1053,8 +1061,7 @@ impl<S: LocalStore> WeftService<S> {
         else {
             return Ok(false);
         };
-        let bytes = doc.save();
-        self.store.save_doc_bytes(&doc_id, &bytes)?;
+        save_doc(&*self.store, doc)?;
         for (peer_key, state) in peer_states {
             self.store.save_sync_state(&doc_id, peer_key, state)?;
         }
@@ -1062,17 +1069,16 @@ impl<S: LocalStore> WeftService<S> {
         Ok(true)
     }
 
-    /// Commits pending edits of a live document without writing it to disk: live sync sends
-    /// them at once and `persist_live` writes them on its timer, so typing does not rewrite
-    /// the whole document every tenth of a second. Returns true when something was committed.
+    /// Commits pending edits of a live document to memory and the change log: live sync sends
+    /// them at once and `persist_live` writes the document on its timer, so typing does not
+    /// rewrite all of it every tenth of a second. Returns true when something was committed.
     pub fn commit_live(&mut self, doc_id: DocumentId) -> Result<bool, WeftError> {
         let (_, actor) = self.require_local_profile()?;
         let doc = self.ensure_active_doc_mut(doc_id, actor)?;
         if doc.pending_ops() == 0 {
             return Ok(false);
         }
-        doc.flush_commit()?;
-        self.live_dirty.insert(doc_id);
+        self.log_unsaved_edits(doc_id)?;
         Ok(true)
     }
 
@@ -1284,6 +1290,14 @@ impl<S: LocalStore> WeftService<S> {
     }
 }
 
+/// Writes a document to disk, and notes that it is there.
+fn save_doc<S: LocalStore>(store: &S, doc: &mut WeftDocument) -> Result<(), WeftError> {
+    let bytes = doc.save();
+    store.save_doc_bytes(&doc.doc_id(), &bytes)?;
+    doc.mark_saved();
+    Ok(())
+}
+
 fn parse_actor_id(hex: &str) -> Result<ActorId, WeftError> {
     ActorId::from_str(hex).map_err(|e| WeftError::PersistenceError {
         operation: "load_local_profile".to_string(),
@@ -1299,4 +1313,62 @@ fn same_head_set(a: &[ChangeHash], b: &[ChangeHash]) -> bool {
     let sa: BTreeSet<ChangeHash> = a.iter().copied().collect();
     let sb: BTreeSet<ChangeHash> = b.iter().copied().collect();
     sa == sb
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::memory_store::InMemoryStore;
+
+    /// After a panic, a document that cannot be rebuilt from memory is read from disk again. What
+    /// was sent before that must still be there, or the next edit would reuse its number.
+    #[test]
+    fn a_document_reloaded_after_a_panic_still_syncs() {
+        let service = |name: &str| {
+            let mut svc = WeftService::new(InMemoryStore::new()).expect("service");
+            svc.set_local_profile(name.into()).expect("profile");
+            svc
+        };
+        fn sync(
+            a: &mut WeftService<InMemoryStore>,
+            b: &mut WeftService<InMemoryStore>,
+            doc_id: DocumentId,
+        ) -> Result<(), WeftError> {
+            let mut a_state = automerge::sync::State::new();
+            let mut b_state = automerge::sync::State::new();
+            for _ in 0..16 {
+                if let Some(msg) = a.live_generate(doc_id, &mut a_state)? {
+                    b.live_receive(doc_id, &mut b_state, &msg)?;
+                }
+                if let Some(msg) = b.live_generate(doc_id, &mut b_state)? {
+                    a.live_receive(doc_id, &mut a_state, &msg)?;
+                }
+            }
+            Ok(())
+        }
+
+        let (mut avery, mut noor) = (service("Avery"), service("Noor"));
+        let doc_id = avery.create_document("Plan").expect("create");
+        noor.prepare_live_doc(doc_id).expect("prepare");
+        sync(&mut avery, &mut noor, doc_id).expect("join");
+        noor.complete_live_join(doc_id).expect("join");
+
+        let first = avery
+            .add_node(doc_id, None, "Catering".into(), String::new(), None)
+            .expect("node");
+        avery.commit_live(doc_id).expect("commit");
+        sync(&mut avery, &mut noor, doc_id).expect("sent");
+
+        // What `recover_after_panic` does when a document does not survive the check.
+        avery.drop_from_memory(doc_id);
+        let second = avery
+            .add_node(doc_id, None, "Venue".into(), String::new(), None)
+            .expect("node");
+        avery.commit_live(doc_id).expect("commit");
+        sync(&mut avery, &mut noor, doc_id).expect("the two copies still sync");
+        for svc in [&avery, &noor] {
+            let tree = svc.project_tree(doc_id, None).expect("tree");
+            assert!(tree.nodes.contains_key(&first) && tree.nodes.contains_key(&second));
+        }
+    }
 }

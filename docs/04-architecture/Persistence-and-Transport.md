@@ -51,6 +51,7 @@ Platform user-data directory discovery (e.g., via Tauri path resolution) occurs 
 └── docs/
     └── <doc_id_uuid>/                        # Isolated per DocumentId (`FR-004`, `AC-004`)
         ├── doc.automerge                     # Raw automerge::AutoCommit::save() columnar binary bytes
+        ├── changes.log                       # Edits made since doc.automerge was written (§2.4); absent or empty most of the time
         ├── last_seen.json                    # JSON map: { "<local_user_id_uuid>": ["<change_hash_hex>", ...] }
         └── sync_states/
             └── <peer_key_hex>.bin            # Raw automerge::sync::State::encode() bytes (live links use peer key `live:<endpoint_id>`, Stage 6f)
@@ -68,7 +69,7 @@ Platform user-data directory discovery (e.g., via Tauri path resolution) occurs 
 
 ### 2.1 Atomic Temp-File + `sync_all` + Close-Before-Rename Protocol
 
-Every `LocalStore` write (`save_doc_bytes`, `save_last_seen`, `save_sync_state`, `save_local_profile`) and desktop `.weft` export executes a strict 8-step sequence:
+Every `LocalStore` write except the change log's (§2.4) (`save_doc_bytes`, `save_last_seen`, `save_sync_state`, `save_local_profile`) and desktop `.weft` export executes a strict 8-step sequence:
 
 1. **Ensure Directory:** `std::fs::create_dir_all(parent_dir)`.
 2. **Create Same-Directory Temp File:** Open `<target_name>.tmp.<pid>.<atomic_counter>` inside the exact same directory (ensuring rename stays on one filesystem volume) using `OpenOptions::new().write(true).create_new(true)`.
@@ -105,9 +106,9 @@ flowchart TD
 
 `FsLocalStore::delete_document` uses one directory rename as its commit point:
 
-1. Under the store write lock, rename `docs/<doc_id>/` to `docs/<doc_id>.deleting.<pid>.<counter>/` with the same bounded Windows `PermissionDenied` retry as file renames (§2.1 step 6). `list_document_ids` only accepts bare UUID directory names, and `load_doc_bytes(doc_id)` finds nothing, so the document is gone for every reader from here on.
+1. Under the store write lock, wait for a running flush and close the change log (Windows does not rename a directory with an open file in it), then rename `docs/<doc_id>/` to `docs/<doc_id>.deleting.<pid>.<counter>/` with the same bounded Windows `PermissionDenied` retry as file renames (§2.1 step 6). `list_document_ids` only accepts bare UUID directory names, and `load_doc_bytes(doc_id)` finds nothing, so the document is gone for every reader from here on.
 2. Under `#[cfg(unix)]`, sync `docs/` so the rename is durable.
-3. Best-effort `remove_dir_all` of the renamed directory (`doc.automerge`, `last_seen.json` for every local user, every `sync_states/*.bin`). A leftover is removed by the §2.1 step 8 sweep.
+3. Best-effort `remove_dir_all` of the renamed directory (`doc.automerge`, `changes.log`, `last_seen.json` for every local user, every `sync_states/*.bin`). A leftover is removed by the §2.1 step 8 sweep.
 
 | Interruption point | State after restart |
 |---|---|
@@ -116,6 +117,31 @@ flowchart TD
 | After step 3 | Document absent; nothing to sweep. |
 
 Deleting an absent document at store level succeeds. `InMemoryStore::delete_document` removes the bytes, every `last_seen` entry and every `sync_state` entry for the id. Verified by `crates/weft-core/tests/document_lifecycle_tests.rs` (`TEST-052`).
+
+### 2.4 Change Log (`changes.log`, Stage 6f, [[ADR-0011-Live-Collaboration-over-iroh]] §9)
+
+An edit must be on disk before a collaborator receives it, and rewriting `doc.automerge` for every tenth of a second of typing would be too slow. `LocalStore::append_doc_changes(doc_id, changes)` adds encoded Automerge changes to `docs/<doc_id>/changes.log` instead, and `LocalStore::flush_doc_changes(doc_id)` waits until they survive a power loss.
+
+| Bytes | Field |
+|---|---|
+| 4 | `WFL1` |
+| 8 | Id of the `doc.automerge` this log extends: FNV-1a 64 of its first 64 bytes and its length. Automerge begins a saved document with a checksum of the rest, so a different document gets a different id |
+| 4 + 8 + n, repeated | One record: length of the changes (unsigned big-endian, not zero), their FNV-1a 64, the changes |
+
+- **Write:** `WeftService::log_unsaved_edits` runs before every sync message is generated and on `commit_live`. If a local edit is not on disk, it appends everything since the last write as one record. The file stays open between appends.
+- **Flush:** `LiveNode`'s link writers and `ServiceSyncSession::generate_next_message` call `flush_doc_changes` before a message leaves, without the service lock. On Windows this also flushes a `doc.automerge` that was replaced since the last flush, because a rename there is not durable by itself; on Unix the directory sync of §2.1 does that.
+- **Read:** `load_doc_bytes` returns `doc.automerge` followed by the logged changes, which `AutoCommit::load` accepts as one document. Reading stops at the first record that is cut short or fails its checksum, and the next append writes over it. Such a record was never sent, because sending waits for the flush.
+- **Reset:** `save_doc_bytes` empties the log after its rename. A crash in between leaves a log with the previous document's id. It is ignored, as the new document holds its changes. So is a log left behind when another build rewrote the document.
+- **Failure:** an append or flush that fails returns `PersistenceError`, and nothing is sent.
+
+| Interruption point | State after restart |
+|---|---|
+| Before the append | The edit is lost here, and no one has it. |
+| After the append, before the flush | Kept if only Weft crashed. After a power loss it may be gone, and no one has it. |
+| After the flush, sent or not | Kept, and the copies still sync. |
+| Between the rename and emptying the log | Kept in `doc.automerge`; the log is ignored. |
+
+Verified by the unit tests in `crates/weft-core/src/change_log.rs`, `crates/weft-core/tests/live_crash_tests.rs` (`TEST-060`) and `crates/weft-sync/tests/live_tests.rs` (`TEST-061`). They simulate crashes by dropping the service and damaging files; no test cuts the power.
 
 ---
 
@@ -205,7 +231,7 @@ Cross-platform verification targets (`Windows`, `macOS`, `Linux` per `NFR-009`, 
 
 - `live/identity.key`, `live/port` and `live/rooms.json` (§1) are written with a temp-file-and-rename pattern. `rooms.json` holds the room secret of each live or stopped session in plain form: confidentiality at rest relies on the OS account, as for every other workspace file (`NFR-013`, [[Known-Limitations]]).
 - `rooms.json` records carry `live` (resumed at the next start), `invited_by` (endpoint id and name of who gave the code) and `expired` (that code was replaced) since `2026-12-22`; a record without them loads as a live session started here. A record is removed when its document is deleted.
-- A live document's bytes and its links' `sync::State`s use the ordinary `docs/<doc_id>/` files. Live commits are kept in memory and written once a second when the document changed; a crash loses at most that second of local typing on this computer, and collaborators already hold whatever was sent.
+- A live document's bytes and its links' `sync::State`s use the ordinary `docs/<doc_id>/` files. Live commits go to the change log every 100 ms, before they are sent (§2.4), and the whole document is written once a second when it changed. A crash of Weft loses about the last tenth of a second of typing; a power loss may take the last few seconds when no one was linked. Neither can lose an edit that a collaborator received.
 - A join stages the document in memory and writes nothing until `complete_live_join`; a failed or refused join leaves no `docs/<doc_id>/` directory.
 - `.weft` export is unchanged and never includes live secrets or `live/` files.
 
