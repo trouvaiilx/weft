@@ -421,6 +421,27 @@ export const weftClient = {
     return getCurrentWindow().isMaximized();
   },
 
+  async isWindowFullScreen(): Promise<boolean> {
+    if (!isTauriRuntime()) return document.fullscreenElement != null;
+    return getCurrentWindow().isFullscreen();
+  },
+
+  /** Fills the screen, or stops filling it; resolves to which it did. */
+  async toggleFullScreen(): Promise<boolean> {
+    if (!isTauriRuntime()) {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        return false;
+      }
+      await document.documentElement.requestFullscreen();
+      return true;
+    }
+    const win = getCurrentWindow();
+    const next = !(await win.isFullscreen());
+    await win.setFullscreen(next);
+    return next;
+  },
+
   async closeWindow(): Promise<void> {
     if (!isTauriRuntime()) return;
     await getCurrentWindow().close();
@@ -441,7 +462,10 @@ export const weftClient = {
   },
 
   async onWindowResized(callback: () => void): Promise<() => void> {
-    if (!isTauriRuntime()) return () => {};
+    if (!isTauriRuntime()) {
+      document.addEventListener("fullscreenchange", callback);
+      return () => document.removeEventListener("fullscreenchange", callback);
+    }
     return getCurrentWindow().onResized(() => {
       callback();
     });

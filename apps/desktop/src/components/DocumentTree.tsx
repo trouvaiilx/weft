@@ -196,7 +196,8 @@ export function DocumentTree({
 
   function handleKeyDown(event: KeyboardEvent<HTMLLIElement>, nodeId: NodeId) {
     const node = tree.nodes[nodeId];
-    if (!node) return;
+    // Alt with an arrow goes back, forward or to the next section, from here too.
+    if (!node || event.altKey) return;
 
     const currentIdx = visibleNodeIds.indexOf(nodeId);
 

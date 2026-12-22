@@ -8,6 +8,7 @@ import {
   type MenuEntry,
 } from "../components/ContextMenu";
 import { CLOSE_PANE_SHORTCUT, DIGEST_SHORTCUT } from "../shortcuts";
+import { useDragRegion } from "../useAppWindow";
 import type { DocumentId, NodeId, ProjectedTree } from "../types/ipc";
 import { usePaneDomId } from "./paneDom";
 
@@ -75,7 +76,7 @@ export function PaneHeader({
 }: PaneHeaderProps) {
   const domId = usePaneDomId();
   const { openMenu, openOwner } = useContextMenu();
-  const dragRegion = dragsWindow ? "" : undefined;
+  const dragRegion = useDragRegion(dragsWindow);
   const menuOwner = domId("pane-menu");
   const steps = useMemo(() => pathTo(tree, selectedNodeId), [tree, selectedNodeId]);
 

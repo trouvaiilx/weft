@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import { findOccurrences } from "../find";
 
 /**
@@ -37,7 +37,8 @@ export function FieldHighlights({
     return () => field.removeEventListener("scroll", sync);
   }, [fieldRef]);
 
-  useLayoutEffect(() => {
+  // Passive, so it comes after the pane puts the section's own scroll back.
+  useEffect(() => {
     if (current === null) return;
     const mirror = mirrorRef.current;
     const field = fieldRef.current;

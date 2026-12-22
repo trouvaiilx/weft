@@ -1,4 +1,10 @@
-import { memo, useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  memo,
+  useEffect,
+  useRef,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+} from "react";
 import type { EditorCommand } from "../App";
 import type { MenuEntry } from "../components/ContextMenu";
 import { FindBar, useDocumentFind } from "../components/FindBar";
@@ -127,6 +133,8 @@ interface WorkspacePaneProps {
   digestWidth: number | null;
   digestCommand: DigestCommand | null;
   editorCommand: EditorCommand | null;
+  /** What was last searched for, in any pane. */
+  lastSearch: RefObject<string>;
   actions: PaneActions;
 }
 
@@ -146,6 +154,7 @@ export const WorkspacePane = memo(function WorkspacePane({
   digestWidth,
   digestCommand,
   editorCommand,
+  lastSearch,
   actions,
 }: WorkspacePaneProps) {
   const paneId = pane.id;
@@ -161,6 +170,7 @@ export const WorkspacePane = memo(function WorkspacePane({
     selectedNodeId,
     paneId,
     enabled: focused && !inert && docId !== null,
+    lastSearch,
     onReveal: reveal,
   });
 
