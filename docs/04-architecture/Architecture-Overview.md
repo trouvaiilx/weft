@@ -2,7 +2,7 @@
 title: Architecture Overview
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-21
+updated: 2026-12-22
 tags:
   - weft
   - stage-3
@@ -27,11 +27,12 @@ related:
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
   - "[[ADR-0011-Live-Collaboration-over-iroh]]"
+  - "[[ADR-0012-Split-View-Panes]]"
 ---
 
 # Architecture Overview
 
-> **Status:** `Proposed` (Establishes Stage 3 layered software architecture realizing `OBJ-2`–`OBJ-5`, [[Functional-Requirements]] `FR-001`..`FR-046`, and [[Non-Functional-Requirements]] `NFR-001`..`NFR-015`; specific internal algorithms and backends are finalized in Stage 3b ADRs `ADR-0002`–`ADR-0008` and Stage 3d subsystem specs, with `ADR-0009`–`ADR-0011` added in Stages 6d–6f.)
+> **Status:** `Proposed` (Establishes Stage 3 layered software architecture realizing `OBJ-2`–`OBJ-5`, [[Functional-Requirements]] `FR-001`..`FR-047`, and [[Non-Functional-Requirements]] `NFR-001`..`NFR-015`; specific internal algorithms and backends are finalized in Stage 3b ADRs `ADR-0002`–`ADR-0008` and Stage 3d subsystem specs, with `ADR-0009`–`ADR-0011` added in Stages 6d–6f.)
 
 Weft implements a **review-oriented, offline-first synchronization layer** for hierarchical text documents (plain, or natively formatted with Automerge marks and block markers since Stage 6e) in Rust on top of `automerge 0.12.0` (`[SRC-17]`). Its central architectural constraint is keeping every document model, CRDT wrapper, deterministic tree projection, semantic diff engine, and personal `last_seen_heads` review tracker inside a pure, UI-independent Rust core (`weft-core`), while isolating LAN peer transport (`weft-sync`), automated evaluation (`weft-eval`), and the cross-platform Tauri desktop shell (`apps/desktop`) into outer adapter and presentation layers ([[2026-12-09-weft-design]] §5.8).
 
@@ -163,3 +164,4 @@ Stage 3 resolves open architectural questions (`OQ-01`..`OQ-04`, `OQ-06`..`OQ-08
 | Stage 6d: document rename attribution, local-only delete & re-sync behaviour (`FR-033`, `FR-034`) | [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] | [[Data-Model]], [[Persistence-and-Transport]], [[Review-and-Semantic-Diff-Design]] | `weft-core` (`rename_document`, `delete_document`, `LocalStore`), `apps/desktop` |
 | Stage 6e: section body editor (TipTap on ProseMirror) and native rich text (`FR-006` amended, `FR-035`, `FR-036`) | [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] | [[Data-Model]], [[Component-Design]], [[Review-and-Semantic-Diff-Design]] | `weft-core` (`rich_text`, `edit_node_body_blocks`, `compute_digest`), `apps/desktop` (`edit_node_body_blocks` IPC, `BodyEditor`, `FormatToolbar`, `LinkEditor`, `richText.ts`, `links.ts`, Tauri Opener plugin) |
 | Stage 6f: opt-in live collaboration over LAN and internet, invites, presence, base-aware body writes, inbound-sync refresh (`FR-037`..`FR-046`, `NFR-013`..`NFR-015`) | [[ADR-0011-Live-Collaboration-over-iroh]] | [[Synchronization-Design]] §6, [[Persistence-and-Transport]] §7, [[Component-Design]], [[Identity-and-Attribution]] §7 | `weft-sync` (`live`), `weft-core` (live steps, `merge_body_blocks`), `apps/desktop` (`LiveHub`, `EventBridge`, live UI) |
+| Split view: up to four independent panes, read-only document views, per-document live refresh (`FR-047`) | [[ADR-0012-Split-View-Panes]] | [[Component-Design]] | `apps/desktop` (`src/panes`, `get_document_view` IPC) |

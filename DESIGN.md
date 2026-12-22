@@ -394,7 +394,7 @@ One curve, `cubic-bezier(0.22, 1, 0.36, 1)`. Feedback `140ms`; menus, popovers, 
 - **Theme droplet:** a theme change is a View Transition. The new theme's snapshot is revealed through a radial mask centred on the click (the control's centre for keyboard use), `820ms` on `cubic-bezier(0.16, 1, 0.3, 1)`: a fast impact, then a long settle. The mask's soft edge is the outer `18%` of the radius, so it widens as it spreads, like a ripple. Where View Transitions are missing, or motion is reduced, the theme switches at once.
 - **Exits:** every menu, dialog and modal leaves the way it came, faster (`120ms`): menus shrink back towards the corner they opened from (`0.97`), dialogs drop `4px` to `0.98` and fade while the backdrop fades, and the review drawer slides `16px` right before the editor takes its room (it slides back in over `280ms`). The closing surface is inert, and focus returns and the workspace frees the moment closing starts, so nothing waits on the animation; reopening mid-exit starts afresh. `Presence` keeps the surface mounted until its `*-out` keyframes end, with a `400ms` cap.
 - **Checkpoint saved:** saving a rationale checkpoint pops a green `Checkpoint saved` pill in beside the button (`360ms`: rises `4px`, overshoots to `1.04`, settles), draws its tick (`320ms`, after `140ms`) and rings the rationale panel's edge once in the success border colour (`900ms`). The pill holds for `2.6s`, then leaves through `Presence` (`120ms` fade and lift). Saving again restarts it. The status region it sits in stays mounted, so screen readers hear each save.
-- **Reduced motion:** Settings → Accessibility → Motion (`System`, `Reduced`, `Full`). Reduced, or `System` with the OS reducing motion, makes every transition instant.
+- **Reduced motion:** Settings → Accessibility → Motion (`System`, `Reduced`, `Full`). Reduced, or `System` with the OS reducing motion, turns transitions off and makes animations instant (`1ms`, so those that are waited for still end). Never give transitions a short duration instead: it applies to every property, and a size read right after a change is then the old one.
 
 ## Components
 
@@ -496,7 +496,7 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
 - **Zoom:** `Ctrl` + scroll (and touchpad pinch), `Ctrl` `=` / `-` / `0`, or the Settings select. Steps `67`–`200%`. A transient pill under the top row shows the level with `Reset`. It stays mounted while zooming: it eases in on the first step (`160ms`), the number changes in place, and it eases out `1.6s` after the last step (`140ms`); hovering or focusing it holds it open. Page zoom scales the whole webview, so the pill counter-scales by the level actually applied and keeps one size at every zoom; its offset follows the top row. The level sits in a fixed `4ch` mono slot and `Reset` dims at `100%` rather than disappearing, so the pill never changes width.
 
 ### Split view
-- **Panes:** up to four, side by side, stacked, or nested in any mix. A new pane takes half of the one it splits; panes in the same row or column share it evenly until a divider is moved. A pane is never made smaller than `280×200px`; when there is no room, splitting is refused with a reason instead of squeezing the text.
+- **Panes:** up to four, side by side, stacked, or nested in any mix. A new pane takes half of the one it splits; panes in the same row or column share it evenly until a divider is moved. A pane is never made smaller than `280×200px`; when there is no room, splitting is refused instead of squeezing the text. The menu item says why; a refused shortcut shows the reason under the header for `3.2s` (`.shell-note`).
 - **Each pane is its own view:** document, section, expanded outline rows, scroll position, Back and Forward history, find bar, and whether its digest is open. Two panes may show the same document; an edit in one shows in the other at once. The sidebar's outline always belongs to the focused pane.
 - **Focus:** with several panes, the focused one has its document name in primary ink over a `1px` accent line at the foot of its header; the others' names are muted. A single pane has neither, and no close button. Pressing or tabbing into a pane focuses it; `Ctrl+1` to `Ctrl+4` go to it in reading order.
 - **Dividers:** a hairline (`--border-strong`) in a `9px` hit strip, with the same hover, drag and focus treatment as the panel splitters. Drag, or focus and use the arrows (`Shift` for larger steps); `Enter` or a double-click makes the two sides even; `Esc` cancels a drag.
@@ -537,7 +537,8 @@ Changed outline rows carry `4px` stacked facet pips in an `8px` slot; the matchi
 ### Do
 - **Do** keep resting surfaces neutral and let colour come only from the thread and status.
 - **Do** give every right-clickable or `⋯` target the same menu, reachable by mouse, `Shift+F10` and the Menu key.
-- **Do** keep inputs and standard buttons at `32px` side by side, and truncate labels on the inner text span.
+- **Do** size controls with `--control-sm`, `-md` or `-lg` (`24px`, `28px`, `32px`), space on the `4px` grid, and truncate labels on the inner text span.
+- **Do** give everything a drag can do a menu entry and a shortcut, and show where a drop will land before it lands.
 - **Do** omit the drawer, counts and pips entirely in `SilentMerge` while keeping editing and LAN sync identical.
 - **Do** let collaborators' carets fade when idle and keep presence out of the document, its undo history and documents that are not live.
 - **Do** keep text and badges at ≥ 4.5:1 in both themes and pair every hue with a word.
@@ -548,4 +549,5 @@ Changed outline rows carry `4px` stacked facet pips in an `8px` slot; the matchi
 - **Don't** let the browser's own context menu appear in the app.
 - **Don't** add eyebrow labels, gradient text, decorative side stripes on cards, or monospace prose.
 - **Don't** show `Open document` after LAN sync unless `syncOutcome.new_heads.length > 0`, and never show `last_parent_id` alone in `TombstoneModal` when `entry.current_path` gives the full trail.
+- **Don't** remount or re-render an editor because another pane changed, and **don't** squeeze a pane under `280×200px`: refuse the split and say why.
 - **Don't** perform CRDT operations, tree projection, ordering or diff computation in TypeScript; that truth lives in `weft-core` and `weft-sync`.

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-21T12:00:00Z",
+  "generatedAt": "2026-12-22T12:00:00Z",
   "title": "Design System: Weft Desktop",
   "seededFrom": {
     "seed": "seed:21027340773bf123",
@@ -185,11 +185,11 @@
       },
       "title": {
         "displayName": "Dialog Title",
-        "purpose": "Modal headers and empty-state headings."
+        "purpose": "Empty states and page-level titles (18px); dialog and group titles use the 16px heading step."
       },
       "section-heading": {
         "displayName": "Pane Heading",
-        "purpose": "Review digest, LAN sections and the rationale checkpoint."
+        "purpose": "Review digest, LAN sections and the rationale checkpoint (13px/600)."
       },
       "body": {
         "displayName": "UI Body",
@@ -285,9 +285,14 @@
         "purpose": "Theme change: View Transition whose new snapshot is revealed by a radial mask growing from the click point, soft edge = outer 18% of the radius. Instant when motion is reduced or View Transitions are unavailable."
       },
       {
+        "name": "drop-target",
+        "value": "180ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Split view: one drop indicator slides from region to region; it never disappears and reappears. Panes themselves change size at once."
+      },
+      {
         "name": "reduced",
         "value": "1ms",
-        "purpose": "Settings → Accessibility → Motion: Reduced (or System with the OS reducing motion) makes every animation and transition instant via data-motion=\"reduce\"."
+        "purpose": "Settings → Accessibility → Motion: Reduced (or System with the OS reducing motion) turns transitions off and makes every animation instant via data-motion=\"reduce\"."
       }
     ],
     "breakpoints": [
@@ -300,6 +305,16 @@
         "name": "compact-height",
         "value": "max-height: 760px",
         "purpose": "Tighter editor padding and a 32vh body minimum so the checkpoint stays above the fold at 1024x700."
+      },
+      {
+        "name": "pane-narrow",
+        "value": "container pane (max-width: 420px)",
+        "purpose": "A pane header keeps the path, digest switch, grip and closing; the idle save tick and Go live step aside. Errors and live sessions never do."
+      },
+      {
+        "name": "editor-narrow",
+        "value": "container editor (max-width: 620px)",
+        "purpose": "The structure toolbar keeps its icons and drops the words; under 480px the Parent label goes too."
       }
     ]
   },
@@ -372,9 +387,25 @@
       "name": "Panel Resize Handle",
       "kind": "separator",
       "refersTo": "panel-resizer",
-      "description": "WAI-ARIA window splitter, one on the left sidebar's right edge (Resize sidebar, 200–480px, weft.sidebarWidth) and one on the open review digest's left edge (Resize review digest, 280–560px, weft.drawerWidth). An 8px hit strip with the col-resize cursor and a 2px neutral line after 150ms of hover (teal for keyboard focus). Drag, arrow keys towards or away from the panel (Shift for 64px), Home/End, double-click to reset; the editor keeps at least 400px in narrow windows.",
+      "description": "WAI-ARIA window splitter, one on the left sidebar's right edge (Resize sidebar, 200–480px, weft.sidebarWidth) and one on each open review digest's left edge (Resize review digest, 280–560px, weft.drawerWidth; one width for every pane). The dividers between split view panes look and work the same, in a 9px strip that also runs horizontally; Enter or a double-click makes both sides even. An 8px hit strip with the col-resize cursor and a 2px neutral line after 150ms of hover (teal for keyboard focus). Drag, arrow keys towards or away from the panel (Shift for 64px), Home/End, double-click to reset; the editor keeps at least 400px in narrow windows.",
       "html": "<div class=\"ds-split\"><div class=\"ds-split-side\">Documents</div><div class=\"ds-split-handle\" role=\"separator\" aria-orientation=\"vertical\" aria-label=\"Resize sidebar\" aria-valuenow=\"264\" aria-valuemin=\"200\" aria-valuemax=\"480\" tabindex=\"0\"></div><div class=\"ds-split-main\">Editor</div></div>",
       "css": ".ds-split { position: relative; display: grid; grid-template-columns: 160px 1fr; width: 360px; height: 120px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border-subtle, #e7e7e7); font: 500 13px var(--font-sans, \"Segoe UI\", sans-serif); color: var(--ink-secondary, #525252); } .ds-split-side { padding: 12px; background: var(--chrome-bg, #f7f7f7); border-right: 1px solid var(--border-subtle, #e7e7e7); } .ds-split-main { padding: 12px; background: var(--editor-bg, #ffffff); } .ds-split-handle { position: absolute; top: 0; bottom: 0; left: 156px; width: 8px; cursor: col-resize; outline: none; } .ds-split-handle::after { content: \"\"; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-split-handle:hover::after { background: var(--border-selected, #a3a3a3); transition-delay: 150ms; } .ds-split-handle:focus-visible::after { background: var(--focus-ring, #0f766e); }"
+    },
+    {
+      "name": "Pane Header",
+      "kind": "toolbar",
+      "refersTo": "pane-header",
+      "description": "The 40px bar over every editor pane, and the window's drag handle. Holds the path (document, then sections; the middle folds first), save state, live control, digest switch and count. A single pane ends with the Split view button. With several, it starts with a six-dot grip (drag to move the pane, click for its menu) and ends with Close pane; the focused pane has its document name in primary ink over a 1px accent line, the others are muted.",
+      "html": "<div class=\"ds-pane-header\"><span class=\"ds-pane-grip\" aria-hidden=\"true\">⠿</span><span class=\"ds-pane-doc\">Campus Hackathon Plan</span><span class=\"ds-pane-step\">› Logistics › 3.1 Catering</span><span class=\"ds-pane-spacer\"></span><button type=\"button\" class=\"ds-pane-btn\" aria-label=\"Close pane\">✕</button></div>",
+      "css": ".ds-pane-header { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px; border-bottom: 1px solid var(--accent, #0f766e); background: var(--editor-bg, #ffffff); font: 400 13px var(--font-sans, \"Segoe UI\", sans-serif); color: var(--ink-muted, #666666); } .ds-pane-doc { font-weight: 500; color: var(--ink-primary, #171717); } .ds-pane-grip { width: 28px; text-align: center; cursor: grab; } .ds-pane-spacer { flex: 1; } .ds-pane-btn { width: 28px; height: 28px; border: none; border-radius: 6px; background: transparent; color: var(--ink-secondary, #525252); cursor: pointer; } .ds-pane-btn:hover { background: var(--surface-hover, rgba(0, 0, 0, 0.045)); } .ds-pane-btn:focus-visible { outline: 2px solid var(--focus-ring, #0f766e); outline-offset: -2px; }"
+    },
+    {
+      "name": "Split Drop Target",
+      "kind": "overlay",
+      "refersTo": "drop-indicator",
+      "description": "While a document, section or pane is dragged: a 72px dashed square waits in the middle of every pane that can take it, and once the pointer is over a pane one rounded outline (1.5px --drop-edge, --drop-fill) shows exactly where the item will open. The nearest side splits, the middle opens in place or swaps two panes. One element slides between regions (180ms). A chip beside the pointer names the item and what letting go would do; the source row stays in place, emptied, with a dashed outline.",
+      "html": "<div class=\"ds-drop\"><div class=\"ds-drop-target\"></div><div class=\"ds-drop-chip\">3.1 Catering <strong>Split</strong></div></div>",
+      "css": ".ds-drop { position: relative; width: 360px; height: 160px; border: 1px solid var(--border-subtle, #e7e7e7); background: var(--editor-bg, #ffffff); font: 400 13px var(--font-sans, \"Segoe UI\", sans-serif); } .ds-drop-target { position: absolute; inset: 8px 8px 8px 50%; border: 1.5px solid var(--drop-edge, #0f766e); border-radius: 10px; background: var(--drop-fill, rgba(15, 118, 110, 0.1)); } .ds-drop-chip { position: absolute; left: 150px; top: 64px; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: 8px; background: var(--surface-popover, #ffffff); box-shadow: var(--shadow-popover, 0 0 0 1px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.1)); color: var(--ink-primary, #171717); } .ds-drop-chip strong { font-weight: 500; color: var(--accent, #0f766e); }"
     },
     {
       "name": "Truncation Tooltip",
@@ -469,7 +500,7 @@
     "northStar": "Graphite on paper, colour only as thread",
     "overview": "Weft Desktop is an offline-first outline editor where a small LAN group catches up on who changed what, and why. Its character is calm, exact and accountable. The interface recedes into one neutral graphite ramp, the way established desktop productivity apps do, so the only colour on screen is information: the Weft Provenance Thread that ties a changed outline row to its card in the Review Digest.",
     "keyCharacteristics": [
-      "A three-pane workbench (`WorkspaceSidebar`, `NodeEditor`, collapsible `ReviewDigestPanel`) under a `40px` title bar that sits on the same chrome surface as the sidebar and drawer, not a coloured band.",
+      "A quiet workbench: a sidebar (`WorkspaceSidebar`, collapsible to a `48px` rail) and one to four editor panes, each with its own header, `NodeEditor` and `ReviewDigestPanel`. There is no title bar: the sidebar's top row and the pane header share one `40px` line that drags the window, with the window controls over its right end (macOS keeps its traffic lights at the left).",
       "One neutral ramp in both themes: chrome a step off the page, the page white (light) or `#1a1a1a` (dark), floating layers lifted by shadow.",
       "Primary actions are **ink**: near-black in light, off-white in dark. Teal is the single accent and is spent only on focus, caret, text selection and checked controls.",
       "Seven facet hues follow the diff convention people already read (green added, blue edited, red deleted, then violet rename, amber move, cyan rescued, pink cycle-resolved). Each is always paired with a word.",
@@ -491,7 +522,7 @@
       },
       {
         "name": "The Fixed Scale Rule",
-        "body": "Product type uses fixed pixel sizes; nothing scales fluidly.",
+        "body": "Product type uses seven fixed pixel sizes (11, 12, 13, 14, 16, 18 and 26); nothing scales fluidly, no text goes under 11px, and component styles name a step, never a size.",
         "section": "typography"
       },
       {
@@ -503,7 +534,8 @@
     "dos": [
       "**Do** keep resting surfaces neutral and let colour come only from the thread and status.",
       "**Do** give every right-clickable or `⋯` target the same menu, reachable by mouse, `Shift+F10` and the Menu key.",
-      "**Do** keep inputs and standard buttons at `32px` side by side, and truncate labels on the inner text span.",
+      "**Do** size controls with `--control-sm`, `-md` or `-lg` (`24px`, `28px`, `32px`), space on the `4px` grid, and truncate labels on the inner text span.",
+      "**Do** give everything a drag can do a menu entry and a shortcut, and show where a drop will land before it lands.",
       "**Do** omit the drawer, counts and pips entirely in `SilentMerge` while keeping editing and LAN sync identical.",
       "**Do** keep text and badges at ≥ 4.5:1 in both themes and pair every hue with a word.",
       "**Do** route new reading surfaces through `--font-document` and new chrome through `--font-sans`, so both font choices keep meaning what they say."
@@ -512,6 +544,7 @@
       "**Don't** tint chrome or surfaces with the accent, or fill primary buttons with colour.",
       "**Don't** let the browser's own context menu appear in the app.",
       "**Don't** add eyebrow labels, gradient text, decorative side stripes on cards, or monospace prose.",
+      "**Don't** remount or re-render an editor because another pane changed, and **don't** squeeze a pane under `280×200px`: refuse the split and say why.",
       "**Don't** show `Open document` after LAN sync unless `syncOutcome.new_heads.length > 0`, and never show `last_parent_id` alone in `TombstoneModal` when `entry.current_path` gives the full trail.",
       "**Don't** perform CRDT operations, tree projection, ordering or diff computation in TypeScript; that truth lives in `weft-core` and `weft-sync`."
     ]

@@ -6,7 +6,7 @@ Weft is an offline-first, review-oriented synchronization layer built in Rust on
 
 ## Project Status
 
-- **Current Stage:** Stage 6 implementation is complete (the Rust crates and the desktop app, including document rename and local delete), followed by a UX polish pass and Stage 6e: section text with basic formatting (headings, lists, quotes, bold, italic, strikethrough, code and links that open in your browser on Ctrl+click), stored and synced as Automerge marks and reviewed as part of an edit. Stage 6f (not yet tried between two real computers) adds opt-in live collaboration over the local network and the internet: invite people with a code, see their cursors with first names, who is here and where, and their changes as they type; it also fixes a bug where a colleague's sync did not show up in your review drawer until you synced back. Stage 7, the evaluation, is next. See [docs/00-Home.md](docs/00-Home.md) for details.
+- **Current Stage:** Stage 6 implementation is complete (the Rust crates and the desktop app, including document rename and local delete), followed by a UX polish pass and Stage 6e: section text with basic formatting (headings, lists, quotes, bold, italic, strikethrough, code and links that open in your browser on Ctrl+click), stored and synced as Automerge marks and reviewed as part of an edit. Stage 6f (not yet tried between two real computers) adds opt-in live collaboration over the local network and the internet: invite people with a code, see their cursors with first names, who is here and where, and their changes as they type; it also fixes a bug where a colleague's sync did not show up in your review drawer until you synced back. The interface has since been overhauled, with a split view for working in up to four sections or documents at once. Stage 7, the evaluation, is next. See [docs/00-Home.md](docs/00-Home.md) for details.
 - **Context:** BIT304 Final Year Project I (`E2400077`, `E2400067`, `E2400072`)
 
 ## Repository Layout
@@ -64,12 +64,22 @@ A document can't be imported twice on the same computer. To start over, delete i
 
 Live collaboration is optional and per document; LAN Sync above keeps working as before.
 
-1. Open a document and choose **Go live** above the text (or **Go live…** in the document's menu). Copy the invite code and send it to the people you want to work with. Anyone with the code can join and edit, on the same network or elsewhere on the internet, until you choose **New invite…**.
+1. Open a document and choose **Go live** at the top of its pane (or **Go live…** in the document's menu). Copy the invite code and send it to the people you want to work with. Anyone with the code can join and edit, on the same network or elsewhere on the internet, until you choose **New invite…**.
 2. Each of them, on a Weft with live collaboration and a display name set, chooses **Join a live document** in the sidebar, pastes the code and chooses **Join**. Keep Weft open while they join: the code points to your computer. The document is copied to their computer and opens live.
-3. Everyone's changes appear as they type. Collaborators' cursors carry their first name and fade after a few seconds without activity; the outline shows where each person is; the people above the text open a panel with each person's connection (Local network, Direct or Relay), latency, and **Follow**. In Review mode the review drawer fills in on its own, including checkpoint notes.
+3. Everyone's changes appear as they type. Collaborators' cursors carry their first name and fade after a few seconds without activity; the outline shows where each person is; the people at the top of the pane open a panel with each person's connection (Local network, Direct or Relay), latency, and **Follow**. In Review mode the review drawer fills in on its own, including checkpoint notes.
 4. **Stop live** in that panel or the document's menu takes you out; the others stay live, and the document stays on your computer. **Go live** again continues where you left off: same code, and the same people reconnect on their own. No one needs to paste the code twice, unless someone chose **New invite…**, in which case Weft tells you the old code no longer works and who to ask.
 
 When two computers can't reach each other directly, the connection goes through a public relay run by n0, the makers of iroh. The relay forwards encrypted traffic and can't read your documents, but it sees your IP address. Keep a document off live if that matters. Windows may ask whether `weft-desktop` can use the network: allow it.
+
+### Working in several panes
+
+Drag a document or a section from the sidebar onto the left, right, top or bottom of the editor to open it beside what you are reading; drop it in the middle to open it there instead. **Open in Split View** in its right-click or **⋯** menu does the same. You can have up to four panes, side by side, stacked or both.
+
+- Each pane keeps its own document, section, place in the outline and review drawer. Two panes can show the same document; what you type in one appears in the other.
+- Drag the line between panes to resize them (double-click for equal sizes). Drag a pane by the dots at its left end to move it, or click them for its menu.
+- `Ctrl+\` splits right, `Ctrl+Shift+\` down, `Ctrl+1` to `Ctrl+4` go to a pane, `Ctrl+Shift+W` closes one and `Ctrl+Shift+T` brings it back. On macOS use `⌘`.
+
+Your panes come back the next time you open Weft.
 
 ## Checks
 

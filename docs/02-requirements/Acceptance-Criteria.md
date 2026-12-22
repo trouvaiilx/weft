@@ -21,13 +21,14 @@ related:
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
   - "[[ADR-0011-Live-Collaboration-over-iroh]]"
+  - "[[ADR-0012-Split-View-Panes]]"
 ---
 
 # Acceptance Criteria
 
-> **Status:** `Proposed` (Defines concrete `Given / When / Then` observable criteria `AC-001`..`AC-064` covering every requirement in [[Functional-Requirements]] and [[Non-Functional-Requirements]]; specific test cases and evaluation runs bind to these IDs in Stages 5–7.)
+> **Status:** `Proposed` (Defines concrete `Given / When / Then` observable criteria `AC-001`..`AC-065` covering every requirement in [[Functional-Requirements]] and [[Non-Functional-Requirements]]; specific test cases and evaluation runs bind to these IDs in Stages 5–7.)
 
-`AC-001`..`AC-032` verify `FR-001`..`FR-032` respectively; `AC-033`..`AC-044` verify `NFR-001`..`NFR-012` respectively. Stage 6d added `AC-045` and `AC-046` (verifying `FR-033`) and `AC-047` (verifying `FR-034`). Stage 6e amended `AC-006` and added `AC-048`..`AC-050` (verifying `FR-035`) and `AC-051` (verifying `FR-036`). Stage 6f added `AC-052`..`AC-061` (verifying `FR-037`..`FR-046` respectively) and `AC-062`..`AC-064` (verifying `NFR-013`..`NFR-015` respectively).
+`AC-001`..`AC-032` verify `FR-001`..`FR-032` respectively; `AC-033`..`AC-044` verify `NFR-001`..`NFR-012` respectively. Stage 6d added `AC-045` and `AC-046` (verifying `FR-033`) and `AC-047` (verifying `FR-034`). Stage 6e amended `AC-006` and added `AC-048`..`AC-050` (verifying `FR-035`) and `AC-051` (verifying `FR-036`). Stage 6f added `AC-052`..`AC-061` (verifying `FR-037`..`FR-046` respectively) and `AC-062`..`AC-064` (verifying `NFR-013`..`NFR-015` respectively). The interface overhaul of `2026-12-22` added `AC-065` (verifying `FR-047`).
 
 ---
 
@@ -561,3 +562,15 @@ related:
 - **When:** Traffic, CPU and memory are recorded per member, and the frontend's render and IPC calls are counted.
 - **Then:** Each change is sent once per link and not forwarded; an idle room sends one heads frame per link every 5 seconds and presence only on change; the frontend fetches the projected tree per incoming change, computes the digest only after changes pause and only in `Review`, and re-renders outline rows only on section or typing changes; documents that are not live do no live work; the Stage 7 report gives the recorded figures without a threshold fixed before measurement.
 - **Verification Mode:** `apps/desktop` Vitest (`TEST-063`, `TEST-065`) + inspection + Stage 7 measurement ([[Performance-Evaluation]]).
+
+---
+
+## Workspace Layout Criterion (`AC-065`)
+
+### AC-065: Panes Stay Independent, Bounded and Restorable
+
+- **Verifies:** `FR-047` (`UC-052`)
+- **Given:** Two documents, one with unreviewed changes, and one pane open in `Review`.
+- **When:** The user drags a section onto a side of the pane, opens the other document with **Open in Split View**, selects sections, collapses one digest, resizes a digest and a divider, moves and closes panes, tries a fifth pane, cancels a drag with `Esc`, deletes a document that is on screen, and restarts Weft.
+- **Then:** Each new pane appears where the indicator showed it, with the dragged item; selections, expansion, history and open digests differ per pane, and each digest is that of its pane's document; every digest has the same width; an edit shows in the other panes on that document; editors keep their DOM node, caret and undo when other panes change; the fifth pane is refused with a reason; a cancelled drag leaves no trace; panes of the deleted document close; the restart brings the panes back; and in `SilentMerge` the panes are the same without digests.
+- **Verification Mode:** `apps/desktop` Vitest (`TEST-067`..`TEST-069`) + desktop command test (`TEST-069`) + browser preview inspection.
