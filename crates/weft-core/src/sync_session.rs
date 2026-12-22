@@ -1,21 +1,11 @@
 //! Lock-free-over-I/O synchronization session implementing `SyncRoundHandler` (`Synchronization-Design.md`).
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
 use crate::error::WeftError;
 use crate::service::WeftService;
 use crate::traits::{LocalStore, SyncRoundHandler};
 use crate::types::DocumentId;
-
-/// Acquires the `WeftService` mutex transiently, mapping mutex poisoning to `PersistenceError`.
-pub(crate) fn lock_service<S: LocalStore>(
-    service: &Arc<Mutex<WeftService<S>>>,
-) -> Result<MutexGuard<'_, WeftService<S>>, WeftError> {
-    service.lock().map_err(|_| WeftError::PersistenceError {
-        operation: "service_lock".to_string(),
-        detail: "WeftService mutex poisoned".to_string(),
-    })
-}
 
 /// Lock-free-over-I/O sync session handle for outbound and inbound Automerge sync exchanges.
 ///
@@ -73,7 +63,7 @@ impl<S: LocalStore> ServiceSyncSession<S> {
 impl<S: LocalStore> SyncRoundHandler for ServiceSyncSession<S> {
     fn generate_next_message(&mut self) -> Result<Option<Vec<u8>>, WeftError> {
         let msg = {
-            let mut guard = lock_service(&self.service)?;
+            let mut guard = WeftService::lock_shared(&self.service);
             guard.step_sync_generate(self.doc_id, &mut self.sync_state)?
         };
         self.local_quiescent = msg.is_none();
@@ -82,7 +72,7 @@ impl<S: LocalStore> SyncRoundHandler for ServiceSyncSession<S> {
 
     fn receive_message(&mut self, msg_bytes: &[u8]) -> Result<(), WeftError> {
         {
-            let mut guard = lock_service(&self.service)?;
+            let mut guard = WeftService::lock_shared(&self.service);
             guard.step_sync_receive(
                 self.doc_id,
                 &self.peer_key,
@@ -104,7 +94,7 @@ impl<S: LocalStore> SyncRoundHandler for ServiceSyncSession<S> {
             return Ok(self.finalized_heads.clone());
         }
         let heads = {
-            let mut guard = lock_service(&self.service)?;
+            let mut guard = WeftService::lock_shared(&self.service);
             guard.finish_sync_session(
                 self.doc_id,
                 &self.peer_key,
@@ -123,16 +113,14 @@ impl<S: LocalStore> SyncRoundHandler for ServiceSyncSession<S> {
 impl<S: LocalStore> Drop for ServiceSyncSession<S> {
     fn drop(&mut self) {
         if !self.finalized {
-            if let Ok(mut guard) = self.service.lock() {
-                let _ = guard.finish_sync_session(
-                    self.doc_id,
-                    &self.peer_key,
-                    &self.sync_state,
-                    self.is_initial_pull,
-                    self.received_any_payload,
-                    false,
-                );
-            }
+            let _ = WeftService::lock_shared(&self.service).finish_sync_session(
+                self.doc_id,
+                &self.peer_key,
+                &self.sync_state,
+                self.is_initial_pull,
+                self.received_any_payload,
+                false,
+            );
             self.finalized = true;
         }
     }

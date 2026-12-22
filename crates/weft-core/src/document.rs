@@ -1,6 +1,7 @@
 //! Automerge-backed `WeftDocument` wrapper for collaborative hierarchical documents.
 
 use std::collections::VecDeque;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use automerge::sync::SyncDoc;
 use automerge::transaction::Transactable;
@@ -366,14 +367,20 @@ impl WeftDocument {
     }
 
     /// Where a cursor from [`Self::body_cursor`] sits now, as a UTF-16 offset into the body's
-    /// plain projection. `None` when the cursor names a character this replica has not received.
+    /// plain projection; one whose character was deleted sits where it was. `None` when the
+    /// cursor names a character this replica has not received, or one that is not in this body.
+    ///
+    /// The cursor comes from another computer, and Automerge panics instead of failing on one
+    /// that points into a different text. Only reading happens here, so the panic is caught: a
+    /// collaborator's caret must never stop the workspace.
     pub fn resolve_body_cursor(&self, node_id: NodeId, cursor: &str) -> Option<usize> {
         let body_obj = self.body_obj_id(node_id).ok()?;
         let cursor = automerge::Cursor::try_from(cursor).ok()?;
-        let index = self
-            .doc
-            .get_cursor_position(&body_obj, &cursor, None)
-            .ok()?;
+        let index = catch_unwind(AssertUnwindSafe(|| {
+            self.doc.get_cursor_position(&body_obj, &cursor, None)
+        }))
+        .ok()?
+        .ok()?;
         let content = read_body(&self.doc, &body_obj, None).ok()?;
         let lead = usize::from(content.blocks.is_some());
         Some(chars_to_utf16(&content.plain, index.saturating_sub(lead)))
@@ -782,6 +789,19 @@ impl WeftDocument {
         let bytes = self.doc.save();
         self.last_committed_heads = self.doc.get_heads();
         bytes
+    }
+
+    /// This document read back from its own saved form, which replays and checks every change
+    /// in it: how `WeftService::lock_shared` makes sure of a document after a panic. A panic
+    /// while saving or reading counts as failure.
+    pub(crate) fn rebuilt(mut self) -> Option<Self> {
+        catch_unwind(AssertUnwindSafe(move || {
+            let actor = self.doc.get_actor().clone();
+            let bytes = self.save();
+            Self::open_document(self.doc_id, &bytes, actor).ok()
+        }))
+        .ok()
+        .flatten()
     }
 
     /// Generates the next Automerge `sync::Message` bytes for a peer `sync::State`.

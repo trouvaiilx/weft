@@ -4,6 +4,7 @@ use std::str::FromStr;
 use automerge::ChangeHash;
 use serde::{Deserialize, Serialize};
 use weft_core::WeftError;
+use weft_sync::live::{REJECT_BAD_INVITE, REJECT_NOT_LIVE};
 
 /// IPC error payload serialized cleanly to TypeScript without leaking user content or OS paths (`NFR-010`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,6 +157,12 @@ impl From<&WeftError> for IpcError {
                     recoverable: true,
                 }
             }
+            WeftError::ProtocolError(reason) if reason.contains("document not shared") => Self {
+                code: "NotShared".to_string(),
+                message: "This document is not being shared from that computer any more."
+                    .to_string(),
+                recoverable: true,
+            },
             WeftError::ProtocolError(_) => Self {
                 code: "ProtocolError".to_string(),
                 message: "LAN sync protocol error occurred while communicating with the peer."
@@ -262,10 +269,24 @@ pub fn live_error(err: WeftError) -> IpcError {
                 .to_string(),
             recoverable: true,
         },
+        WeftError::ProtocolError(reason) if reason == REJECT_BAD_INVITE => IpcError {
+            code: "LiveCodeExpired".to_string(),
+            message: "This invite code no longer works. Ask the person who sent it for the new \
+                one."
+                .to_string(),
+            recoverable: true,
+        },
+        WeftError::ProtocolError(reason) if reason == REJECT_NOT_LIVE => IpcError {
+            code: "LiveNotLive".to_string(),
+            message: "This document is not live right now. Ask the person who sent the code to \
+                go live, then join again."
+                .to_string(),
+            recoverable: true,
+        },
         WeftError::ProtocolError(_) => IpcError {
             code: "LiveRejected".to_string(),
-            message: "The invite was not accepted. It may have been reset, or the document is \
-                no longer live."
+            message: "The invite was not accepted. Check that everyone has the same version of \
+                Weft."
                 .to_string(),
             recoverable: true,
         },

@@ -61,6 +61,7 @@ import { plainBlocks, projectWrite } from "../richText";
 import { App } from "../App";
 import { previewMock, resetPreviewMock } from "../api/previewMock";
 import { ReviewDigestPanel } from "../components/ReviewDigestPanel";
+import { PEER_REFRESH_MS } from "../components/LanSyncModal";
 import { TombstoneModal } from "../components/TombstoneModal";
 
 function buildRichReviewAndSyncFixture(options?: {
@@ -982,6 +983,54 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
       });
     });
   });
+
+  it("keeps the LAN peer list current without a click, and says when a document is no longer shared (FR-017, FR-018)", async () => {
+    buildRichReviewAndSyncFixture({ studyMode: "Review" });
+    const baseImpl = invokeMock.getMockImplementation()!;
+    let nearby = true;
+    let shared = true;
+    invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "list_discovered_peers" && !nearby) return [];
+      if (cmd === "fetch_peer_catalog" && !shared) return [];
+      if (cmd === "sync_with_peer" && !shared) {
+        throw {
+          code: "NotShared",
+          message: "This document is not being shared from that computer any more.",
+          recoverable: true,
+        };
+      }
+      return baseImpl(cmd, args);
+    });
+    render(<App />);
+    await screen.findByRole("complementary", { name: /review digest/i });
+    fireEvent.click(screen.getByRole("button", { name: /lan sync/i }));
+    const lanDialog = await screen.findByRole("dialog", { name: /lan sync/i });
+    fireEvent.click(within(lanDialog).getByRole("checkbox", { name: /mdns/i }));
+    const bob = { name: /bob workstation/i };
+    await within(lanDialog).findByRole("button", bob);
+
+    // Bob turns discovery off, then on again; nothing is pressed here.
+    const soon = { timeout: PEER_REFRESH_MS + 1_000 };
+    nearby = false;
+    await waitFor(
+      () => expect(within(lanDialog).queryByRole("button", bob)).not.toBeInTheDocument(),
+      soon
+    );
+    nearby = true;
+    fireEvent.click(await within(lanDialog).findByRole("button", bob, soon));
+
+    // Bob stops sharing after the catalog was fetched.
+    fireEvent.click(within(lanDialog).getByRole("button", { name: /fetch catalog/i }));
+    await within(lanDialog).findByText("Peer Research Notes");
+    shared = false;
+    fireEvent.click(within(lanDialog).getByRole("button", { name: /sync peer research notes/i }));
+    const alert = await within(lanDialog).findByRole("alert");
+    expect(alert).toHaveTextContent("No longer shared");
+    expect(alert).toHaveTextContent(/Your copy is unaffected/);
+    await waitFor(() =>
+      expect(within(lanDialog).queryByText("Peer Research Notes")).not.toBeInTheDocument()
+    );
+  }, 15_000);
 
   it("enforces strict port/colon validation, new_heads Open document guard, mDNS race guard, ReviewDigestPanel doc switch guard, Tombstone full path, and previewMock compound flags", async () => {
     // 1. previewMock compound flags: isolated Add/Delete false, multi-facet true

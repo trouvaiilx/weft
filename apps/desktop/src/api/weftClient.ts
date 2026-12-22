@@ -313,9 +313,12 @@ export const weftClient = {
 
   // ---- Live collaboration (Stage 6f) ----
 
-  /** Puts a document live and returns its invite code (`FR-037`). */
-  liveGo(docId: DocumentId): Promise<LiveSession> {
-    return callCommand("live_go", { docId }, () => previewMock.liveGo(docId));
+  /**
+   * Puts a document live (`FR-037`). One that was live before continues that
+   * session, with the same code and people; `fresh` starts a new one instead.
+   */
+  liveGo(docId: DocumentId, fresh = false): Promise<LiveSession> {
+    return callCommand("live_go", { docId, fresh }, () => previewMock.liveGo(docId, fresh));
   },
 
   /** Joins a live document from an invite and opens it (`FR-038`). */

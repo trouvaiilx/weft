@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,8 @@ use crate::live::{EventBridge, LiveHub, LiveOptions};
 
 const DEFAULT_DEBOUNCE_MS: u64 = 600;
 const DEFAULT_CONNECT_TIMEOUT_MS: u64 = 3_000;
+/// Longest closing Weft waits for goodbyes to live peers to leave.
+const GOODBYE_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// Controlled usability-study mode toggle (`FR-031`, `NFR-012`, `AC-031`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -125,6 +127,12 @@ impl AppState {
         })
     }
 
+    /// The workspace, locked. A panic while it was locked before does not fail this or anything
+    /// after it: `WeftService::lock_shared` puts the open documents right first.
+    pub fn service(&self) -> MutexGuard<'_, WeftService<FsLocalStore>> {
+        WeftService::lock_shared(&self.service)
+    }
+
     /// Returns the bound TCP listening port for LAN sync and mDNS advertisement.
     pub fn listen_port(&self) -> u16 {
         self.listen_port
@@ -162,9 +170,7 @@ impl AppState {
                 }
             };
             if is_current {
-                if let Ok(mut svc) = service.lock() {
-                    let _ = svc.flush_document(doc_id);
-                }
+                let _ = WeftService::lock_shared(&service).flush_document(doc_id);
             }
         });
 
@@ -193,11 +199,7 @@ impl AppState {
     /// Cancels any pending debounce timer for `doc_id` and immediately flushes it if pending or active.
     pub fn flush_if_pending(&self, doc_id: DocumentId) -> Result<(), IpcError> {
         if self.cancel_debounce(doc_id) {
-            let mut svc = self
-                .service
-                .lock()
-                .map_err(|_| IpcError::internal_lock("flush_if_pending"))?;
-            svc.flush_document(doc_id)?;
+            self.service().flush_document(doc_id)?;
         }
         Ok(())
     }
@@ -222,13 +224,22 @@ impl AppState {
         if docs_to_flush.is_empty() {
             return;
         }
-        if let Ok(mut svc) = self.service.lock() {
-            if svc.get_local_profile().ok().flatten().is_some() {
-                for doc_id in docs_to_flush {
-                    let _ = svc.flush_document(doc_id);
-                }
+        let mut svc = self.service();
+        if svc.get_local_profile().ok().flatten().is_some() {
+            for doc_id in docs_to_flush {
+                let _ = svc.flush_document(doc_id);
             }
         }
+    }
+
+    /// As [`Self::shutdown`], but gives live peers time to receive the goodbye, so they see this
+    /// user leave rather than reconnect. For the app closing; must not run on a runtime thread.
+    pub fn close(&self) {
+        self.flush_all_pending();
+        self.runtime.block_on(async {
+            let _ = tokio::time::timeout(GOODBYE_TIMEOUT, self.live.close()).await;
+        });
+        self.shutdown();
     }
 
     /// Idempotently flushes pending edits, takes live documents off live (remembering them for

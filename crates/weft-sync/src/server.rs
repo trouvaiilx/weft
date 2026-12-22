@@ -350,15 +350,7 @@ async fn handle_catalog_request<S: LocalStore + 'static>(
     diagnostic_sink: &Arc<dyn SyncDiagnosticSink>,
 ) {
     // Acquire service mutex transiently and drop guard before any socket `.await`.
-    let summaries_res = {
-        match service.lock() {
-            Ok(mut guard) => guard.shared_doc_summaries(),
-            Err(_) => Err(WeftError::PersistenceError {
-                operation: "shared_doc_summaries".to_string(),
-                detail: "WeftService mutex poisoned".to_string(),
-            }),
-        }
-    };
+    let summaries_res = WeftService::lock_shared(&service).shared_doc_summaries();
 
     match summaries_res {
         Ok(shared_docs) => {

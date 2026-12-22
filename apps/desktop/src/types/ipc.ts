@@ -283,6 +283,10 @@ export interface RoomStatus {
   queued_changes: number;
   /** True until a join's first catch-up finishes. */
   joining: boolean;
+  /** Who gave this computer the code, when it joined someone else's live document. */
+  invited_by: string | null;
+  /** People met here before who are not live now; they reconnect by themselves. */
+  away: number;
 }
 
 export interface LiveOverview {
@@ -291,9 +295,22 @@ export interface LiveOverview {
   rooms: RoomStatus[];
 }
 
+/**
+ * How a document went live: a new session, the one started here earlier,
+ * someone else's with the code they gave, or not at all because that code no
+ * longer works.
+ */
+export type LiveStart = "new" | "resumed" | "rejoined" | "expired";
+
 export interface LiveSession {
   doc_id: DocumentId;
-  invite: string;
+  /** null when `start` is "expired": nothing went live. */
+  invite: string | null;
+  start: LiveStart;
+  /** Who gave this computer the code, if it was given one. */
+  invited_by: string | null;
+  /** People met in this session before, who are being reconnected. */
+  people: number;
 }
 
 export interface InvitePreview {
@@ -305,7 +322,12 @@ export interface InvitePreview {
 
 export type ActivityKind =
   | { kind: "joined" }
+  /** Stopped live or closed Weft. */
   | { kind: "left" }
+  /** The connection broke; Weft keeps trying. */
+  | { kind: "lost" }
+  /** Uses a new invite code now, so is no longer reachable with this one. */
+  | { kind: "code_changed" }
   | { kind: "checkpoint"; note: string };
 
 /** What the live engine tells the app (`weft://live`). */
@@ -315,6 +337,8 @@ export type LiveEvent =
   | { type: "presence"; doc_id: DocumentId; peers: PeerPresence[] }
   | ({ type: "status" } & RoomStatus)
   | { type: "closed"; doc_id: DocumentId }
+  /** The code `name` gave this computer no longer works; "closed" follows. */
+  | { type: "code_expired"; doc_id: DocumentId; title: string; name: string }
   | {
       type: "activity";
       doc_id: DocumentId;
