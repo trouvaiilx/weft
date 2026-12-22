@@ -293,7 +293,7 @@ function SettingsSelect<T extends string | number>({
       onClick={open}
     >
       <span
-        className="settings-select-value"
+        className="settings-select-value cut-text"
         style={current.fontFamily ? { fontFamily: current.fontFamily } : undefined}
       >
         {current.label}

@@ -139,6 +139,67 @@ kbd {
   background-color: var(--scrollbar-thumb-hover);
 }
 
+/*
+ * Text that does not fit fades out instead of ending in dots. The fade shows
+ * only when something is cut off: a scroll timeline runs only while there is
+ * more to scroll to, so text that fits is never touched. An engine without
+ * scroll timelines shows the usual ellipsis. What takes the focus must not be
+ * the element that fades, or its focus ring would fade with it.
+ */
+[data-truncate],
+.cut-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The same for a note of two lines: the end of the second one fades. */
+.cut-lines {
+  max-height: 2lh;
+  overflow: hidden;
+}
+
+@supports (animation-timeline: scroll(self inline)) {
+  [data-truncate],
+  .cut-text {
+    text-overflow: clip;
+    animation: weft-cut-text linear;
+    animation-timeline: scroll(self inline);
+  }
+
+  .cut-lines {
+    animation: weft-cut-lines linear;
+    animation-timeline: scroll(self block);
+  }
+}
+
+@keyframes weft-cut-text {
+  from,
+  to {
+    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  }
+}
+
+@keyframes weft-cut-lines {
+  from,
+  to {
+    mask-image: linear-gradient(#000, #000), linear-gradient(to right, #000 60%, transparent);
+    mask-position: top, bottom;
+    mask-repeat: no-repeat;
+    mask-size: 100% 1lh, 100% 1lh;
+  }
+}
+
+/* An excerpt whose text goes on: its first or last letters fade. */
+.cut-end {
+  mask-image: linear-gradient(to right, #000, transparent);
+}
+
+.cut-start {
+  mask-image: linear-gradient(to left, #000, transparent);
+}
+
 /* Motion primitives */
 @keyframes weft-fade-rise {
   from {
@@ -588,8 +649,6 @@ kbd {
 .context-menu-text {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .context-menu-shortcut {
@@ -640,9 +699,6 @@ kbd {
 .sidebar-heading {
   min-width: 0;
   margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--text-caption);
   font-weight: 500;
   color: var(--ink-muted);
@@ -795,9 +851,6 @@ kbd {
 .doc-list-title-text {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .doc-badge {
@@ -1052,9 +1105,6 @@ kbd {
   margin-left: 4px;
   font-size: var(--text-ui);
   color: var(--ink-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   transition: color var(--transition-fast);
 }
 
@@ -1134,7 +1184,11 @@ kbd {
   border: none;
   border-radius: var(--radius-sm);
   transition: background-color var(--transition-fast), box-shadow var(--transition-fast);
-  text-overflow: ellipsis;
+}
+
+/* A field has no scroll timeline of its own, so useCutOff marks it. */
+.editor-title-input[data-cut]:not(:focus) {
+  mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
 }
 
 .editor-title-input:hover:not(:focus) {
@@ -1245,9 +1299,6 @@ kbd {
 .parent-picker-value {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   text-align: left;
 }
 
@@ -1319,8 +1370,6 @@ kbd {
   flex: 1;
   min-width: 0;
   padding-left: calc(var(--depth, 0) * 12px);
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .inline-panel {
@@ -2257,9 +2306,6 @@ kbd {
 
 .digest-item-title {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--text-ui);
   font-weight: 600;
   line-height: 20px;
@@ -2358,9 +2404,6 @@ kbd {
   margin: 0;
   font-size: var(--text-caption);
   color: var(--ink-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .digest-people-label {
@@ -3159,9 +3202,6 @@ kbd {
 }
 
 .lan-share-doc-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .lan-share-state {
@@ -3285,9 +3325,6 @@ kbd {
   font-size: var(--text-ui);
   font-weight: 500;
   color: var(--ink-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .lan-catalog-doc-meta {
@@ -3620,9 +3657,6 @@ kbd {
 }
 
 .settings-select-value {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .settings-switch {
@@ -4256,9 +4290,6 @@ kbd {
 }
 
 .live-member-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--text-ui);
   font-weight: 500;
 }

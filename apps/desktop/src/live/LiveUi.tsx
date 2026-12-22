@@ -589,7 +589,7 @@ function NoticeItem({
       text = (
         <>
           <strong>{name}</strong> saved a checkpoint
-          {notice.activity.note ? <span className="live-notice-note">“{notice.activity.note}”</span> : null}
+          {notice.activity.note ? <span className="live-notice-note cut-lines">“{notice.activity.note}”</span> : null}
         </>
       );
   }

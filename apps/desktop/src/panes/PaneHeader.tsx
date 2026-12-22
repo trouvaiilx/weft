@@ -147,11 +147,12 @@ export function PaneHeader({
                 type="button"
                 className="pane-path-btn"
                 aria-current={isCurrent ? "page" : undefined}
-                data-truncate=""
-                data-truncate-placement="bottom"
+                data-truncate-host=""
                 onClick={() => onSelectNode(step.id)}
               >
-                {step.title}
+                <span data-truncate="" data-truncate-placement="bottom">
+                  {step.title}
+                </span>
               </button>
             </span>
           );

@@ -394,7 +394,7 @@ function MenuSurface({
             {entry.description ? (
               <span className="context-menu-text">
                 <span
-                  className="context-menu-label-text"
+                  className="context-menu-label-text cut-text"
                   style={entry.fontFamily ? { fontFamily: entry.fontFamily } : undefined}
                 >
                   {entry.label}
@@ -403,7 +403,7 @@ function MenuSurface({
               </span>
             ) : (
               <span
-                className="context-menu-text"
+                className="context-menu-text cut-text"
                 style={entry.fontFamily ? { fontFamily: entry.fontFamily } : undefined}
               >
                 {entry.label}

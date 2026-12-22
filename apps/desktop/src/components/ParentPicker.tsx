@@ -372,7 +372,7 @@ function ParentListbox({
           <span className="parent-option-check" aria-hidden="true">
             {index === selectedIndex && <Check size={14} />}
           </span>
-          <span className="parent-option-text">{option.title}</span>
+          <span className="parent-option-text cut-text">{option.title}</span>
         </div>
       ))}
     </div>

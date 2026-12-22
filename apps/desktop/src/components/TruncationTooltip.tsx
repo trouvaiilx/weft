@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 
 /**
  * The app's one tooltip: names for icon-only controls, and full text for titles
- * cut off with an ellipsis.
+ * that are cut off.
  *
  * A control opts in with `data-tooltip` (its name) and, when it has a shortcut,
  * `data-tooltip-keys`. `data-tooltip-side="right"` puts it beside the control,
@@ -58,7 +58,7 @@ interface TipState {
 
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
 
-/** True when the element's text overflows its box (the ellipsis is showing). */
+/** True when the element's text overflows its box (its end has faded out). */
 export function isTextTruncated(el: HTMLElement): boolean {
   return el.scrollWidth - el.clientWidth > 1;
 }

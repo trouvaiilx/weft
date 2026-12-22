@@ -38,7 +38,7 @@ export function PaneDropLayer({
       {createPortal(
         <div ref={refs.ghost} className="drag-ghost" aria-hidden="true">
           <Icon size={14} />
-          <span className="drag-ghost-title">{source.title}</span>
+          <span className="drag-ghost-title cut-text">{source.title}</span>
           <span ref={refs.label} className="drag-ghost-label" />
         </div>,
         document.querySelector(".app-shell") ?? document.body

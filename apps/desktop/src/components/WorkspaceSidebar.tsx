@@ -136,7 +136,7 @@ function SidebarAction({
       {...button}
     >
       <Icon size={16} aria-hidden="true" />
-      <span className="sidebar-action-label">{label}</span>
+      <span className="cut-text sidebar-action-label">{label}</span>
     </button>
   );
 }
@@ -838,7 +838,7 @@ export function WorkspaceSidebar({
         <>
       <section className="sidebar-section" aria-label="Documents">
         <div className="sidebar-header">
-          <h2 className="sidebar-heading">Documents</h2>
+          <h2 className="sidebar-heading cut-text">Documents</h2>
           <div className="sidebar-header-actions">
             <button
               type="button"
@@ -898,7 +898,7 @@ export function WorkspaceSidebar({
 
       <section className="sidebar-section sidebar-section--tree" aria-label="Outline">
         <div className="sidebar-header">
-          <h2 className="sidebar-heading">Outline</h2>
+          <h2 className="sidebar-heading cut-text">Outline</h2>
           <div className="sidebar-header-actions">
             <button
               type="button"
@@ -1063,7 +1063,7 @@ export function WorkspaceSidebar({
               {initials(localProfile.display_name)}
             </span>
           )}
-          <span className="sidebar-profile-name">{localProfile?.display_name ?? "Settings"}</span>
+          <span className="sidebar-profile-name cut-text">{localProfile?.display_name ?? "Settings"}</span>
           <Settings size={16} aria-hidden="true" className="sidebar-profile-gear" />
         </button>
       </footer>

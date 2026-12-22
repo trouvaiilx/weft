@@ -36,6 +36,7 @@ import { menuPositionFromEvent, useContextMenu } from "./ContextMenu";
 import { FieldHighlights } from "./FindHighlights";
 import { ParentPicker, type ParentOption } from "./ParentPicker";
 import { Presence } from "./Presence";
+import { useCutOff } from "./useCutOff";
 import { buildSectionMenu, type SectionMenuActions } from "./sectionMenu";
 
 /** How long "Checkpoint saved" stays before it fades away. */
@@ -318,6 +319,7 @@ function NodeEditorDetail({
   const titleInputRef = useRef<HTMLInputElement>(null);
   const deleteCancelRef = useRef<HTMLButtonElement>(null);
   const [draftTitle, setDraftTitle] = useState(node.title);
+  useCutOff(titleInputRef, draftTitle);
   // The body as blocks (Stage 6e): the node's rich blocks, or a paragraph per line.
   const [draftBlocks, setDraftBlocks] = useState(() => bodyBlocksOf(node));
   const findHere = find?.current?.nodeId === node.id ? find.current : null;
