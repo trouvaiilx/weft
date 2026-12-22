@@ -1726,6 +1726,110 @@ kbd {
   color: inherit;
 }
 
+/*
+ * What changed in a section since the last review (FR-048), marked in its text.
+ * Each kind has its own shape as well as its hue: a solid line under new text,
+ * dots under reformatted text, a wedge where text was removed.
+ */
+.change-mark {
+  border-radius: 2px;
+  text-decoration-line: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+  text-decoration-skip-ink: none;
+}
+
+.change-mark--text {
+  background: color-mix(in srgb, var(--facet-add) 14%, transparent);
+  text-decoration-color: color-mix(in srgb, var(--facet-add) 70%, transparent);
+}
+
+.change-mark--format {
+  background: color-mix(in srgb, var(--facet-edit) 12%, transparent);
+  text-decoration-color: color-mix(in srgb, var(--facet-edit) 80%, transparent);
+  text-decoration-style: dotted;
+}
+
+.change-gap {
+  position: relative;
+  display: inline-block;
+  width: 6px;
+  height: 1em;
+  margin: 0 1px;
+  vertical-align: -0.15em;
+}
+
+.change-gap::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 7px;
+  background: var(--facet-delete);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.editor-title-field[data-changed] .editor-title-input:not(:focus) {
+  background: color-mix(in srgb, var(--facet-rename) 14%, transparent);
+}
+
+.editor-title-field[data-changed="add"] .editor-title-input:not(:focus) {
+  background: color-mix(in srgb, var(--facet-add) 14%, transparent);
+}
+
+.editor-parent-control[data-changed] .parent-picker {
+  box-shadow: 0 0 0 2px var(--facet-move);
+}
+
+/* The key to those marks, over the foot of the page. */
+.changes-bar {
+  position: sticky;
+  bottom: 12px;
+  z-index: 3;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100% - 32px);
+  margin: auto 0 12px;
+  padding: 4px 4px 4px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-popover);
+  box-shadow: var(--shadow-popover);
+  color: var(--ink-primary);
+  font-size: var(--text-caption);
+  line-height: var(--leading-ui);
+  animation: weft-fade-rise var(--dur-enter) var(--ease-out);
+}
+
+.changes-bar-title {
+  flex-shrink: 0;
+  color: var(--ink-muted);
+}
+
+.changes-bar-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+}
+
+.changes-bar-list li {
+  min-width: 0;
+}
+
+.changes-bar-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pane[data-compact="true"] .changes-bar-title {
+  display: none;
+}
+
 .find-bar {
   position: absolute;
   top: 12px;
@@ -2638,6 +2742,39 @@ kbd {
 
 .digest-excerpt--before .digest-excerpt-text {
   color: var(--ink-secondary);
+}
+
+.digest-format-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.digest-format-list .digest-excerpt-tag {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-secondary);
+}
+
+.digest-format-list [data-block="heading"] .digest-excerpt-text {
+  font-family: var(--font-document-display);
+  font-weight: 600;
+}
+
+.digest-format-list code {
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-hover);
+  font-family: var(--font-mono);
+}
+
+.digest-format-link {
+  color: var(--accent);
+  text-decoration: underline;
 }
 
 .digest-anomaly-note {

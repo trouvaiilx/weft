@@ -90,16 +90,27 @@ function segmentsOf(doc: PMNode): Segment[] {
   return segments;
 }
 
+/** Turns offsets in the plain body into document positions, reading the document once. */
+export function plainPositions(doc: PMNode): (offset: number) => number {
+  const segments = segmentsOf(doc);
+  return (offset) => {
+    if (segments.length === 0) return 0;
+    // The last segment that starts at or before the offset.
+    let low = 0;
+    let high = segments.length - 1;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (segments[middle].plain > offset) high = middle - 1;
+      else low = middle;
+    }
+    const at = segments[low];
+    return at.pos + Math.min(Math.max(offset - at.plain, 0), at.len);
+  };
+}
+
 /** The document position of an offset in the plain body (find matches are plain offsets). */
 export function plainOffsetToPos(doc: PMNode, offset: number): number {
-  const segments = segmentsOf(doc);
-  if (segments.length === 0) return 0;
-  let at = segments[0];
-  for (const segment of segments) {
-    if (segment.plain > offset) break;
-    at = segment;
-  }
-  return at.pos + Math.min(Math.max(offset - at.plain, 0), at.len);
+  return plainPositions(doc)(offset);
 }
 
 /**

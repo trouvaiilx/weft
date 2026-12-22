@@ -15,12 +15,13 @@ import {
   leafText,
   minimalReplace,
   plainOffsetToPos,
+  plainPositions,
   plainSlice,
   posToPlainOffset,
 } from "../plainBody";
 import { usePaneDomId } from "../panes/paneDom";
 import { blocksToJSON, docToBlocks } from "../richText";
-import type { BodyBlock, PeerPresence } from "../types/ipc";
+import type { BodyBlock, ChangedRange, PeerPresence } from "../types/ipc";
 import { FormatToolbar } from "./FormatToolbar";
 import { LinkEditor } from "./LinkEditor";
 
@@ -50,10 +51,11 @@ const findKey = new PluginKey<FindState>("weftFind");
 function findDecorations(doc: PMNode, query: string, current: number | null): DecorationSet {
   if (!query) return DecorationSet.empty;
   const ranges = findOccurrences(docToPlain(doc), query);
+  const posOf = plainPositions(doc);
   return DecorationSet.create(
     doc,
     ranges.map(([start, end], index) =>
-      Decoration.inline(plainOffsetToPos(doc, start), plainOffsetToPos(doc, end), {
+      Decoration.inline(posOf(start), posOf(end), {
         class: "find-hit find-hit--inline",
         ...(index === current ? { "data-current": "true" } : {}),
       })
@@ -84,6 +86,54 @@ const FindHighlightsExtension = Extension.create({
         },
         props: {
           decorations: (state) => findKey.getState(state)?.decorations ?? DecorationSet.empty,
+        },
+      }),
+    ];
+  },
+});
+
+const changesKey = new PluginKey<DecorationSet>("weftChanges");
+
+function changeDecorations(doc: PMNode, ranges: ChangedRange[]): DecorationSet {
+  if (ranges.length === 0) return DecorationSet.empty;
+  const posOf = plainPositions(doc);
+  return DecorationSet.create(
+    doc,
+    ranges.map(({ start, end, kind }) => {
+      if (kind !== "removed") {
+        return Decoration.inline(posOf(start), posOf(end), {
+          class: `change-mark change-mark--${kind}`,
+        });
+      }
+      const gap = document.createElement("span");
+      gap.className = "change-gap";
+      gap.dataset.tooltip = "Text removed here";
+      return Decoration.widget(posOf(start), gap, {
+        key: `gap:${start}`,
+        side: -1,
+        ignoreSelection: true,
+      });
+    })
+  );
+}
+
+/** What changed since the last review, as decorations (`FR-048`). */
+const ChangeMarksExtension = Extension.create({
+  name: "weftChangeMarks",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin<DecorationSet>({
+        key: changesKey,
+        state: {
+          init: () => DecorationSet.empty,
+          apply(tr, previous) {
+            const ranges = tr.getMeta(changesKey) as ChangedRange[] | undefined;
+            if (ranges) return changeDecorations(tr.doc, ranges);
+            return tr.docChanged ? previous.map(tr.mapping, tr.doc) : previous;
+          },
+        },
+        props: {
+          decorations: (state) => changesKey.getState(state) ?? DecorationSet.empty,
         },
       }),
     ];
@@ -207,6 +257,13 @@ export interface BodyEditorProps {
   placeholder: string;
   /** Find-in-document matches to tint, with the current one (an index into the matches), or null. */
   find: { query: string; current: number | null } | null;
+  /** Changes to mark in the text. A new `nonce` brings the first one into view if `scroll` is set. */
+  changes?: {
+    ranges: ChangedRange[];
+    bodyLength: number;
+    nonce: number;
+    scroll: boolean;
+  } | null;
   /** Collaborators with a caret in this body (Stage 6f). */
   remoteCarets?: PeerPresence[];
   /** The collaborator being followed: their caret is kept in view. */
@@ -226,6 +283,7 @@ export function BodyEditor({
   onChange,
   placeholder,
   find,
+  changes = null,
   remoteCarets = NO_CARETS,
   followPeerId = null,
   onCaret,
@@ -267,6 +325,7 @@ export function BodyEditor({
       ...bodyExtensions(),
       Placeholder.configure({ placeholder }),
       FindHighlightsExtension,
+      ChangeMarksExtension,
       RemoteCaretsExtension.configure({ elementFor: elementForRef }),
       LinkShortcut.configure({ open: openLinkEditorRef }),
     ],
@@ -392,6 +451,30 @@ export function BodyEditor({
     if (!tr) return;
     editor.view.dispatch(tr.setMeta("addToHistory", false).setMeta(EXTERNAL, true));
   }, [editor, value]);
+
+  // After the effect above, so the marks land in the body they are for. While the
+  // text is ahead of the digest (live edits reach it first), those already there
+  // move with it.
+  const scrolledFor = useRef<number | null>(null);
+  const hasMarks = useRef(false);
+  useEffect(() => {
+    if (editor.isDestroyed) return;
+    const ranges = changes?.ranges ?? [];
+    if (ranges.length === 0 && !hasMarks.current) return;
+    if (changes && docToPlain(editor.state.doc).length !== changes.bodyLength) return;
+    hasMarks.current = ranges.length > 0;
+    editor.view.dispatch(editor.state.tr.setMeta(changesKey, ranges).setMeta("addToHistory", false));
+    if (!changes || changes.nonce === scrolledFor.current) return;
+    scrolledFor.current = changes.nonce;
+    if (!changes.scroll) return;
+    try {
+      editor.view.dom
+        .querySelector<HTMLElement>(".change-mark, .change-gap")
+        ?.scrollIntoView?.({ block: "center", inline: "nearest" });
+    } catch {
+      // Not mounted yet.
+    }
+  }, [editor, changes, value]);
 
   const closeLinkEditor = useCallback(() => setLinkEditorOpen(false), []);
 

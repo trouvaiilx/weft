@@ -40,8 +40,10 @@ import type {
   TombstoneRecord,
 } from "../types/ipc";
 import { menuPositionFromEvent, useContextMenu, type MenuEntry } from "./ContextMenu";
+import { EditDetails, isFormattingOnly } from "./DigestEdit";
 import { getFacetMeta, uniqueFacetSegments } from "./DocumentTree";
 import { usePaneDomId } from "../panes/paneDom";
+import { resolveNodeTitle } from "../sectionChanges";
 
 export type DigestFilter =
   | "All"
@@ -70,7 +72,8 @@ interface ReviewDigestPanelProps {
   overlay?: boolean;
   /** Escape closes an overlaid digest. */
   onClose?: () => void;
-  onSelectNode: (nodeId: NodeId) => void;
+  /** Opens a section and shows what changed in it. */
+  onGoToSection: (nodeId: NodeId) => void;
   onInspectTombstone: (
     entry: DiffEntry,
     tombstone: TombstoneRecord | null
@@ -114,18 +117,6 @@ const DOCUMENT_RENAME_FACETS: SemanticFacet[] = [
   { Rename: { old_title: "", new_title: "" } },
 ];
 
-function resolveNodeTitle(
-  tree: ProjectedTree | null,
-  nodeId: NodeId | null
-): string {
-  if (!nodeId) return "Root";
-  return (
-    tree?.nodes[nodeId]?.title ??
-    tree?.tombstones[nodeId]?.title ??
-    nodeId.slice(0, 8)
-  );
-}
-
 /** What happened, as the change list says it. */
 const FACET_PHRASES: Record<string, string> = {
   add: "Added",
@@ -136,6 +127,15 @@ const FACET_PHRASES: Record<string, string> = {
   rescued: "Rescued",
   "cycle-resolved": "Cycle resolved",
 };
+
+/** An edit says whether the text, its formatting, or both changed. */
+function editPhrase(facets: SemanticFacet[]): string {
+  const edits = facets.flatMap((facet) =>
+    typeof facet === "object" && "Edit" in facet ? [facet.Edit] : []
+  );
+  if (edits.length > 0 && edits.every(isFormattingOnly)) return "Formatted";
+  return edits.some((edit) => edit.formatting_changed) ? "Edited, formatted" : "Edited";
+}
 
 /** "Ana", "Ana and Ben", or "Ana and 2 others". */
 export function contributorSummary(contributors: ContributorInfo[]): string {
@@ -160,7 +160,7 @@ function DigestItemMeta({
       {uniqueFacetSegments(facets).map((meta) => (
         <span key={meta.key} className={`digest-item-facet facet-badge--${meta.key}`}>
           <span className="facet-dot" aria-hidden="true" />
-          {FACET_PHRASES[meta.key] ?? meta.label}
+          {meta.key === "edit" ? editPhrase(facets) : (FACET_PHRASES[meta.key] ?? meta.label)}
         </span>
       ))}
       {who && <span className="digest-item-who">by {who}</span>}
@@ -479,36 +479,7 @@ function FacetDetailBlock({
   }
 
   if ("Edit" in facet) {
-    const { before_excerpt, after_excerpt, formatting_changed } = facet.Edit;
-    // Stage 6e (FR-036): a formatting change is part of the edit. When only the
-    // formatting changed, the text is shown once.
-    const formattingOnly = !!formatting_changed && before_excerpt === after_excerpt;
-    return (
-      <div className="digest-excerpts">
-        {formatting_changed && (
-          <p className="digest-format-note">
-            {formattingOnly ? "Formatting changed; the text is the same" : "Formatting changed"}
-          </p>
-        )}
-        {formattingOnly ? (
-          <div className="digest-excerpt">
-            <span className="digest-excerpt-tag">Text</span>
-            <p className="digest-excerpt-text">{after_excerpt || "(empty)"}</p>
-          </div>
-        ) : (
-          <>
-            <div className="digest-excerpt digest-excerpt--before">
-              <span className="digest-excerpt-tag">Before</span>
-              <p className="digest-excerpt-text">{before_excerpt || "(empty)"}</p>
-            </div>
-            <div className="digest-excerpt digest-excerpt--after">
-              <span className="digest-excerpt-tag">After</span>
-              <p className="digest-excerpt-text">{after_excerpt || "(empty)"}</p>
-            </div>
-          </>
-        )}
-      </div>
-    );
+    return <EditDetails edit={facet.Edit} />;
   }
 
   if ("Rescued" in facet) {
@@ -549,7 +520,7 @@ export function ReviewDigestPanel({
   tree,
   overlay = false,
   onClose,
-  onSelectNode,
+  onGoToSection,
   onInspectTombstone,
   onMarkReviewed,
   onRefreshDigest,
@@ -638,7 +609,7 @@ export function ReviewDigestPanel({
             id: "go",
             label: "Go to section",
             icon: PanelLeft,
-            onSelect: () => onSelectNode(entry.node_id),
+            onSelect: () => onGoToSection(entry.node_id),
           },
       {
         id: "copy-path",
@@ -808,15 +779,12 @@ export function ReviewDigestPanel({
     (filter) => filter === "All" || filter === activeFilter || (filterCounts.get(filter) ?? 0) > 0
   );
 
-  function toggleItem(key: string, onOpen?: () => void) {
-    const willOpen = !openItems.has(key);
+  function toggleItem(key: string) {
     setOpenItems((prev) => {
       const next = new Set(prev);
-      if (willOpen) next.add(key);
-      else next.delete(key);
+      if (!next.delete(key)) next.add(key);
       return next;
     });
-    if (willOpen) onOpen?.();
   }
 
   function toggleAll() {
@@ -1017,12 +985,7 @@ export function ReviewDigestPanel({
                       key={key}
                       itemKey={key}
                       open={openItems.has(key)}
-                      onToggle={() =>
-                        toggleItem(
-                          key,
-                          isTombstoned ? undefined : () => onSelectNode(entry.node_id)
-                        )
-                      }
+                      onToggle={() => toggleItem(key)}
                       menuOpen={openOwner === `card:${entry.node_id}`}
                       onContextMenu={(event) =>
                         openCardMenu(event, entry, isTombstoned, tombstone)
@@ -1067,7 +1030,7 @@ export function ReviewDigestPanel({
                           <button
                             type="button"
                             className="btn btn-sm"
-                            onClick={() => onSelectNode(entry.node_id)}
+                            onClick={() => onGoToSection(entry.node_id)}
                           >
                             <PanelLeft size={14} aria-hidden="true" />
                             <span>Go to section</span>

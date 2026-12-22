@@ -100,6 +100,34 @@ export interface ProjectedTree {
   anomalies: ProjectionAnomaly[];
 }
 
+/** How a block is shown, apart from its text. */
+export type BlockFormat = Pick<BodyBlock, "type" | "level" | "parents">;
+
+/** Which ends of an excerpt leave text out; the excerpt has "..." there. */
+export interface ExcerptCut {
+  start: boolean;
+  end: boolean;
+}
+
+/** One formatting change to text that was there before (`FR-036`): its inline formats, or its block. */
+export interface FormatChange {
+  /** The text it applies to, or the start of it; blocks changed alike are on their own lines. */
+  text: string;
+  /** The text goes on after what is given. */
+  cut?: boolean;
+  /** A link with a new target is in both. */
+  added: InlineMarks;
+  removed: InlineMarks;
+  block?: { from: BlockFormat; to: BlockFormat };
+}
+
+/** Part of a body that changed, in offsets of the plain body. `removed` is an empty range. */
+export interface ChangedRange {
+  start: number;
+  end: number;
+  kind: "text" | "format" | "removed";
+}
+
 export type SemanticFacet =
   | "Add"
   | "Delete"
@@ -115,6 +143,13 @@ export type SemanticFacet =
         after_excerpt: string;
         /** Text present before and after is formatted differently (Stage 6e, `FR-036`). */
         formatting_changed?: boolean;
+        before_cut?: ExcerptCut;
+        after_cut?: ExcerptCut;
+        /** Those formatting changes, in the order of the text. */
+        format_changes?: FormatChange[];
+        /** Where the body differs from before; for a body of `body_length` only. */
+        changed_ranges?: ChangedRange[];
+        body_length?: number;
       };
     }
   | {
