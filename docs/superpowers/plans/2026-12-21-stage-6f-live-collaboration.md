@@ -62,4 +62,4 @@
 - [x] Gates: `cargo fmt`, `cargo clippy --workspace --all-targets -D warnings`, `cargo test --workspace`, `pnpm typecheck`, `pnpm test`, `pnpm build`; browser preview of carets, idle fade, panel, follow, join, Go live and invite in dark and light themes.
 - [x] Docs: spec and scope amendment, requirements, use cases, acceptance criteria, traceability, planning, architecture, test strategy, study plan, known limitations, logs, README, PRODUCT.md, DESIGN.md.
 - [ ] Manual two-computer check on one LAN and across networks (relay and direct), recorded in [[Development-Log]].
-- [ ] Commit (on the user's word) and re-record the frozen Stage 6 code baseline in [[Repository-Baseline]].
+- [x] Commit (on the user's word, `7669ccf`) and re-record the frozen Stage 6 code baseline in [[Development-Log]] §8.6.

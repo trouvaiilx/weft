@@ -2,7 +2,7 @@
 title: Known Limitations and Implementation Nuances
 status: Active
 created: 2026-12-10
-updated: 2026-12-21
+updated: 2026-12-22
 tags:
   - weft
   - stage-6
@@ -174,7 +174,7 @@ related:
 - **Typing at the edge of a run while someone formats it (found in Task 3):** text one person types right after a word at the same time as another person makes that word bold or a link may stay unformatted after the merge. Every replica shows the same result (`rich_text_tests::concurrent_typing_beside_formatted_runs_converges`). Typing after formatted text in your own editor continues the format as usual.
 - **Formatting stays in the body:** the title stays plain text and the rationale note stays plain text, by user decision.
 
-## 18. Live Collaboration (`Stage 6f — Built, Not Yet Committed`)
+## 18. Live Collaboration (`Stage 6f — Built, Not Yet Checked on Two Computers`)
 
 - **Status (`Proposed`, user decisions `2026-12-21`):** built and verified by the automated suites on loopback ([[ADR-0011-Live-Collaboration-over-iroh]], `TEST-060`..`TEST-066`); the manual two-computer check across networks is still to be run ([[Test-Strategy]] §5). The limits below follow from the design or were seen in development.
 - **Relays see metadata:** when no direct path exists, traffic goes through iroh's public relays (run by n0). They forward end-to-end encrypted packets and cannot read documents, but they see endpoint ids, IP addresses, timing and volume. A connection may start on a relay before switching to a direct path. There is no setting yet for a self-hosted relay (`RISK-15`).
