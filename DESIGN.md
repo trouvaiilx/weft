@@ -12,8 +12,8 @@ colors:
   surface-selected: "rgba(0, 0, 0, 0.065)"
   ink-primary: "#171717"
   ink-secondary: "#525252"
-  ink-muted: "#6b6b6b"
-  ink-faint: "#a3a3a3"
+  ink-muted: "#666666"
+  ink-faint: "#8f8f8f"
   hairline-subtle: "#e7e7e7"
   hairline-strong: "#d4d4d4"
   hairline-selected: "#a3a3a3"
@@ -24,6 +24,8 @@ colors:
   accent-teal-hover: "#115e59"
   accent-teal-tint: "rgba(15, 118, 110, 0.1)"
   selection-teal: "rgba(15, 118, 110, 0.16)"
+  drop-fill: "rgba(15, 118, 110, 0.1)"
+  drop-edge: "#0f766e"
   window-close-red: "#c42b1c"
   danger-ink: "#b42318"
   danger-bg: "#fef3f2"
@@ -57,9 +59,9 @@ colors:
   dark-surface-hover: "rgba(255, 255, 255, 0.055)"
   dark-surface-selected: "rgba(255, 255, 255, 0.08)"
   dark-ink-primary: "#ededed"
-  dark-ink-secondary: "#a3a3a3"
-  dark-ink-muted: "#8c8c8c"
-  dark-ink-faint: "#5c5c5c"
+  dark-ink-secondary: "#b0b0b0"
+  dark-ink-muted: "#949494"
+  dark-ink-faint: "#6e6e6e"
   dark-hairline-subtle: "#282828"
   dark-hairline-strong: "#363636"
   dark-primary-ink-fill: "#ededed"
@@ -123,8 +125,30 @@ rounded:
   xs: "4px"
   sm: "6px"
   md: "8px"
-  menu: "10px"
-  lg: "12px"
+  lg: "10px"
+  full: "999px"
+type-scale:
+  micro: "11px"
+  caption: "12px"
+  ui: "13px"
+  body: "14px"
+  heading: "16px"
+  title: "18px"
+  display: "26px"
+control-height:
+  sm: "24px"
+  md: "28px"
+  lg: "32px"
+layers:
+  handle: 5
+  overlay: 20
+  window: 40
+  drag: 60
+  modal: 80
+  notice: 100
+  popover: 110
+  menu: 120
+  tooltip: 130
 spacing:
   xs: "4px"
   sm: "8px"
@@ -160,7 +184,7 @@ components:
     backgroundColor: "transparent"
     textColor: "{colors.ink-secondary}"
     rounded: "{rounded.sm}"
-    padding: "0 10px"
+    padding: "0 8px"
     height: "28px"
   button-danger:
     backgroundColor: "{colors.danger-fill}"
@@ -177,7 +201,7 @@ components:
   app-menu:
     backgroundColor: "{colors.surface-popover}"
     textColor: "{colors.ink-primary}"
-    rounded: "{rounded.menu}"
+    rounded: "{rounded.lg}"
     padding: "4px"
     width: "220px-320px"
   app-menu-item:
@@ -185,7 +209,7 @@ components:
     textColor: "{colors.ink-primary}"
     rounded: "{rounded.sm}"
     padding: "0 8px"
-    height: "30px"
+    height: "28px"
   row-more-button:
     backgroundColor: "transparent"
     textColor: "{colors.ink-muted}"
@@ -199,12 +223,12 @@ components:
     backgroundColor: "transparent"
     textColor: "{colors.ink-primary}"
     rounded: "{rounded.md}"
-    padding: "10px 8px"
+    padding: "8px"
   checkpoint-saved:
     backgroundColor: "{colors.success-bg}"
     textColor: "{colors.success-ink}"
-    rounded: "12px"
-    padding: "0 10px 0 8px"
+    rounded: "{rounded.full}"
+    padding: "0 8px"
     height: "24px"
   facet-chip:
     backgroundColor: "{colors.surface-sunken}"
@@ -246,8 +270,8 @@ components:
   truncation-tooltip:
     backgroundColor: "{colors.tooltip-bg}"
     textColor: "{colors.tooltip-ink}"
-    rounded: "14px"
-    padding: "4px 12px"
+    rounded: "{rounded.sm}"
+    padding: "4px 8px"
     width: "max-content, up to 360px"
   find-bar:
     backgroundColor: "{colors.surface-popover}"
@@ -288,7 +312,7 @@ Weft Desktop is an offline-first outline editor where a small LAN group catches 
 - **Paper** (`editor-paper` / `dark-editor`): the writing surface.
 - **Surface steps** (`surface-elevated`, `surface-sunken`, `surface-popover`, and dark counterparts): cards and fields, quiet panels (rationale checkpoint, excerpts, chips), and menus/popovers/modals.
 - **Interaction overlays** (`surface-hover`, `surface-pressed`, `surface-selected`): translucent ink (light) or white (dark) washes, so hover and selection read the same on every surface.
-- **Ink** (`ink-primary`, `ink-secondary`, `ink-muted`, `ink-faint`): text hierarchy. `ink-muted` keeps at least 4.5:1 on chrome and paper; `ink-faint` is only for disabled items and decorative glyphs.
+- **Ink** (`ink-primary`, `ink-secondary`, `ink-muted`, `ink-faint`): text hierarchy. `ink-secondary` and `ink-muted` keep at least 4.5:1 on every surface, selected rows included; `ink-faint` keeps 3:1 and is only for marks (chevrons, separators) and disabled items, never for text people need to read. Rank text by ink and weight, never by opacity.
 - **Hairlines** (`hairline-subtle`, `hairline-strong`, `hairline-selected`): structural dividers, control borders, and the outline that marks a row whose menu is open.
 
 ### Primary and accent
@@ -320,6 +344,9 @@ Two separate choices in Settings → Appearance, because operating the app and r
 - Bundled faces are self-hosted Latin subsets (`public/fonts`, SIL OFL 1.1, licences alongside), `font-display: swap`; other scripts fall back to the system font. Each option in the picker is drawn in its own face.
 - **Dyslexia-friendly reading** (Accessibility) sets OpenDyslexic for both and turns on relaxed spacing in one switch.
 
+### Scale
+Seven steps, from `tokens.css`: `--text-micro` `11px`, `--text-caption` `12px`, `--text-ui` `13px`, `--text-body` `14px`, `--text-heading` `16px`, `--text-title` `18px`, `--text-display` `26px`, at weights `400`, `500` and `600`, with `--leading-tight` `1.3`, `--leading-ui` `1.5` and `--leading-text` `1.6`. No text goes under `11px`; the only exception is the initials drawn inside a small avatar (`--text-avatar`), whose name is always given beside it. Component styles name a step, never a pixel size.
+
 ### Hierarchy
 - **Headline** (`600`, `26px`, `1.2`, `-0.01em`): the editable node title, borderless at rest.
 - **Title** (`600`, `18px`): modal headers and empty-state headings.
@@ -338,7 +365,8 @@ Two separate choices in Settings → Appearance, because operating the app and r
 - **Review grid:** `264px` sidebar | editor `minmax(0, 1fr)` | `360px` drawer (`48px` strip when collapsed). Both side columns can be resized; see Navigation.
 - **SilentMerge grid:** `264px` sidebar | editor; the drawer is unmounted.
 - **Editor column:** `720px` centred, `24px 40px 48px` padding: breadcrumb and save state, title, one structure toolbar ending in `Delete` and a `⋯` section menu, the body, then the rationale checkpoint.
-- **Rows:** documents `32px`, outline `28px`, menu items `30px`; all spacing on the `4px` grid.
+- **Rows:** documents `32px`, outline and menu items `28px`; controls are `24px`, `28px` or `32px` (`--control-sm`, `-md`, `-lg`); all spacing on the `4px` grid, with `2px` for tight pairs.
+- **Layers:** stacking uses the named `--z-*` tokens; `1` to `3` are free for local use inside one component.
 - **Compact width (≤ `1120px`):** sidebar `240px`, drawer `304px`, editor padding `20px 24px 32px`.
 - **Compact height (≤ `760px`):** tighter editor padding and a `32vh` body minimum so the checkpoint stays above the fold at `1024×700`.
 - **Native window:** opens centred at `1440×900`, room for the sidebar, the full `720px` editor column and the review drawer side by side; on a smaller screen it shrinks to the work area (`preventOverflow`) rather than spilling past it, so the frameless title bar is always reachable. Minimum `960×620`, where the sidebar holds back to keep a `400px` editor and Settings still fits.
@@ -355,9 +383,8 @@ Resting panes are flat and separated by hairlines. Cards carry a one-pixel hairl
 - **XS `4px`:** facet chips, tags, tree carets, row `⋯` buttons, breadcrumb buttons.
 - **SM `6px`:** buttons, inputs, selects, rows, menu items, excerpts.
 - **MD `8px`:** inline panels, grouped LAN lists, segmented-control track, digest rows.
-- **Menu `10px`:** app menus.
-- **LG `12px`:** the rationale panel, popovers and modals.
-- **Counts, filter chips, contributor chips and the `Checkpoint saved` pill:** fully rounded ends.
+- **LG `10px`:** app menus, popovers, dialogs and the find bar. A `6px` item inside `4px` of padding sits concentric in it.
+- **Full:** counts, filter chips, contributor chips, switches and the `Checkpoint saved` pill.
 - **Thread geometry:** `4px` bars with `2px` radius, stacked with `2px` gaps in outline pips and digest row rails.
 
 ## Motion
@@ -380,7 +407,7 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
 - **Danger:** ghost red in the toolbar (`Delete`, named `Delete subtree` for assistive tech); solid red only inside the confirmation.
 
 ### App menus (right-click and `⋯`)
-- One menu surface for every context: `30px` items with a `16px` icon column, label, and a right-aligned shortcut (`Ctrl+Shift+Z` on Windows/Linux, glyphs on macOS, exposed as `aria-keyshortcuts`). Separators group related actions; the destructive action is last and red. Disabled items stay visible and dimmed so the menu's shape never shifts.
+- One menu surface for every context: `28px` items with a `16px` icon column, label, and a right-aligned shortcut (`Ctrl+Shift+Z` on Windows/Linux, glyphs on macOS, exposed as `aria-keyshortcuts`). Separators group related actions; the destructive action is last and red. Disabled items stay visible and dimmed so the menu's shape never shifts.
 - `role="menu"` with `menuitem` / `menuitemcheckbox`; focus moves to the first enabled item; `↑ ↓ Home End`, first-letter typeahead, `Enter`/`Space` to run, `Esc` or `Tab` to close with focus returned to the trigger. Menus open at the pointer for right-clicks and under the row for `⋯`, `Shift+F10` and the Menu key, flipping and clamping to stay `8px` inside the window.
 - **Where the user right-clicks decides the menu:**
   - Document row → Open, Rename… (`F2`), Share over LAN…, Export .weft…, Export with my review frontier…, Delete… (`Delete`; `⌘⌫` on macOS). The same keys work on a focused document row.
@@ -393,7 +420,7 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
 
 ### Chips
 - **Facet chips:** neutral sunken surface with a hairline ring, a `6px` dot in the facet hue, and the facet word.
-- **Digest filters:** `26px` pill chips with a hairline and a muted mono count; the active one takes the selected surface and a stronger hairline. Only `All`, the active filter and facets that have changes get a chip.
+- **Digest filters:** `24px` pill chips with a hairline and a muted mono count; the active one takes the selected surface and a stronger hairline. Only `All`, the active filter and facets that have changes get a chip.
 - **Contributor chips:** rounded, with a `16px` initial avatar; unknown actors in warning amber with a help glyph.
 
 ### Cards and panels
@@ -409,7 +436,7 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
 - **LAN modal:** one scroll area divided by hairlines; share, peer and catalog rows in single bordered lists.
 
 ### Truncation tooltip
-- A title cut off with an ellipsis shows in full in a pill that follows the theme: `--tooltip-bg` (`#ffffff` light, `#2a2a2a` dark) with `--tooltip-ink` (`#171717` light, `#ededed` dark) and a popover-style hairline and shadow, `14px` radius, `4px 12px` padding, `13px/20px` interface font, as wide as its text up to `360px`, then wrapping.
+- A title cut off with an ellipsis shows in full in a pill that follows the theme: `--tooltip-bg` (`#ffffff` light, `#2a2a2a` dark) with `--tooltip-ink` (`#171717` light, `#ededed` dark) and a popover-style hairline and shadow, `6px` radius, `4px 8px` padding, `12px` interface font, as wide as its text up to `360px`, then wrapping.
 - **Where:** document rows, outline rows, the title bar title, breadcrumb segments, digest row titles, and LAN Sync share and catalog rows. Rows place the pill `8px` to their right, vertically centred, flipping left at the window edge; inline text (title bar, breadcrumb) places it `4px` below. It stays `8px` inside the window.
 - **When:** after `400ms` of hover or keyboard focus (`:focus-visible`), and only when the text is actually cut off (`scrollWidth > clientWidth`). While one is open, the next row's shows at once. Hovering the row's `⋯` keeps it; the pill itself can be hovered; `Esc` dismisses it until the pointer or focus moves on; scrolling, a press, a resize or leaving the window close it. It eases in over `140ms` from `4px` towards its row, always from the side it opens on (a closed pill first jumps to that side's resting offset), and out over `120ms`. It never shows over a popup its own control has open (`aria-haspopup` with `aria-expanded="true"`, such as the Parent picker); an expanded outline row is not a popup, so titles under it still get the pill.
 - **Accessibility:** visual only (`aria-hidden`); the full title is already each row's accessible name, so screen readers hear nothing twice. Rows drop the native `title` attribute so no second tooltip appears.
@@ -419,7 +446,7 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
 ### Section body editor
 - The section body is a ProseMirror editor (TipTap) that reads like the page it replaced: document font, size, line height and spacing preferences; no border or fill; `8px` padding pulled out by `-8px` so text lines up with the title; at least `clamp(240px, 40vh, 520px)` tall (`clamp(180px, 32vh, 300px)` on short windows), then it grows with its text. No focus ring, as before: the caret is the focus.
 - **Lines:** each paragraph is a line with no spacing between, so a blank line is an empty paragraph, exactly as typed, and an unformatted section reads exactly as plain text did. `Enter` starts a new paragraph (or list item); `Shift+Enter` a line break inside it. Plain text pastes one paragraph per line, blank lines kept; formatted text pasted from a section keeps the formats below and drops anything else.
-- **Formats (Stage 6e):** headings in the document font at `600` weight, `1.5em` / `1.25em` / `1.08em` with `0.6em` above (none at the top of the body); bulleted lists (disc, circle, square by depth) and numbered lists (decimal, lower-alpha, lower-roman), `1.5em` indent, markers in muted ink; quotes with a `3px` `--border-strong` rule, `0.9em` in, secondary ink; inline code in mono at `0.88em` on `--surface-sunken`, `4px` radius; links in teal (`--accent`), underlined `1px` (`2px` on hover), with the text caret, never the hand: a plain click edits, Ctrl+click (`⌘`+click on macOS) opens.
+- **Formats (Stage 6e):** headings in the document font at `600` weight, `1.5em` / `1.25em` / `1.08em` with `0.6em` above (none at the top of the body); bulleted lists (disc, circle, square by depth) and numbered lists (decimal, lower-alpha, lower-roman), `1.5em` indent, markers in muted ink; quotes with a `3px` `--border-strong` rule, `0.9em` in, secondary ink; inline code in mono at `0.9em` on `--surface-sunken`, `4px` radius; links in teal (`--accent`), underlined `1px` (`2px` on hover), with the text caret, never the hand: a plain click edits, Ctrl+click (`⌘`+click on macOS) opens.
 - **Formatting toolbar:** one row above the text, sticky at the top of the editor column on the editor background so it stays in reach while the text scrolls: Paragraph, Heading 1–3 · Bold, Italic, Strikethrough, Code, Link · Bulleted list, Numbered list, Quote · Outdent, Indent, as `28px` square icon buttons with `16px` Lucide glyphs in groups split by the toolbar's hairline divider; it wraps in a narrow column, and a divider never starts a line. A format that applies to the selection is pressed (`aria-pressed`): `--accent-tint` fill and teal glyph. Tooltips name the button and its shortcut (`Bold (Ctrl+B)`, `⌘B` on macOS). Buttons act on press without taking focus, so the selection stays; Indent and Outdent are enabled only in a list, Quote is disabled on a list item's first line. One `Tab` stop; arrows, `Home` and `End` move along it (WAI-ARIA toolbar).
 - **Link editor:** `Ctrl+K` (`⌘K`) or the Link button opens a small dialog under the toolbar on the menu surface (`--surface-popover`, `--shadow-popover`, `8px` radius, up to `420px` wide): a `Link address` field in mono, `Cancel` and teal `Apply`, plus `Open` and `Remove link` (danger ghost) on an existing link. Only web (`https://`, `http://`) and email (`mailto:`) addresses are accepted; anything else shows the reason inline in danger ink and marks the field invalid. `Esc` or a press outside closes it, keeping the text as it was; focus returns to the text.
 - **Placeholder:** `Write this section` in muted ink while the body is empty.
@@ -427,7 +454,7 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
 - **Accessibility:** `role="textbox"` with `aria-multiline="true"` and the label `Node content`; the toolbar is `role="toolbar"` labelled `Formatting` and controls the text box; every button has a name and `aria-keyshortcuts`; the link dialog is labelled `Edit link` and its error is an alert tied to the field.
 
 ### Find in document
-- `Ctrl+F` (`⌘F` on macOS) opens Weft's own find bar in place of the webview's, which cannot see text inside the editor's fields. It is a non-modal `role="dialog"` on the menu surface (`40px` high, up to `380px` wide, `10px` radius) floating `12px` below the top of the editor column, `24px` from its right edge; it pops in from that corner like a menu (`160ms`) and shrinks back on close (`120ms`). The outline and editor stay usable behind it.
+- `Ctrl+F` (`⌘F` on macOS) opens Weft's own find bar in place of the webview's, which cannot see text inside the editor's fields. It is a non-modal `role="dialog"` on the menu surface (`40px` high, up to `380px` wide, LG radius) floating `12px` below the top of the editor column, `24px` from its right edge; it pops in from that corner like a menu (`160ms`) and shrinks back on close (`120ms`). The outline and editor stay usable behind it.
 - **Search:** plain text, ignoring case, over every section's title and text in outline order, starting from the selected section; a single-line selection in a field becomes the query. `Enter` or `F3` go to the next match, `Shift` with either to the previous, wrapping round; the arrow buttons do the same. Each match selects its section and opens the outline down to it.
 - **Matches:** amber tints painted in a layer behind the title (an input cannot hold markup) and as decorations on the body's own text: `--find-hit` for every match in the open section, `--find-current` with a `1px` `--find-current-edge` for the current one, scrolled into view. Amber means only "found here"; it is never thread or state.
 - **Count:** `n of m` in mono, or `No results` in warning ink, as a polite live region that also describes the field.
@@ -435,7 +462,7 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
 
 ### Parent picker
 - The structure toolbar's **Parent** field is a select-only combobox (WAI-ARIA APG) instead of a native `<select>`, so the list can show the outline's shape and match the app's menus. The trigger is a `28px` field-styled button (`120`–`200px`, truncating with the tooltip showing the full path) with a chevron that turns over while the list is open.
-- **List:** the app menu surface, `30px` options, `Top level` first, then every section outside this one's own subtree in outline order, indented `12px` a level; the current parent carries a teal check and medium weight. Nested options are named by their full path for assistive tech. It opens below the trigger, or above it when there is more room, up to `320px` tall, scrolling inside.
+- **List:** the app menu surface, `28px` options, `Top level` first, then every section outside this one's own subtree in outline order, indented `12px` a level; the current parent carries a teal check and medium weight. Nested options are named by their full path for assistive tech. It opens below the trigger, or above it when there is more room, up to `320px` tall, scrolling inside.
 - **Keyboard:** focus stays on the trigger and the active option is announced through `aria-activedescendant`. Closed: `↓` `↑` `Enter` `Space` open on the current parent; `Home` / `End` open on the first / last; typing opens on the first title with those letters. Open: `↑` `↓` `Home` `End` `PageUp` `PageDown` and type-ahead move; `Enter`, `Space`, `Alt+↑` or `Tab` choose; `Esc` closes without a change. A press outside, a scroll behind it, a resize or leaving the window closes it unchanged. Choosing the current parent writes nothing.
 
 ### Navigation
@@ -456,7 +483,7 @@ Shown only for a document that is live; nothing here renders, and no presence is
 - **Peer colour:** each collaborator gets a hue from a hash of their actor id, drawn as `oklch(0.58 0.15 h)` in light and `oklch(0.76 0.13 h)` in dark (`--peer`), with an `0.18`/`0.2` alpha wash (`--peer-soft`) for selections, the follow banner and outline rings. Labels on the hue use `--peer-ink` (`var(--accent-ink)`), never a hard-coded white or black. This is the one place colour stands for a person rather than provenance or status, and like every hue it comes with a word: the first name.
 - **Carets:** a `2px` bar in the peer's hue in the section body (a ProseMirror decoration) and in the title, with a label of the person's first name (the first word of their display name, or `Someone`) on the hue, `11px`, sitting above the line with a `4px 4px 4px 0` corner. A selection is a `--peer-soft` wash. Carets are never part of the document or its undo history.
 - **Idle fade:** after `4s` with no caret move or edit, a caret drops to `0.4` opacity and its label to `0.55` at `0.88` scale, and its selection wash halves, over `600ms`; the next move brings it back at once. Nothing is removed, so a reader always knows someone is there without them covering the text.
-- **Title bar:** a live document shows a `7px` live dot (success green; amber and breathing while joining), up to four `26px` avatars (initials on the hue) overlapping by `6px` with `+N` for the rest, and the number of people here in mono. An idle avatar takes a muted mix of its hue (not opacity, so overlapping avatars stay legible); a typing avatar gets a ring. Before a document is live the same slot holds a ghost `Go live` button.
+- **Title bar:** a live document shows a `6px` live dot (success green; amber and breathing while joining), up to four `24px` avatars (initials on the hue) overlapping by `6px` with `+N` for the rest, and the number of people here in mono. An idle avatar takes a muted mix of its hue (not opacity, so overlapping avatars stay legible); a typing avatar gets a ring. Before a document is live the same slot holds a ghost `Go live` button.
 - **People panel:** a `320px` popover from the presence button (menu surface, `--shadow-popover`, pops in from its top right): each person with avatar, name, where they are (section title), the connection path as a dot and word (`Local network` and `Direct` in success green, `Relay` in amber, `Reconnecting…` only for a connection that broke; someone who stopped live or closed Weft is simply not listed), round-trip time in ms, and `typing` or `idle`; a `Follow` toggle per person (pressed: `--accent-tint`); edits waiting to send, on a warning wash, when the room is offline; `Invite…` and `Stop live`.
 - **Outline presence:** `8px` dots in collaborators' hues at the end of the rows they are in, up to three then `+N`; a typing dot pulses gently (`1.1s`); a collapsed parent shows its hidden descendants' people.
 - **Follow:** following someone opens their section and keeps up with their caret, under a `--peer-soft` banner (`Following Noor`, with `Stop following`); typing or choosing another section yourself stops it.
