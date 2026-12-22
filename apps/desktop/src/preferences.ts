@@ -199,14 +199,12 @@ function useMediaQuery(query: string): boolean {
 export interface ResolvedPreferences {
   motionReduced: boolean;
   contrastMore: boolean;
-  systemMotionReduced: boolean;
-  systemContrastMore: boolean;
 }
 
 /** Writes the resolved preferences onto <html>, where the stylesheet reads them. */
 export function applyPreferencesToDocument(
   prefs: DisplayPreferences,
-  resolved: Pick<ResolvedPreferences, "motionReduced" | "contrastMore">
+  resolved: ResolvedPreferences
 ) {
   const root = document.documentElement;
   root.dataset.interfaceFont = prefs.interfaceFont;
@@ -249,11 +247,6 @@ export function useDisplayPreferences() {
   return {
     preferences,
     updatePreferences,
-    resolved: {
-      motionReduced,
-      contrastMore,
-      systemMotionReduced,
-      systemContrastMore,
-    } satisfies ResolvedPreferences,
+    resolved: { motionReduced, contrastMore } satisfies ResolvedPreferences,
   };
 }

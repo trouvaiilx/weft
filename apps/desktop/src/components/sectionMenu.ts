@@ -11,6 +11,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { collectBranchIds, reorderNeighbors } from "../outline";
+import { ADD_SECTION_SHORTCUT } from "../shortcuts";
 import type { NodeId, ProjectedTree } from "../types/ipc";
 import type { MenuEntry } from "./ContextMenu";
 
@@ -72,6 +73,8 @@ export function buildSectionMenu(
       id: "add-sibling",
       label: "Add section below",
       icon: ListPlus,
+      // The shortcut is about the open section, which only the editor's own menu always is.
+      shortcut: options.includeOpen ? undefined : ADD_SECTION_SHORTCUT,
       onSelect: () => actions.runEditorCommand("addSibling", nodeId),
     },
     { kind: "separator", id: "sep-move" },

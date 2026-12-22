@@ -18,6 +18,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { usePaneDomId } from "../panes/paneDom";
+import { FORMAT_SHORTCUTS } from "../shortcuts";
 import { ariaShortcut, formatShortcut } from "./ContextMenu";
 
 /**
@@ -77,7 +78,7 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
       {
         id: "paragraph",
         label: "Paragraph",
-        keys: "mod+alt+0",
+        keys: FORMAT_SHORTCUTS.paragraph,
         icon: Pilcrow,
         pressed: state.paragraph,
         run: () => chain().setParagraph().run(),
@@ -85,18 +86,18 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
       ...([1, 2, 3] as const).map((level) => ({
         id: `h${level}`,
         label: `Heading ${level}`,
-        keys: `mod+alt+${level}`,
+        keys: FORMAT_SHORTCUTS[`h${level}`],
         icon: [Heading1, Heading2, Heading3][level - 1],
         pressed: state[`h${level}`],
         run: () => chain().toggleHeading({ level }).run(),
       })),
     ],
     [
-      { id: "bold", label: "Bold", keys: "mod+b", icon: Bold, pressed: state.bold, run: () => chain().toggleBold().run() },
+      { id: "bold", label: "Bold", keys: FORMAT_SHORTCUTS.bold, icon: Bold, pressed: state.bold, run: () => chain().toggleBold().run() },
       {
         id: "italic",
         label: "Italic",
-        keys: "mod+i",
+        keys: FORMAT_SHORTCUTS.italic,
         icon: Italic,
         pressed: state.italic,
         run: () => chain().toggleItalic().run(),
@@ -104,16 +105,16 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
       {
         id: "strike",
         label: "Strikethrough",
-        keys: "mod+shift+s",
+        keys: FORMAT_SHORTCUTS.strike,
         icon: Strikethrough,
         pressed: state.strike,
         run: () => chain().toggleStrike().run(),
       },
-      { id: "code", label: "Code", keys: "mod+e", icon: Code, pressed: state.code, run: () => chain().toggleCode().run() },
+      { id: "code", label: "Code", keys: FORMAT_SHORTCUTS.code, icon: Code, pressed: state.code, run: () => chain().toggleCode().run() },
       {
         id: "link",
         label: "Link",
-        keys: "mod+k",
+        keys: FORMAT_SHORTCUTS.link,
         icon: Link,
         pressed: state.link || linkEditorOpen,
         run: onEditLink,
@@ -123,7 +124,7 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
       {
         id: "bulletList",
         label: "Bulleted list",
-        keys: "mod+shift+8",
+        keys: FORMAT_SHORTCUTS.bulletList,
         icon: List,
         pressed: state.bulletList,
         run: () => chain().toggleBulletList().run(),
@@ -131,7 +132,7 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
       {
         id: "orderedList",
         label: "Numbered list",
-        keys: "mod+shift+7",
+        keys: FORMAT_SHORTCUTS.orderedList,
         icon: ListOrdered,
         pressed: state.orderedList,
         run: () => chain().toggleOrderedList().run(),
@@ -139,7 +140,7 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
       {
         id: "blockquote",
         label: "Quote",
-        keys: "mod+shift+b",
+        keys: FORMAT_SHORTCUTS.blockquote,
         icon: TextQuote,
         pressed: state.blockquote,
         disabled: !state.canQuote,
@@ -150,7 +151,7 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
       {
         id: "outdent",
         label: "Outdent",
-        keys: "shift+Tab",
+        keys: FORMAT_SHORTCUTS.outdent,
         icon: ListIndentDecrease,
         disabled: !state.canOutdent,
         run: () => chain().liftListItem("listItem").run(),
@@ -158,7 +159,7 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
       {
         id: "indent",
         label: "Indent",
-        keys: "Tab",
+        keys: FORMAT_SHORTCUTS.indent,
         icon: ListIndentIncrease,
         disabled: !state.canIndent,
         run: () => chain().sinkListItem("listItem").run(),
