@@ -15,8 +15,12 @@ import { DeleteDocumentDialog } from "./components/DeleteDocumentDialog";
 import { FirstRunProfileModal } from "./components/FirstRunProfileModal";
 import { LanSyncModal } from "./components/LanSyncModal";
 import { Presence } from "./components/Presence";
-import { SettingsDialog } from "./components/SettingsDialog";
-import { LiveAnnouncer } from "./components/LiveAnnouncer";
+import {
+  SettingsDialog,
+  type SettingsPage,
+  type SettingsSectionId,
+} from "./components/SettingsDialog";
+import { LiveAnnouncer, announce, explain } from "./components/LiveAnnouncer";
 import {
   DRAWER_PANEL,
   PanelResizer,
@@ -37,6 +41,7 @@ import { useRecentDocuments } from "./home/recentDocuments";
 import { splitPinnedDocuments, usePinnedDocuments } from "./pinnedDocuments";
 import { ZoomIndicator, usePageZoom } from "./components/ZoomIndicator";
 import type { EditorCommandKind } from "./components/sectionMenu";
+import { outlineOrder } from "./find";
 import { collectBranchIds, collectSubtreeIds } from "./outline";
 import type { DigestCommand } from "./panes/EditorPane";
 import { PaneArea } from "./panes/PaneArea";
@@ -67,13 +72,19 @@ import {
 } from "./panes/workspace";
 import { stepZoom, useDisplayPreferences } from "./preferences";
 import {
+  ADD_SECTION_SHORTCUT,
   BACK_SHORTCUT,
   CLOSE_PANE_SHORTCUT,
   DIGEST_SHORTCUT,
   FORWARD_SHORTCUT,
   FULL_SCREEN_SHORTCUT,
+  IMPORT_SHORTCUT,
   NEW_DOCUMENT_SHORTCUT,
+  NEXT_SECTION_SHORTCUT,
+  PREVIOUS_SECTION_SHORTCUT,
   REOPEN_PANE_SHORTCUT,
+  SETTINGS_SHORTCUT,
+  SHORTCUTS_SHORTCUT,
   SIDEBAR_SHORTCUT,
   SPLIT_DOWN_SHORTCUT,
   SPLIT_RIGHT_SHORTCUT,
@@ -193,6 +204,7 @@ export function App() {
   }, []);
   const paneAreaRef = useRef<HTMLElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsPage, setSettingsPage] = useState<SettingsPage>({ section: "profile" });
   const { preferences, updatePreferences, resolved: resolvedPreferences } =
     useDisplayPreferences();
   const [zoomHudNonce, setZoomHudNonce] = useState(0);
@@ -205,7 +217,7 @@ export function App() {
 
   // Opening Settings makes the workspace inert, which blurs the trigger before
   // the dialog mounts, so the place to return focus is captured here.
-  const toggleSettings = useCallback(() => {
+  const openSettings = useCallback((section: SettingsSectionId) => {
     if (!settingsOpenRef.current) {
       const active = document.activeElement;
       settingsReturnFocusRef.current =
@@ -213,8 +225,13 @@ export function App() {
           ? active
           : document.querySelector<HTMLElement>("[data-settings-trigger='true']");
     }
-    setSettingsOpen((open) => !open);
+    setSettingsPage({ section });
+    setSettingsOpen(true);
   }, []);
+  const toggleSettings = useCallback(() => {
+    if (settingsOpenRef.current) setSettingsOpen(false);
+    else openSettings("profile");
+  }, [openSettings]);
   const [lanSyncOpen, setLanSyncOpen] = useState(false);
   /** The invite being shown for a live document (Stage 6f). */
   const [invite, setInvite] = useState<{ docId: DocumentId; code: string } | null>(null);
@@ -333,11 +350,6 @@ export function App() {
 
     function handleKeyDown(event: KeyboardEvent) {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-      if (event.key === "," && !event.shiftKey) {
-        event.preventDefault();
-        toggleSettings();
-        return;
-      }
       if (event.key === "=" || event.key === "+" || event.code === "NumpadAdd") {
         event.preventDefault();
         changeZoom(stepZoom(zoomRef.current, 1));
@@ -373,7 +385,7 @@ export function App() {
       window.removeEventListener("wheel", handleWheel);
       if (wheelResetTimer !== null) window.clearTimeout(wheelResetTimer);
     };
-  }, [changeZoom, toggleSettings]);
+  }, [changeZoom]);
 
   /**
    * Reads everything on screen again. `change` is applied to the panes together
@@ -1089,6 +1101,30 @@ export function App() {
     if (place.nodeId) handleRevealSection(paneId, place.nodeId);
   }
 
+  /** The section before or after the open one, in the order the outline has them. */
+  function goToNeighbour(delta: 1 | -1) {
+    const tree = focusedView?.projected_tree;
+    const order = tree ? outlineOrder(tree) : [];
+    if (!tree || order.length === 0) return;
+    const at = focusedPlace.selected ? order.indexOf(focusedPlace.selected) : -1;
+    const next = at === -1 ? (delta === 1 ? 0 : order.length - 1) : at + delta;
+    if (next < 0 || next >= order.length) {
+      explain(delta === 1 ? "This is the last section." : "This is the first section.");
+      return;
+    }
+    // Someone writing goes on writing: the same field has the focus in the next section.
+    const fieldId = document.activeElement?.closest("[data-section-field]")?.id;
+    setFollowing(null);
+    flushSync(() => handleRevealSection(panes.focused, order[next]));
+    if (fieldId) document.getElementById(fieldId)?.focus({ preventScroll: true });
+    announce(tree.nodes[order[next]].title);
+  }
+
+  function handleAddBelow() {
+    if (focusedPlace.selected) runEditorCommand(panes.focused, "addSibling", focusedPlace.selected);
+    else explain("Open a section first, then add one below it.");
+  }
+
   // ---- Panes ----
 
   const paneCommands = usePaneCommands({
@@ -1108,22 +1144,33 @@ export function App() {
   // Shell shortcuts. Read through a ref, so the listener is added once.
   const shellKeysRef = useRef<(event: KeyboardEvent) => void>(() => {});
   shellKeysRef.current = (event) => {
-    // The control with the focus had its own use for the key.
-    if (event.defaultPrevented) return;
     // The window's own, so it works over dialogs too. Held down, it counts once.
     if (matchesShortcut(event, FULL_SCREEN_SHORTCUT)) {
       event.preventDefault();
       if (!event.repeat) void windowActions.onToggleFullScreen();
       return;
     }
-    if (workspaceInert) return;
+    if (hasBlockingModal) return;
     const order = paneIds(panes.layout);
-    const shortcuts: Array<[string, () => void]> = [
+    const settingsShortcuts: Array<[string, () => void]> = [
+      [SETTINGS_SHORTCUT, toggleSettings],
+      [SHORTCUTS_SHORTCUT, () => openSettings("shortcuts")],
+    ];
+    const workspaceShortcuts: Array<[string, () => void]> = [
       [NEW_DOCUMENT_SHORTCUT, handleNewDocument],
+      [IMPORT_SHORTCUT, () => void handleImportWeft()],
       [SIDEBAR_SHORTCUT, toggleSidebar],
       [DIGEST_SHORTCUT, () => commandDigest(panes.focused, "toggle")],
       [BACK_SHORTCUT, () => travel(backStep)],
       [FORWARD_SHORTCUT, () => travel(forwardStep)],
+      // Alt+↓ opens a list that has the focus.
+      ...(event.defaultPrevented
+        ? []
+        : ([
+            [PREVIOUS_SECTION_SHORTCUT, () => goToNeighbour(-1)],
+            [NEXT_SECTION_SHORTCUT, () => goToNeighbour(1)],
+          ] as Array<[string, () => void]>)),
+      [ADD_SECTION_SHORTCUT, handleAddBelow],
       [SPLIT_RIGHT_SHORTCUT, () => paneCommands.split(panes.focused, "right")],
       [SPLIT_DOWN_SHORTCUT, () => paneCommands.split(panes.focused, "bottom")],
       [CLOSE_PANE_SHORTCUT, () => paneCommands.close(panes.focused)],
@@ -1135,6 +1182,9 @@ export function App() {
           ])
         : []),
     ];
+    const shortcuts = settingsDialogOpen
+      ? settingsShortcuts
+      : [...settingsShortcuts, ...workspaceShortcuts];
     const match = shortcuts.find(([keys]) => matchesShortcut(event, keys));
     if (!match) return;
     event.preventDefault();
@@ -1368,13 +1418,12 @@ export function App() {
       <Presence value={settingsDialogOpen}>
         {() => (
           <SettingsDialog
+            page={settingsPage}
             onClose={() => setSettingsOpen(false)}
             returnFocusTo={settingsReturnFocusRef.current}
             themePreference={themePreference}
-            resolvedTheme={resolvedTheme}
             onChangeTheme={handleChangeTheme}
             preferences={preferences}
-            resolvedPreferences={resolvedPreferences}
             onChangePreferences={updatePreferences}
             studyMode={studyMode}
             onChangeStudyMode={handleChangeStudyMode}

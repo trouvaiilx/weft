@@ -337,6 +337,7 @@ export function BodyEditor({
         role: "textbox",
         "aria-multiline": "true",
         "aria-label": "Node content",
+        "data-section-field": "",
         spellcheck: "true",
       },
       // Formatted text pasted from a section keeps what this schema can hold; plain text

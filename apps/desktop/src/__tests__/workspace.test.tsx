@@ -507,6 +507,12 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     expect(container.querySelector(".workspace-grid")).toHaveAttribute("inert");
     const nav = within(popover).getByRole("navigation", { name: /settings sections/i });
 
+    // The user's own page comes first; the rest follow in the list.
+    expect(within(nav).getAllByRole("button")[0]).toHaveTextContent("Profile");
+    expect(within(nav).getByRole("button", { name: "Profile" })).toHaveAttribute("aria-current", "page");
+    expect(within(popover).getByLabelText(/display name/i)).toBeInTheDocument();
+
+    fireEvent.click(within(nav).getByRole("button", { name: /appearance/i }));
     fireEvent.click(within(popover).getByRole("button", { name: /dark theme/i }));
     expect(document.documentElement.dataset.theme).toBe("dark");
 
@@ -1143,6 +1149,8 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     expect(screen.getByRole("dialog", { name: /settings/i })).toBeInTheDocument();
 
     // Interface and document fonts are separate choices.
+    const nav = within(dialog).getByRole("navigation", { name: /settings sections/i });
+    fireEvent.click(within(nav).getByRole("button", { name: /appearance/i }));
     fireEvent.click(within(dialog).getByRole("button", { name: /^interface font/i }));
     fireEvent.click(await screen.findByRole("menuitemradio", { name: /opendyslexic/i }));
     await waitFor(() =>
@@ -1162,7 +1170,6 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     );
 
     // Accessibility.
-    const nav = within(dialog).getByRole("navigation", { name: /settings sections/i });
     fireEvent.click(within(nav).getByRole("button", { name: /accessibility/i }));
     fireEvent.click(within(dialog).getByRole("button", { name: /^motion/i }));
     fireEvent.click(await screen.findByRole("menuitemradio", { name: /reduced/i }));
@@ -1658,6 +1665,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
 
       fireEvent.click(screen.getByRole("button", { name: /settings/i }));
       const popover = await screen.findByRole("dialog", { name: /settings/i });
+      fireEvent.click(within(popover).getByRole("button", { name: "Appearance" }));
       expect(within(popover).getByRole("button", { name: /system theme/i })).toHaveAttribute(
         "aria-pressed",
         "true"

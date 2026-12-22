@@ -93,8 +93,8 @@ export function isMacPlatform(): boolean {
   return IS_MAC;
 }
 
-/** "mod+shift+z" -> "Ctrl+Shift+Z" on Windows and Linux, "⇧⌘Z" on macOS. */
-export function formatShortcut(keys: string): string {
+/** The keys of a shortcut as the platform labels them: "mod+shift+z" -> Ctrl, Shift, Z or ⇧, ⌘, Z. */
+export function shortcutKeys(keys: string): string[] {
   const parts = keys.split("+");
   const key = parts.pop() ?? "";
   const label = key.length === 1 ? key.toUpperCase() : key;
@@ -102,15 +102,18 @@ export function formatShortcut(keys: string): string {
     const keyGlyphs: Record<string, string> = { Backspace: "⌫", Enter: "↩" };
     const glyphs: Record<string, string> = { mod: "⌘", shift: "⇧", alt: "⌥", ctrl: "⌃" };
     const order = ["ctrl", "alt", "shift", "mod"];
-    return (
-      order
-        .filter((m) => parts.includes(m))
-        .map((m) => glyphs[m])
-        .join("") + (keyGlyphs[key] ?? label)
-    );
+    return [
+      ...order.filter((m) => parts.includes(m)).map((m) => glyphs[m]),
+      keyGlyphs[key] ?? label,
+    ];
   }
   const names: Record<string, string> = { mod: "Ctrl", shift: "Shift", alt: "Alt", ctrl: "Ctrl" };
-  return [...parts.map((m) => names[m] ?? m), label].join("+");
+  return [...parts.map((m) => names[m] ?? m), label];
+}
+
+/** "mod+shift+z" -> "Ctrl+Shift+Z" on Windows and Linux, "⇧⌘Z" on macOS. */
+export function formatShortcut(keys: string): string {
+  return shortcutKeys(keys).join(IS_MAC ? "" : "+");
 }
 
 /** "mod+shift+z" -> "Control+Shift+Z" (or "Meta+Shift+Z" on macOS) for aria-keyshortcuts. */

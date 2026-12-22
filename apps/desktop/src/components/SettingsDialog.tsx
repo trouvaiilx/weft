@@ -33,28 +33,19 @@ import {
   type ContrastPreference,
   type DisplayPreferences,
   type MotionPreference,
-  type ResolvedPreferences,
 } from "../preferences";
 import { dropletOriginFromEvent, type DropletOrigin } from "../themeTransition";
-import type { ResolvedTheme, ThemePreference } from "../theme";
+import type { ThemePreference } from "../theme";
 import type { LocalProfile, StudyMode } from "../types/ipc";
-import { formatShortcut, isMacPlatform, useContextMenu } from "./ContextMenu";
-import {
-  BACK_SHORTCUT,
-  CLOSE_PANE_SHORTCUT,
-  DIGEST_SHORTCUT,
-  FORWARD_SHORTCUT,
-  REOPEN_PANE_SHORTCUT,
-  SIDEBAR_SHORTCUT,
-  SPLIT_DOWN_SHORTCUT,
-  SPLIT_RIGHT_SHORTCUT,
-} from "../shortcuts";
+import { searchShortcuts } from "../shortcutList";
+import { useContextMenu } from "./ContextMenu";
 import { usePresence } from "./Presence";
+import { ShortcutRows, ShortcutsSettings } from "./ShortcutsSettings";
 
 export type SettingsSectionId =
+  | "profile"
   | "appearance"
   | "accessibility"
-  | "profile"
   | "review"
   | "network"
   | "shortcuts"
@@ -68,12 +59,12 @@ interface SectionDef {
 
 // Grouped like the sections people look for together; a hairline separates groups.
 const SECTION_GROUPS: SectionDef[][] = [
+  [{ id: "profile", label: "Profile", Icon: UserRound }],
   [
     { id: "appearance", label: "Appearance", Icon: Palette },
     { id: "accessibility", label: "Accessibility", Icon: PersonStanding },
   ],
   [
-    { id: "profile", label: "Profile", Icon: UserRound },
     { id: "review", label: "Review", Icon: ListChecks },
     { id: "network", label: "Local network", Icon: Network },
   ],
@@ -101,7 +92,6 @@ type RowId =
   | "study-mode"
   | "listen-endpoint"
   | "lan-sync"
-  | "shortcuts"
   | "about"
   | "font-credits";
 
@@ -161,11 +151,6 @@ const ROW_META: Record<RowId, RowMeta> = {
     keywords: "address ip port copy sync peers",
   },
   "lan-sync": { section: "network", label: "LAN Sync", keywords: "share peers catalog mdns" },
-  shortcuts: {
-    section: "shortcuts",
-    label: "Keyboard shortcuts",
-    keywords: "keys hotkeys zoom settings menu split view pane",
-  },
   about: { section: "about", label: "Weft", keywords: "version about offline" },
   "font-credits": {
     section: "about",
@@ -174,7 +159,12 @@ const ROW_META: Record<RowId, RowMeta> = {
   },
 };
 
-const SECTION_LAYOUT: Record<SettingsSectionId, Array<{ title: string; rows: RowId[] }>> = {
+/** Keyboard shortcuts are a page of their own (ShortcutsSettings.tsx), not rows. */
+const SECTION_LAYOUT: Record<
+  Exclude<SettingsSectionId, "shortcuts">,
+  Array<{ title: string; rows: RowId[] }>
+> = {
+  profile: [{ title: "Profile", rows: ["display-name", "actor-id"] }],
   appearance: [
     { title: "General", rows: ["theme", "zoom"] },
     {
@@ -188,10 +178,8 @@ const SECTION_LAYOUT: Record<SettingsSectionId, Array<{ title: string; rows: Row
       rows: ["dyslexia", "motion", "contrast", "relaxed-spacing", "row-actions"],
     },
   ],
-  profile: [{ title: "Profile", rows: ["display-name", "actor-id"] }],
   review: [{ title: "Review", rows: ["study-mode"] }],
   network: [{ title: "Local network", rows: ["listen-endpoint", "lan-sync"] }],
-  shortcuts: [{ title: "Keyboard shortcuts", rows: ["shortcuts"] }],
   about: [
     { title: "About", rows: ["about"] },
     { title: "Bundled fonts", rows: ["font-credits"] },
@@ -216,16 +204,16 @@ const THEME_OPTIONS: Array<{ value: ThemePreference; label: string; Icon: Lucide
   { value: "dark", label: "Dark theme", Icon: Moon },
 ];
 
-const MOTION_OPTIONS: Array<{ value: MotionPreference; label: string; description: string }> = [
-  { value: "system", label: "System", description: "Follow the operating system setting" },
-  { value: "reduce", label: "Reduced", description: "No movement; changes appear at once" },
-  { value: "full", label: "Full", description: "All transitions, even if the system reduces motion" },
+const MOTION_OPTIONS: Array<SelectOption<MotionPreference>> = [
+  { value: "system", label: "System" },
+  { value: "reduce", label: "Reduced" },
+  { value: "full", label: "Full" },
 ];
 
-const CONTRAST_OPTIONS: Array<{ value: ContrastPreference; label: string; description: string }> = [
-  { value: "system", label: "System", description: "Follow the operating system setting" },
-  { value: "standard", label: "Standard", description: "Soft hairlines and secondary text" },
-  { value: "more", label: "Increased", description: "Darker text, stronger borders and focus" },
+const CONTRAST_OPTIONS: Array<SelectOption<ContrastPreference>> = [
+  { value: "system", label: "System" },
+  { value: "standard", label: "Standard" },
+  { value: "more", label: "Increased" },
 ];
 
 const FONT_CREDITS = [
@@ -242,7 +230,6 @@ const FONT_CREDITS = [
 interface SelectOption<T> {
   value: T;
   label: string;
-  description?: string;
   fontFamily?: string;
 }
 
@@ -274,7 +261,6 @@ function SettingsSelect<T extends string | number>({
       items: options.map((option) => ({
         id: String(option.value),
         label: option.label,
-        description: option.description,
         fontFamily: option.fontFamily,
         radio: true,
         checked: option.value === value,
@@ -306,10 +292,13 @@ function SettingsSelect<T extends string | number>({
 function SettingsSwitch({
   id,
   checked,
+  described = false,
   onChange,
 }: {
   id: string;
   checked: boolean;
+  /** The row has a description to read out with it. */
+  described?: boolean;
   onChange: (checked: boolean) => void;
 }) {
   return (
@@ -319,7 +308,7 @@ function SettingsSwitch({
       className="settings-switch"
       aria-checked={checked}
       aria-labelledby={`setting-${id}-label`}
-      aria-describedby={`setting-${id}-desc`}
+      aria-describedby={described ? `setting-${id}-desc` : undefined}
       onClick={() => onChange(!checked)}
     >
       <span className="settings-switch-thumb" aria-hidden="true" />
@@ -365,18 +354,18 @@ function SettingRow({
   );
 }
 
-function Keys({ combo }: { combo: string }) {
-  return <kbd className="settings-kbd">{combo}</kbd>;
+/** Which page to show. A new object goes to its page again, whatever is shown now. */
+export interface SettingsPage {
+  section: SettingsSectionId;
 }
 
 export interface SettingsDialogProps {
+  page: SettingsPage;
   onClose: () => void;
   returnFocusTo?: HTMLElement | null;
   themePreference: ThemePreference;
-  resolvedTheme: ResolvedTheme;
   onChangeTheme: (preference: ThemePreference, origin: DropletOrigin | null) => void;
   preferences: DisplayPreferences;
-  resolvedPreferences: ResolvedPreferences;
   onChangePreferences: (patch: Partial<DisplayPreferences>) => void;
   studyMode: StudyMode;
   onChangeStudyMode: (mode: StudyMode) => Promise<void>;
@@ -387,13 +376,12 @@ export interface SettingsDialogProps {
 }
 
 export function SettingsDialog({
+  page,
   onClose,
   returnFocusTo,
   themePreference,
-  resolvedTheme,
   onChangeTheme,
   preferences,
-  resolvedPreferences,
   onChangePreferences,
   studyMode,
   onChangeStudyMode,
@@ -402,9 +390,10 @@ export function SettingsDialog({
   localListenAddr,
   onOpenLanSync,
 }: SettingsDialogProps) {
-  const [section, setSection] = useState<SettingsSectionId>("appearance");
+  const [section, setSection] = useState<SettingsSectionId>(page.section);
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
+  const shortcutSearchRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   // A click outside an open dropdown only closes the dropdown, not Settings.
   const { openOwner } = useContextMenu();
@@ -430,7 +419,6 @@ export function SettingsDialog({
     if (!present) return;
     const previousFocus =
       returnFocusTo ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
-    searchRef.current?.focus({ preventScroll: true });
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -449,6 +437,19 @@ export function SettingsDialog({
       if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
     };
   }, [returnFocusTo, present]);
+
+  const [shownPage, setShownPage] = useState(page);
+  if (shownPage !== page) {
+    setShownPage(page);
+    setSection(page.section);
+    setQuery("");
+  }
+  // After the effect above, which notes where the focus was.
+  useEffect(() => {
+    if (!present) return;
+    const field = page.section === "shortcuts" ? shortcutSearchRef : searchRef;
+    field.current?.focus({ preventScroll: true });
+  }, [page, present]);
 
   useEffect(() => {
     contentRef.current?.scrollTo?.({ top: 0 });
@@ -499,7 +500,6 @@ export function SettingsDialog({
     }
   }
 
-  const mod = isMacPlatform() ? "⌘" : "Ctrl";
   const dyslexiaOn =
     preferences.interfaceFont === "opendyslexic" &&
     (preferences.documentFont === "opendyslexic" || preferences.documentFont === "interface");
@@ -509,16 +509,7 @@ export function SettingsDialog({
     switch (id) {
       case "theme":
         return (
-          <SettingRow
-            key={id}
-            id={id}
-            label={meta.label}
-            description={
-              themePreference === "system"
-                ? `Following your system, currently ${resolvedTheme}`
-                : undefined
-            }
-          >
+          <SettingRow key={id} id={id} label={meta.label}>
             <div className="settings-theme-switch" role="group" aria-label="Theme">
               {THEME_OPTIONS.map(({ value, label, Icon }) => (
                 <button
@@ -538,18 +529,7 @@ export function SettingsDialog({
         );
       case "zoom":
         return (
-          <SettingRow
-            key={id}
-            id={id}
-            label={meta.label}
-            description={
-              <>
-                Or hold <Keys combo={mod} /> and scroll. <Keys combo={formatShortcut("mod+=")} />{" "}
-                and <Keys combo={formatShortcut("mod+-")} /> step it,{" "}
-                <Keys combo={formatShortcut("mod+0")} /> resets.
-              </>
-            }
-          >
+          <SettingRow key={id} id={id} label={meta.label}>
             <SettingsSelect
               id={id}
               label="Zoom"
@@ -564,12 +544,7 @@ export function SettingsDialog({
         );
       case "interface-font":
         return (
-          <SettingRow
-            key={id}
-            id={id}
-            label={meta.label}
-            description="Sidebar, menus, buttons, dialogs and the review digest"
-          >
+          <SettingRow key={id} id={id} label={meta.label}>
             <SettingsSelect
               id={id}
               label="Interface font"
@@ -581,12 +556,7 @@ export function SettingsDialog({
         );
       case "document-font":
         return (
-          <SettingRow
-            key={id}
-            id={id}
-            label={meta.label}
-            description="Section titles and text you write, rationale notes and change excerpts"
-          >
+          <SettingRow key={id} id={id} label={meta.label}>
             <SettingsSelect
               id={id}
               label="Document font"
@@ -598,7 +568,7 @@ export function SettingsDialog({
         );
       case "document-size":
         return (
-          <SettingRow key={id} id={id} label={meta.label} description="Section text in the editor">
+          <SettingRow key={id} id={id} label={meta.label}>
             <SettingsSelect
               id={id}
               label="Document text size"
@@ -627,10 +597,11 @@ export function SettingsDialog({
             key={id}
             id={id}
             label={meta.label}
-            description="OpenDyslexic for the interface and documents, with relaxed spacing"
+            description="OpenDyslexic everywhere, with relaxed spacing"
           >
             <SettingsSwitch
               id={id}
+              described
               checked={dyslexiaOn}
               onChange={(on) =>
                 onChangePreferences(
@@ -644,16 +615,7 @@ export function SettingsDialog({
         );
       case "motion":
         return (
-          <SettingRow
-            key={id}
-            id={id}
-            label={meta.label}
-            description={
-              preferences.motion === "system"
-                ? `Your system ${resolvedPreferences.systemMotionReduced ? "reduces" : "allows"} motion`
-                : "Transitions, menus and the theme change"
-            }
-          >
+          <SettingRow key={id} id={id} label={meta.label}>
             <SettingsSelect
               id={id}
               label="Motion"
@@ -665,16 +627,7 @@ export function SettingsDialog({
         );
       case "contrast":
         return (
-          <SettingRow
-            key={id}
-            id={id}
-            label={meta.label}
-            description={
-              preferences.contrast === "system"
-                ? `Your system uses ${resolvedPreferences.systemContrastMore ? "increased" : "standard"} contrast`
-                : "Text, borders and focus rings"
-            }
-          >
+          <SettingRow key={id} id={id} label={meta.label}>
             <SettingsSelect
               id={id}
               label="Contrast"
@@ -686,12 +639,7 @@ export function SettingsDialog({
         );
       case "relaxed-spacing":
         return (
-          <SettingRow
-            key={id}
-            id={id}
-            label={meta.label}
-            description="Wider letter, word and line spacing in document text"
-          >
+          <SettingRow key={id} id={id} label={meta.label}>
             <SettingsSwitch
               id={id}
               checked={preferences.relaxedSpacing}
@@ -705,10 +653,11 @@ export function SettingsDialog({
             key={id}
             id={id}
             label={meta.label}
-            description="Keep the ⋯ button visible on every document and outline row instead of only on hover"
+            description="Keep the ⋯ button in sight, not only on hover"
           >
             <SettingsSwitch
               id={id}
+              described
               checked={preferences.rowActions === "always"}
               onChange={(always) => onChangePreferences({ rowActions: always ? "always" : "hover" })}
             />
@@ -761,7 +710,7 @@ export function SettingsDialog({
             key={id}
             id={id}
             label={meta.label}
-            description="Marks your edits in documents created on this device"
+            description="Marks the edits made on this device"
           >
             <code className="settings-code mono-tabular">
               {localProfile.actor_id_hex.slice(0, 12)}
@@ -776,8 +725,8 @@ export function SettingsDialog({
             label={meta.label}
             description={
               studyMode === "Review"
-                ? "Shows the review digest and outline change markers"
-                : "Hides the review digest and change markers. Editing and sync stay identical"
+                ? "Shows the review digest and the change markers in the outline"
+                : "Hides the review digest and change markers. Editing and sync stay the same"
             }
           >
             <div className="segmented-control" role="radiogroup" aria-label="Study mode">
@@ -803,7 +752,7 @@ export function SettingsDialog({
             key={id}
             id={id}
             label={meta.label}
-            description="Peers connect to this address to sync shared documents"
+            description="Peers connect to this address"
           >
             <div className="settings-endpoint">
               <code className="settings-code mono-tabular">{localListenAddr}</code>
@@ -830,67 +779,11 @@ export function SettingsDialog({
         );
       case "lan-sync":
         return (
-          <SettingRow
-            key={id}
-            id={id}
-            label={meta.label}
-            description="Choose shared documents, find peers and fetch their catalogs"
-          >
+          <SettingRow key={id} id={id} label={meta.label}>
             <button type="button" className="btn" onClick={onOpenLanSync}>
               Open LAN Sync…
             </button>
           </SettingRow>
-        );
-      case "shortcuts":
-        return (
-          <dl key={id} className="settings-shortcuts">
-            {[
-              ["Open settings", <Keys key="k" combo={formatShortcut("mod+,")} />],
-              ["Collapse or expand the sidebar", <Keys key="k" combo={formatShortcut(SIDEBAR_SHORTCUT)} />],
-              ["Show or hide the review digest", <Keys key="k" combo={formatShortcut(DIGEST_SHORTCUT)} />],
-              [
-                "Back and forward",
-                <span key="k">
-                  <Keys combo={formatShortcut(BACK_SHORTCUT)} /> <Keys combo={formatShortcut(FORWARD_SHORTCUT)} />
-                </span>,
-              ],
-              ["Split right", <Keys key="k" combo={formatShortcut(SPLIT_RIGHT_SHORTCUT)} />],
-              ["Split down", <Keys key="k" combo={formatShortcut(SPLIT_DOWN_SHORTCUT)} />],
-              [
-                "Go to a pane",
-                <span key="k">
-                  <Keys combo={formatShortcut("mod+1")} /> to <Keys combo={formatShortcut("mod+4")} />
-                </span>,
-              ],
-              ["Close pane", <Keys key="k" combo={formatShortcut(CLOSE_PANE_SHORTCUT)} />],
-              ["Reopen the last closed pane", <Keys key="k" combo={formatShortcut(REOPEN_PANE_SHORTCUT)} />],
-              ["Zoom in", <Keys key="k" combo={formatShortcut("mod+=")} />],
-              ["Zoom out", <Keys key="k" combo={formatShortcut("mod+-")} />],
-              ["Reset zoom", <Keys key="k" combo={formatShortcut("mod+0")} />],
-              [
-                "Zoom with the mouse",
-                <span key="k">
-                  <Keys combo={mod} /> + scroll
-                </span>,
-              ],
-              ["Open the menu for the focused item", <Keys key="k" combo={formatShortcut("shift+F10")} />],
-              [
-                "Move through the outline",
-                <span key="k" className="settings-kbd-group">
-                  <Keys combo="↑" />
-                  <Keys combo="↓" />
-                  <Keys combo="←" />
-                  <Keys combo="→" />
-                </span>,
-              ],
-              ["Close a menu or dialog", <Keys key="k" combo="Esc" />],
-            ].map(([action, keys]) => (
-              <div key={String(action)} className="settings-shortcut">
-                <dt>{action}</dt>
-                <dd>{keys}</dd>
-              </div>
-            ))}
-          </dl>
         );
       case "about":
         return (
@@ -924,21 +817,29 @@ export function SettingsDialog({
   const trimmedQuery = query.trim();
   let content: ReactNode;
   if (trimmedQuery) {
-    const groups = SECTIONS.map((s) => ({
-      section: s,
-      rows: SECTION_LAYOUT[s.id].flatMap((g) => g.rows).filter((id) => matchesQuery(id, trimmedQuery)),
-    })).filter((g) => g.rows.length > 0);
+    const groups = SECTIONS.map(({ id, label }) => {
+      if (id === "shortcuts") {
+        const items = searchShortcuts(trimmedQuery).flatMap((group) => group.items);
+        return { id, label, rows: items.length > 0 ? <ShortcutRows items={items} /> : null };
+      }
+      const rows = SECTION_LAYOUT[id]
+        .flatMap((group) => group.rows)
+        .filter((row) => matchesQuery(row, trimmedQuery));
+      return { id, label, rows: rows.length > 0 ? rows.map(renderRow) : null };
+    }).filter((group) => group.rows !== null);
     content =
       groups.length === 0 ? (
         <p className="settings-empty">No settings match &ldquo;{trimmedQuery}&rdquo;</p>
       ) : (
-        groups.map(({ section: s, rows }) => (
-          <section key={s.id} className="settings-group" aria-label={s.label}>
-            <h3 className="settings-group-title">{s.label}</h3>
-            {rows.map(renderRow)}
+        groups.map(({ id, label, rows }) => (
+          <section key={id} className="settings-group" aria-label={label}>
+            <h3 className="settings-group-title">{label}</h3>
+            {rows}
           </section>
         ))
       );
+  } else if (section === "shortcuts") {
+    content = <ShortcutsSettings searchRef={shortcutSearchRef} />;
   } else {
     content = SECTION_LAYOUT[section].map((group) => (
       <section key={group.title} className="settings-group" aria-label={group.title}>

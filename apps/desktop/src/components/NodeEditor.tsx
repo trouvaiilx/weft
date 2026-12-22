@@ -658,6 +658,7 @@ function NodeEditorDetail({
             <input
               ref={titleInputRef}
               id={domId("node-title-input")}
+              data-section-field=""
               type="text"
               className="editor-title-input"
               value={draftTitle}

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowUp, ChevronDown, Columns2, FileInput, FileText, Users } from "lucide-react";
 import { getErrorMessage } from "../api/weftClient";
-import { useContextMenu } from "../components/ContextMenu";
+import { ariaShortcut, formatShortcut, useContextMenu } from "../components/ContextMenu";
 import { LiveDocMark } from "../live/LiveUi";
 import { usePaneDomId } from "../panes/paneDom";
+import { IMPORT_SHORTCUT } from "../shortcuts";
 import type { DocumentId, DocumentSummary, StudyMode } from "../types/ipc";
 import { greetingFor } from "./greeting";
 import { recentDocuments, timeAgo, type RecentVisit } from "./recentDocuments";
@@ -182,7 +183,14 @@ export function HomePage({
         )}
 
         <div className="home-links">
-          <button type="button" className="home-link" onClick={() => void onImportWeft()}>
+          <button
+            type="button"
+            className="home-link"
+            aria-keyshortcuts={ariaShortcut(IMPORT_SHORTCUT)}
+            data-tooltip="Import .weft"
+            data-tooltip-keys={formatShortcut(IMPORT_SHORTCUT)}
+            onClick={() => void onImportWeft()}
+          >
             <FileInput size={16} aria-hidden="true" />
             <span>Import .weft</span>
           </button>

@@ -41,7 +41,9 @@ import { splitPinnedDocuments } from "../pinnedDocuments";
 import {
   BACK_SHORTCUT,
   FORWARD_SHORTCUT,
+  IMPORT_SHORTCUT,
   NEW_DOCUMENT_SHORTCUT,
+  SETTINGS_SHORTCUT,
   SIDEBAR_SHORTCUT,
 } from "../shortcuts";
 import { useDragRegion } from "../useAppWindow";
@@ -408,7 +410,13 @@ export function WorkspaceSidebar({
       shortcut: NEW_DOCUMENT_SHORTCUT,
       onSelect: onNewDocument,
     },
-    { id: "import", label: "Import .weft…", icon: FileInput, onSelect: onImportWeft },
+    {
+      id: "import",
+      label: "Import .weft…",
+      icon: FileInput,
+      shortcut: IMPORT_SHORTCUT,
+      onSelect: onImportWeft,
+    },
     { kind: "separator", id: "sep-live" },
     {
       id: "join-live",
@@ -966,9 +974,9 @@ export function WorkspaceSidebar({
           aria-label={localProfile ? `${localProfile.display_name}, Settings` : "Settings"}
           aria-haspopup="dialog"
           aria-expanded={settingsOpen}
-          aria-keyshortcuts={ariaShortcut("mod+,")}
+          aria-keyshortcuts={ariaShortcut(SETTINGS_SHORTCUT)}
           data-tooltip="Settings"
-          data-tooltip-keys={formatShortcut("mod+,")}
+          data-tooltip-keys={formatShortcut(SETTINGS_SHORTCUT)}
           data-tooltip-side="right"
           onClick={onToggleSettings}
         >
