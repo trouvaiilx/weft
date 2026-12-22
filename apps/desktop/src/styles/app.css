@@ -3255,7 +3255,8 @@ kbd {
   overflow-wrap: anywhere;
 }
 
-.delete-doc-body {
+.delete-doc-body,
+.live-expired-body {
   display: flex;
   flex-direction: column;
   gap: 8px;

@@ -2,7 +2,7 @@
 title: Synchronization Design
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-21
+updated: 2026-12-22
 tags:
   - weft
   - stage-3
@@ -172,7 +172,7 @@ This guarantees deadlock-free convergence in all cases: (a) already-synced peers
 `open_outbound_sync_session` handles two distinct starting conditions cleanly:
 
 1. **First-Time Pull (`doc_id` absent from `LocalStore`):**
-   - `WeftService` initializes an in-memory `WeftDocument::empty_for_sync(doc_id, local_actor)` (with empty `AutoCommit` so it creates zero conflicting genesis root `ObjId`s per [[Data-Model]] §2) and starts with a fresh `automerge::sync::State::new()`.
+   - `WeftService` initializes an in-memory `WeftDocument::empty_for_sync(doc_id, ActorId::random())` (a new actor for every copy that arrives since `2026-12-22`, [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] §6; with empty `AutoCommit` so it creates zero conflicting genesis root `ObjId`s per [[Data-Model]] §2) and starts with a fresh `automerge::sync::State::new()`.
    - Because `store.load_last_seen(&doc_id, &local_user_id)` is `None`, `is_initial_pull` is set to `true`.
    - `ServiceSyncSession` tracks `received_any_payload: bool` (`false` initially; flipped to `true` once `step_sync_receive` applies at least one `Message::Binary` payload). If the connection fails or is rejected *before* any `Message::Binary` payload is received (`is_initial_pull && !received_any_payload`), `finish_sync_session` removes `doc_id` from `WeftService::active_docs` without touching disk; if `exchange_sync_messages` returns `Err(...)` before `finalize` runs (for example, TCP connect timeout or `SyncAck { accepted: false }`), `WeftService::sync_with_peer` explicitly invokes cleanup (`finish_sync_session(..., converged = false)` if `!session.finalized`) and `ServiceSyncSession::Drop` acts as a backup guard so no phantom `empty_for_sync` document remains in `active_docs`.
    - Once the initial pull receives frames and reaches convergence (`converged == true`), `finish_sync_session` writes `last_seen_heads = current_heads` as Stage 3 of the atomic flush sequence (`doc.automerge` -> `sync_state` -> `last_seen.json`) per [[ADR-0005-Local-Persistence-and-Crash-Recovery]] §3 and initializes `checkpoint_baselines[doc_id] = current_heads`. Thus the joining user opens the document in `ReviewState::Synced` with zero false historical backlog (`AC-024`), while full document history remains inspectable on demand (`FR-024`).
@@ -186,7 +186,7 @@ This guarantees deadlock-free convergence in all cases: (a) already-synced peers
 
 - **Rename travels like any edit:** `rename_document` commits a `root.title` write under the local `ActorId`; it syncs through the same `sync::State` rounds, and concurrent renames converge to one Automerge last-writer-wins title on every replica (`FR-033`, `NFR-001`). Catalogs (`SharedDocSummary.title`) show the renamed title.
 - **Delete is local and needs no protocol change:** `delete_document` first removes the document from `session_shared`, so a later inbound `SyncStart` is refused with `"document not shared"`. An in-flight session for the document fails with `DocumentNotFound` on its next step once the document leaves `active_docs`, and `finish_sync_session` returns early without writing, so a delete is never undone by a late round (`FR-034`).
-- **Re-sync after delete is a fresh join:** choosing Sync on that document in a peer's catalog later finds no local bytes and no `last_seen`, so it runs as a first-time pull (item 1 above) and opens in `ReviewState::Synced` with full history. No deletion list is kept and `crates/weft-sync` is unchanged.
+- **Re-sync after delete is a fresh join:** choosing Sync on that document in a peer's catalog later finds no local bytes and no `last_seen`, so it runs as a first-time pull (item 1 above) and opens in `ReviewState::Synced` with full history. No deletion list is kept and `crates/weft-sync` is unchanged. The copy may be older than the one deleted here, so it is edited under a new actor and never reuses a change number others already have (`2026-12-22`, [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] §6). Joining live and importing work the same way.
 
 ---
 
@@ -200,6 +200,8 @@ Every inbound `sync::Message` applied inside `step_sync_receive` flushes in stri
 2. Apply to `WeftDocument` via `doc.receive_sync_message(&mut sync_state, decoded)`.
 3. Persist `doc.automerge` via `store.save_doc_bytes(&doc_id, &doc.save())`.
 4. Persist `sync_state` via `store.save_sync_state(&doc_id, peer_key, &sync_state.encode())`.
+
+Edits typed while a session runs are appended to the document's change log before the message that carries them is generated, and flushed before it is sent ([[Persistence-and-Transport]] §2.4, `2026-12-22`).
 
 If a socket drops on round $k > 0$:
 - Rounds $1 \dots k-1$ are already durably committed in `doc.automerge` and `sync_states/<peer_key>.bin`.
@@ -272,6 +274,15 @@ flowchart LR
 - A **room** exists per live document on each member. A **link** is one bidirectional QUIC stream to one other member for that document (ALPN `weft/live/1`), with its own Automerge `sync::State`.
 - Joining: the joiner dials the inviter from the invite's address, both prove the secret, the inviter's `Welcome` lists the other members, and the joiner dials them (the lower endpoint id dials when both know each other). A duplicate link between one pair keeps the one whose initiator id is smaller.
 - A lost link is redialled every 5 s from the members' last known addresses, which are also saved so a restart can reconnect.
+- **Standing of a member without a link** (`2026-12-22`, [[ADR-0011-Live-Collaboration-over-iroh]] §7):
+
+| Standing | How it comes about | Shown | Dialled |
+|---|---|---|---|
+| Expected back | The link ended without `Bye` | "Reconnecting…", for up to 2 min | Every 5–10 s |
+| Away | `Bye`, `Reject` "not live here", more than 2 min without a link, or known only from a saved session | No | When the room opens, after 5 and 15 s, then every 30 s; and at once when another member reports them |
+| On another code | `Bye` with the code-changed reason, or `Reject` "the invite is not valid" | No | No |
+
+- **Going live again** reopens the saved session (same secret, same members, same inviter) and dials everyone in it, so the side that returns last connects both. If the inviter turns out to be on another code and no one is left on this one for 2 s, the room closes as expired and the user is told the code no longer works.
 
 ### 6.3 Edit propagation and catch-up
 
@@ -285,9 +296,10 @@ sequenceDiagram
   participant B as B: room
   participant BU as B: webview
   UI->>H: edit (debounced IPC write)
-  H->>CORE: commit_live (every 100 ms, no disk write)
+  H->>CORE: commit_live (every 100 ms, appended to the change log)
   H->>R: local_change(doc)
-  R->>B: Sync frame (live_generate per link)
+  R->>R: live_generate per link, then flush the change log
+  R->>B: Sync frame
   B->>B: live_receive, answer on the same link
   B-->>BU: doc_changed (coalesced, 33 ms)
   BU->>BU: get_projected_tree; digest after 600 ms quiet (Review only)
@@ -298,7 +310,7 @@ sequenceDiagram
 
 - **No forwarding:** a change goes from its author to each link once. Each member answers only on the link a message arrived on. This keeps traffic proportional to links, not to links × members.
 - **Heads announcements** heal everything else: after a remote merge (1.2 s) and every 5 s, a member sends its heads on every link; a receiver that lacks them clears the link's in-flight marker and generates a sync message, pulling what it misses. This covers members that cannot reach each other directly, and messages lost to a dropped link.
-- **Persistence:** commits made while live are kept in memory; once a second, and only if the document changed, the room writes it together with its links' `sync::State`s (`persist_live`), through the same atomic writes as §4.1.
+- **Persistence:** commits made while live are appended to the document's change log before they are sent, and a link's writer flushes it before a `Sync` frame leaves, so a crash cannot take back what a collaborator has ([[ADR-0011-Live-Collaboration-over-iroh]] §9); once a second, and only if the document changed, the room writes it together with its links' `sync::State`s (`persist_live`), through the same atomic writes as §4.1.
 - **Review state:** live sync never touches `last_seen_heads`. Opening a joined document for the first time starts with nothing to review, as for a first pull (§3).
 
 ### 6.4 Presence and activity

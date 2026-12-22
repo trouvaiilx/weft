@@ -13,12 +13,14 @@ import {
   Eye,
   EyeOff,
   GitCommitHorizontal,
+  KeyRound,
   Link2,
   LogIn,
   LogOut,
   Radio,
   Square,
   UserPlus,
+  WifiOff,
   X,
 } from "lucide-react";
 import type { DocumentId, MemberStatus, PeerPresence } from "../types/ipc";
@@ -280,7 +282,9 @@ function CollaboratorsPanel({
 
       {room.members.length === 0 ? (
         <p className="live-panel-empty">
-          No one else is here yet. Send the invite code to the people you want to work with.
+          {room.away > 0
+            ? "No one else is live right now. The people you worked with here reconnect by themselves when they go live."
+            : "No one else is here yet. Send the invite code to the people you want to work with."}
         </p>
       ) : (
         <ul className="live-member-list">
@@ -554,6 +558,28 @@ function NoticeItem({
         </>
       );
       break;
+    case "lost":
+      icon = <WifiOff size={14} aria-hidden="true" />;
+      text = (
+        <>
+          <strong>{name}</strong> lost connection. Reconnecting…
+        </>
+      );
+      break;
+    case "code_changed":
+      icon = <KeyRound size={14} aria-hidden="true" />;
+      text = (
+        <>
+          <strong>{name}</strong> uses a new invite code now. Ask for it to work with them again.
+        </>
+      );
+      break;
+    case "resumed":
+      icon = <Radio size={14} aria-hidden="true" />;
+      text = notice.activity.invitedBy
+        ? `Live again with the code from ${firstName(notice.activity.invitedBy)}`
+        : "Live again with the same invite code";
+      break;
     default:
       icon = <GitCommitHorizontal size={14} aria-hidden="true" />;
       text = (
@@ -597,7 +623,7 @@ function NoticeItem({
   );
 }
 
-/** Joined, left and checkpoint notices, bottom right (`FR-043`). */
+/** Joined, left, reconnecting, new-code and checkpoint notices, bottom right (`FR-043`). */
 export function LiveNotices({
   activeDocId,
   titleOf,

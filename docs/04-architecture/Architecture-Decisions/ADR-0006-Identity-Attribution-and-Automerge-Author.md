@@ -2,7 +2,7 @@
 title: "ADR-0006: Identity, Actor Attribution, and Automerge Author Interop"
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-22
 tags:
   - weft
   - stage-3
@@ -79,6 +79,7 @@ Simultaneously, [[Component-Design]] §2.1 introduces both `LocalUserId(Uuid)` (
 | **`LocalUserId`** | `LocalUserId(Uuid)` in `local_profile.json` (`LocalStore`, strictly outside CRDT) | Generated once per local Weft installation; persistent across `display_name` edits and across all workspace documents | Keys private `(DocumentId, LocalUserId)` `last_seen_heads` in `last_seen.json` (`FR-012`, `FR-024`) |
 | **`ActorId`** | `automerge::ActorId` (`actor_id_hex` in `local_profile.json` + Automerge commit headers) | Generated once (`ActorId::random()`) and paired **1:1** with `LocalUserId` by default; `LocalStore` / `WeftService` can additionally associate any prior/rotated local `ActorId`s on that installation back to `LocalUserId` via `local_actor_ids: &[ActorId]` | Tags every Automerge `Change`, keys the shared `actors` directory, and drives solo-edit exclusion (`FR-025`) |
 
+- **Amended `2026-12-22` ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] §6):** the 1:1 pairing holds for documents created on this computer. A copy that arrives by import, join or sync is edited under an `ActorId` of its own, kept beside the document, and `local_actor_ids` holds that one and the profile's.
 - **Blank Name Rejection (`UC-016` `7a`):** `WeftService::set_local_profile(display_name)` trims whitespace and rejects empty/blank names (`Err(WeftError::InvalidOperation(...))`), retaining any prior valid `LocalProfile`.
 - **Missing Profile Guard:** Attempting to create, mutate, review (`compute_digest`/`mark_reviewed`), import (`import_weft`), or initiate outbound peer sync (`open_outbound_sync_session`/`sync_with_peer`) before `LocalProfile` is configured returns `Err(WeftError::MissingLocalProfile)` ([[Component-Design]] §2.3, [[Identity-and-Attribution]] §2.1), ensuring every local commit and `LocalUserId`-scoped checkpoint is bound to a configured installation identity; updating `set_local_profile` propagates and flushes (`flush_commit()` + `save_doc_bytes()`) open participating `active_docs`.
 

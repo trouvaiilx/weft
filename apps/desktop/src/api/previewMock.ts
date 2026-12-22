@@ -471,6 +471,8 @@ function previewLiveDemo(
         ],
         queued_changes: 0,
         joining: false,
+        invited_by: null,
+        away: 0,
       },
     },
     livePresence: {
@@ -497,6 +499,12 @@ function previewLiveDemo(
     },
   };
 }
+
+/** Live sessions stopped in the preview, to continue them as Weft does. */
+const liveSessions = new Map<DocumentId, { room: RoomStatus; expired: boolean }>();
+
+/** A joined code containing "expired" stands for one its giver replaces later. */
+let previewCodeExpires = false;
 
 const liveListeners = new Set<(event: LiveEvent) => void>();
 let liveDemoTimer: number | null = null;
@@ -528,6 +536,8 @@ function previewInviteFor(docId: DocumentId): string {
 let state: PreviewState = createDefaultPreviewState();
 
 export function resetPreviewMock(): void {
+  liveSessions.clear();
+  previewCodeExpires = false;
   state = createDefaultPreviewState();
 }
 
@@ -900,22 +910,42 @@ export const previewMock = {
     return state.studyMode;
   },
 
-  async liveGo(docId: DocumentId): Promise<LiveSession> {
+  async liveGo(docId: DocumentId, fresh = false): Promise<LiveSession> {
     const doc = state.docs.find((d) => d.doc_id === docId);
     if (!doc) {
       throw { code: "DocumentNotFound", message: `Document ${docId} was not found.`, recoverable: true };
     }
+    const earlier = fresh ? undefined : liveSessions.get(docId);
+    if (earlier?.expired) {
+      return {
+        doc_id: docId,
+        invite: null,
+        start: "expired",
+        invited_by: earlier.room.invited_by,
+        people: 0,
+      };
+    }
+    const known = state.liveRooms[docId] ?? earlier?.room;
     if (!state.liveRooms[docId]) {
-      state.liveRooms[docId] = {
+      liveSessions.delete(docId);
+      state.liveRooms[docId] = known ?? {
         doc_id: docId,
         title: doc.title,
         members: [],
         queued_changes: 0,
         joining: false,
+        invited_by: null,
+        away: 0,
       };
       emitLive({ type: "status", ...state.liveRooms[docId] });
     }
-    return { doc_id: docId, invite: previewInviteFor(docId) };
+    return {
+      doc_id: docId,
+      invite: previewInviteFor(docId),
+      start: !known ? "new" : known.invited_by ? "rejoined" : "resumed",
+      invited_by: known?.invited_by ?? null,
+      people: known?.members.length ?? 0,
+    };
   },
 
   async previewInvite(code: string): Promise<InvitePreview> {
@@ -988,7 +1018,10 @@ export const previewMock = {
       ],
       queued_changes: 0,
       joining: false,
+      invited_by: "Avery Chen",
+      away: 0,
     };
+    previewCodeExpires = code.includes("expired");
     state.activeDocId = docId;
     emitLive({ type: "status", ...state.liveRooms[docId] });
     emitLive({ type: "joined", doc_id: docId });
@@ -996,6 +1029,10 @@ export const previewMock = {
   },
 
   async liveStop(docId: DocumentId): Promise<void> {
+    const room = state.liveRooms[docId];
+    if (room) {
+      liveSessions.set(docId, { room, expired: Boolean(room.invited_by) && previewCodeExpires });
+    }
     delete state.liveRooms[docId];
     delete state.livePresence[docId];
     emitLive({ type: "closed", doc_id: docId });
@@ -1010,6 +1047,7 @@ export const previewMock = {
       throw { code: "InvalidOperation", message: "This document is not live.", recoverable: true };
     }
     state.liveRooms[docId].members = [];
+    state.liveRooms[docId].invited_by = null;
     state.livePresence[docId] = [];
     emitLive({ type: "status", ...state.liveRooms[docId] });
     emitLive({ type: "presence", doc_id: docId, peers: [] });

@@ -169,6 +169,8 @@ impl LiveHub {
             )
             .await?,
         );
+        // Every saved session, live or stopped, so going live again finds its code and people.
+        node.remember(self.load_records());
         if let Some(bound) = node.bound_port().filter(|p| *p != port) {
             let _ = write_atomic(&port_path, bound.to_string().as_bytes());
         }
@@ -213,17 +215,34 @@ impl LiveHub {
         }
     }
 
-    /// Takes a document off live (it is being deleted here, say).
-    pub fn forget(&self, doc_id: DocumentId) {
+    /// Takes a document off live, keeping its session to continue it later.
+    pub fn stop(&self, doc_id: DocumentId) {
         if let Some(node) = self.node().filter(|n| n.is_live(doc_id)) {
             node.stop(doc_id);
             self.save_records();
         }
     }
 
+    /// Drops a document's session, live or not (it is being deleted here).
+    pub fn forget(&self, doc_id: DocumentId) {
+        if let Some(node) = self.node() {
+            node.forget(doc_id);
+            self.save_records();
+            return;
+        }
+        // Not started in this run: the saved sessions are all there is.
+        let mut records = self.load_records();
+        let before = records.len();
+        records.retain(|r| r.doc_id != doc_id);
+        if records.len() != before {
+            self.write_records(&records);
+        }
+    }
+
     /// Resumes the documents that were live when Weft last closed.
     pub async fn resume_saved(&self) {
-        let records = self.load_records();
+        let mut records = self.load_records();
+        records.retain(|r| r.live);
         if records.is_empty() {
             return;
         }
@@ -231,19 +250,26 @@ impl LiveHub {
             return;
         };
         for record in records {
-            let _ = node
-                .go_live(record.doc_id, record.title.clone(), Some(record))
-                .await;
+            let doc_id = record.doc_id;
+            if let Err(WeftError::DocumentNotFound(_)) =
+                node.go_live(doc_id, record.title, false).await
+            {
+                node.forget(doc_id);
+            }
         }
         self.save_records();
     }
 
-    /// Saves the live rooms so they can be resumed: secrets and member addresses only.
+    /// Saves the sessions so they can be continued: secrets, member addresses, and who gave
+    /// the code.
     pub fn save_records(&self) {
-        let Some(node) = self.node() else {
-            return;
-        };
-        if let Ok(json) = serde_json::to_vec_pretty(&node.records()) {
+        if let Some(node) = self.node() {
+            self.write_records(&node.records());
+        }
+    }
+
+    fn write_records(&self, records: &[RoomRecord]) {
+        if let Ok(json) = serde_json::to_vec_pretty(records) {
             let _ = write_atomic(&self.dir.join(ROOMS_FILE), &json);
         }
     }

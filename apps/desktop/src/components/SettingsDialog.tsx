@@ -751,7 +751,7 @@ export function SettingsDialog({
             key={id}
             id={id}
             label={meta.label}
-            description="Identifies this device in document history"
+            description="Marks your edits in documents created on this device"
           >
             <code className="settings-code mono-tabular">
               {localProfile.actor_id_hex.slice(0, 12)}

@@ -17,14 +17,19 @@ import type {
  * a section's carets only when a caret in that section moves).
  */
 
-/** A notice: someone joined, left, or saved a checkpoint. */
+/** What a notice can say about this user rather than a collaborator. */
+export type OwnActivity =
+  /** Live again with the same code, theirs or `invitedBy`'s. */
+  { kind: "resumed"; invitedBy: string | null };
+
+/** A notice: someone joined, left, or saved a checkpoint; or what this user's own action did. */
 export interface LiveNotice {
   id: number;
   docId: DocumentId;
   peerId: string;
   name: string;
   actorHex: string;
-  activity: ActivityKind;
+  activity: ActivityKind | OwnActivity;
   atMs: number;
 }
 

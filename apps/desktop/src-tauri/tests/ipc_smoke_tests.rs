@@ -254,7 +254,7 @@ async fn loopback_peer_sync_review_checkpoints_weft_archive_mdns_and_error_redac
     let unshared_err = sync_with_peer_impl(&state_b, addr_a.clone(), doc_id)
         .await
         .expect_err("unshared doc rejected");
-    assert_eq!(unshared_err.code, "ProtocolError");
+    assert_eq!(unshared_err.code, "NotShared");
 
     // Share doc on A, fetch catalog from B, and run initial pull.
     set_doc_shared_impl(&state_a, doc_id, true).expect("share doc");

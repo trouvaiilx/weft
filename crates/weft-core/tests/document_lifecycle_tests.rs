@@ -233,7 +233,6 @@ fn rename_by_a_peer_is_attributed_to_that_peer_after_sync() {
     let dir_b = TempDir::new("weft-rename-peer-b");
     let svc_a = fs_service(dir_a.path(), "Ana");
     let svc_b = fs_service(dir_b.path(), "Ben");
-    let ben = actor_of(&svc_b);
 
     let doc = svc_a
         .lock()
@@ -243,6 +242,16 @@ fn rename_by_a_peer_is_attributed_to_that_peer_after_sync() {
     svc_a.lock().unwrap().set_doc_shared(doc, true).unwrap();
     pull(&svc_b, "ben", &svc_a, "ana", doc);
     assert_eq!(title_of(&svc_b, doc), "Shared notes");
+    // The copy Ben received has an actor of its own (`ADR-0009` §6).
+    let ben = fs::read_to_string(
+        dir_b
+            .path()
+            .join("docs")
+            .join(doc.to_string())
+            .join("actor"),
+    );
+    let ben: ActorId = ben.unwrap().parse().unwrap();
+    assert_ne!(ben, actor_of(&svc_b));
 
     let before = saved_heads(dir_b.path(), doc);
     svc_b
@@ -709,6 +718,7 @@ fn in_memory_store_delete_removes_every_entry_for_the_id_only() {
     let survivor = DocumentId::new();
     for doc in [doomed, survivor] {
         store.save_doc_bytes(&doc, b"bytes").unwrap();
+        store.save_doc_actor(&doc, "ab12").unwrap();
         store.save_last_seen(&doc, &user_a, &heads).unwrap();
         store.save_last_seen(&doc, &user_b, &heads).unwrap();
         store.save_sync_state(&doc, "peer-1", b"s1").unwrap();
@@ -718,6 +728,8 @@ fn in_memory_store_delete_removes_every_entry_for_the_id_only() {
     store.delete_document(&doomed).unwrap();
     assert_eq!(store.list_document_ids().unwrap(), vec![survivor]);
     assert_eq!(store.load_doc_bytes(&doomed).unwrap(), None);
+    assert_eq!(store.load_doc_actor(&doomed).unwrap(), None);
+    assert!(store.load_doc_actor(&survivor).unwrap().is_some());
     for user in [&user_a, &user_b] {
         assert_eq!(store.load_last_seen(&doomed, user).unwrap(), None);
         assert_eq!(
