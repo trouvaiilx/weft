@@ -305,7 +305,7 @@ function DigestItem({
 /** ↑ ↓ Home End move between the change rows. */
 function handleListKeyDown(event: ReactKeyboardEvent<HTMLUListElement>) {
   const target = event.target as HTMLElement;
-  if (!target.classList.contains("digest-item-head")) return;
+  if (event.altKey || !target.classList.contains("digest-item-head")) return;
   const heads = Array.from(
     event.currentTarget.querySelectorAll<HTMLButtonElement>(":scope > li > .digest-item-head")
   );

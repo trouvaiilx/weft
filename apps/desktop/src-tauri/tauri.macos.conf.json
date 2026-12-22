@@ -12,6 +12,8 @@
         "center": true,
         "preventOverflow": true,
         "resizable": true,
+        "browserAcceleratorKeys": false,
+        "devtools": false,
         "decorations": true,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,

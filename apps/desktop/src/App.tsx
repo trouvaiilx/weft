@@ -9,6 +9,7 @@ import {
 import { flushSync } from "react-dom";
 import { AlertCircle, X } from "lucide-react";
 import { isTauriRuntime, weftClient } from "./api/weftClient";
+import { blockBrowserShortcuts } from "./browserKeys";
 import { ContextMenuProvider, isMacPlatform } from "./components/ContextMenu";
 import { DeleteDocumentDialog } from "./components/DeleteDocumentDialog";
 import { FirstRunProfileModal } from "./components/FirstRunProfileModal";
@@ -70,6 +71,7 @@ import {
   CLOSE_PANE_SHORTCUT,
   DIGEST_SHORTCUT,
   FORWARD_SHORTCUT,
+  FULL_SCREEN_SHORTCUT,
   NEW_DOCUMENT_SHORTCUT,
   REOPEN_PANE_SHORTCUT,
   SIDEBAR_SHORTCUT,
@@ -79,6 +81,7 @@ import {
 } from "./shortcuts";
 import { runDropletTransition, type DropletOrigin } from "./themeTransition";
 import { projectWrite } from "./richText";
+import { WindowDragProvider, useAppWindow } from "./useAppWindow";
 import { useStableActions } from "./useStableActions";
 import type {
   BodyBlock,
@@ -238,7 +241,6 @@ export function App() {
   const [sidebarWidth, setSidebarWidth] = usePanelWidth(SIDEBAR_PANEL);
   const [drawerWidth, setDrawerWidth] = usePanelWidth(DRAWER_PANEL);
   const { pinned: pinnedDocIds, togglePin, unpin } = usePinnedDocuments();
-  const [isMaximized, setIsMaximized] = useState(false);
   const [errorBanner, setErrorBanner] = useState<IpcError | null>(null);
   const [editorCommand, setEditorCommand] = useState<EditorCommand | null>(null);
   const editorCommandSeqRef = useRef(0);
@@ -256,6 +258,8 @@ export function App() {
   const previewModalAppliedRef = useRef(false);
   const previewExpandedDocsRef = useRef<Set<DocumentId>>(new Set());
   const modalReturnFocusRef = useRef<HTMLElement | null>(null);
+  /** What was last searched for, in any pane, for "find next". */
+  const lastSearchRef = useRef("");
   /** Documents removed from this computer: late saves for them fail quietly. */
   const deletedDocIdsRef = useRef<Set<DocumentId>>(new Set());
 
@@ -472,41 +476,6 @@ export function App() {
     if (openDocuments(panes).length > 0) writeStoredPanes(panes);
   }, [panes]);
 
-  useEffect(() => {
-    let active = true;
-    let unlisten: (() => void) | undefined;
-
-    void weftClient
-      .isWindowMaximized()
-      .then((max) => {
-        if (active) setIsMaximized(max);
-      })
-      .catch(() => {});
-
-    void weftClient
-      .onWindowResized(() => {
-        void weftClient
-          .isWindowMaximized()
-          .then((max) => {
-            if (active) setIsMaximized(max);
-          })
-          .catch(() => {});
-      })
-      .then((fn) => {
-        if (active) {
-          unlisten = fn;
-        } else {
-          fn();
-        }
-      })
-      .catch(() => {});
-
-    return () => {
-      active = false;
-      if (unlisten) unlisten();
-    };
-  }, []);
-
   const reportError = useCallback((err: unknown) => {
     if (typeof err === "object" && err !== null && "message" in err) {
       setErrorBanner(err as IpcError);
@@ -518,6 +487,9 @@ export function App() {
       });
     }
   }, []);
+
+  const windowActions = useAppWindow(reportError);
+  const getWindowMenu = () => buildWindowMenu(windowActions);
 
   const focused = focusedPane(panes);
   const focusedView = focused.docId ? (views[focused.docId] ?? null) : null;
@@ -1136,6 +1108,14 @@ export function App() {
   // Shell shortcuts. Read through a ref, so the listener is added once.
   const shellKeysRef = useRef<(event: KeyboardEvent) => void>(() => {});
   shellKeysRef.current = (event) => {
+    // The control with the focus had its own use for the key.
+    if (event.defaultPrevented) return;
+    // The window's own, so it works over dialogs too. Held down, it counts once.
+    if (matchesShortcut(event, FULL_SCREEN_SHORTCUT)) {
+      event.preventDefault();
+      if (!event.repeat) void windowActions.onToggleFullScreen();
+      return;
+    }
     if (workspaceInert) return;
     const order = paneIds(panes.layout);
     const shortcuts: Array<[string, () => void]> = [
@@ -1163,7 +1143,11 @@ export function App() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => shellKeysRef.current(event);
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    const unblock = blockBrowserShortcuts();
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      unblock();
+    };
   }, []);
 
   /** Whose session the invite being shown belongs to, if not ours. */
@@ -1330,41 +1314,6 @@ export function App() {
     }
   }
 
-  async function handleMinimizeWindow() {
-    try {
-      await weftClient.minimizeWindow();
-    } catch (err) {
-      reportError(err);
-    }
-  }
-
-  async function handleToggleMaximizeWindow() {
-    try {
-      const nextMaximized = await weftClient.toggleMaximizeWindow();
-      if (!unmountedRef.current) {
-        setIsMaximized(nextMaximized);
-      }
-    } catch (err) {
-      reportError(err);
-    }
-  }
-
-  async function handleCloseWindow() {
-    try {
-      await weftClient.closeWindow();
-    } catch (err) {
-      reportError(err);
-    }
-  }
-
-  const windowActions = {
-    isMaximized,
-    onMinimize: handleMinimizeWindow,
-    onToggleMaximize: handleToggleMaximizeWindow,
-    onClose: handleCloseWindow,
-  };
-  const getWindowMenu = () => buildWindowMenu(windowActions);
-
   const paneActions: PaneActions = useStableActions({
     focusPane: (paneId) => updatePanes((ws) => focusPane(ws, paneId)),
     closePane: paneCommands.close,
@@ -1408,7 +1357,12 @@ export function App() {
 
   return (
     <ContextMenuProvider>
-    <div className="app-shell" data-platform={isMacPlatform() ? "macos" : undefined}>
+    <WindowDragProvider value={!windowActions.isFullScreen}>
+    <div
+      className="app-shell"
+      data-platform={isMacPlatform() ? "macos" : undefined}
+      data-full-screen={windowActions.isFullScreen ? "" : undefined}
+    >
       <WindowControls {...windowActions} inert={workspaceInert} />
 
       <Presence value={settingsDialogOpen}>
@@ -1563,6 +1517,7 @@ export function App() {
                 digestWidth={drawerWidth}
                 digestCommand={digestCommand?.paneId === id ? digestCommand : null}
                 editorCommand={editorCommand?.paneId === id ? editorCommand : null}
+                lastSearch={lastSearchRef}
                 actions={paneActions}
               />
             );
@@ -1696,6 +1651,7 @@ export function App() {
         )}
       </Presence>
     </div>
+    </WindowDragProvider>
     </ContextMenuProvider>
   );
 }

@@ -99,7 +99,7 @@ export function formatShortcut(keys: string): string {
   const key = parts.pop() ?? "";
   const label = key.length === 1 ? key.toUpperCase() : key;
   if (IS_MAC) {
-    const keyGlyphs: Record<string, string> = { Backspace: "⌫" };
+    const keyGlyphs: Record<string, string> = { Backspace: "⌫", Enter: "↩" };
     const glyphs: Record<string, string> = { mod: "⌘", shift: "⇧", alt: "⌥", ctrl: "⌃" };
     const order = ["ctrl", "alt", "shift", "mod"];
     return (
@@ -123,7 +123,12 @@ export function ariaShortcut(keys: string): string {
     shift: "Shift",
     alt: "Alt",
   };
-  const keyNames: Record<string, string> = { "←": "ArrowLeft", "→": "ArrowRight" };
+  const keyNames: Record<string, string> = {
+    "←": "ArrowLeft",
+    "→": "ArrowRight",
+    "↑": "ArrowUp",
+    "↓": "ArrowDown",
+  };
   const name = keyNames[key] ?? (key.length === 1 ? key.toUpperCase() : key);
   return [...parts.map((m) => names[m] ?? m), name].join("+");
 }

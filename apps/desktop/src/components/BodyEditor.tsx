@@ -485,7 +485,10 @@ export function BodyEditor({
     editor.view.dispatch(
       editor.state.tr.setMeta(findKey, { query, current }).setMeta("addToHistory", false)
     );
-    if (current === null) return;
+  }, [editor, query, current]);
+  // Passive, so it comes after the pane puts the section's own scroll back.
+  useEffect(() => {
+    if (editor.isDestroyed || current === null) return;
     try {
       editor.view.dom
         .querySelector<HTMLElement>(".find-hit[data-current]")

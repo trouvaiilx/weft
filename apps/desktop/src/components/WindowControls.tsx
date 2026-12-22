@@ -1,4 +1,5 @@
-import { Copy, Minus, Square, X } from "lucide-react";
+import { Copy, Maximize, Minimize, Minus, Square, X } from "lucide-react";
+import { FULL_SCREEN_SHORTCUT } from "../shortcuts";
 import { isMacPlatform, type MenuEntry } from "./ContextMenu";
 
 /**
@@ -6,12 +7,17 @@ import { isMacPlatform, type MenuEntry } from "./ContextMenu";
  * Windows. macOS draws its own traffic lights at the top left (`titleBarStyle:
  * Overlay` in tauri.macos.conf.json), so there the header only marks the window
  * and the sidebar leaves room for them.
+ *
+ * A window that fills the screen has no buttons, so nothing sits over the
+ * text; F11 and the window menu lead back out of it.
  */
 
 export interface WindowActions {
   isMaximized: boolean;
+  isFullScreen: boolean;
   onMinimize: () => void | Promise<void>;
   onToggleMaximize: () => void | Promise<void>;
+  onToggleFullScreen: () => void | Promise<void>;
   onClose: () => void | Promise<void>;
 }
 
@@ -26,8 +32,10 @@ function invokeWindowAction(action: () => void | Promise<void>): void {
 /** The window menu, for a right-click on any part of the window that drags it. */
 export function buildWindowMenu({
   isMaximized,
+  isFullScreen,
   onMinimize,
   onToggleMaximize,
+  onToggleFullScreen,
   onClose,
 }: WindowActions): MenuEntry[] {
   return [
@@ -41,7 +49,15 @@ export function buildWindowMenu({
       id: "maximize",
       label: isMaximized ? "Restore" : "Maximize",
       icon: isMaximized ? Copy : Square,
+      disabled: isFullScreen,
       onSelect: () => invokeWindowAction(onToggleMaximize),
+    },
+    {
+      id: "full-screen",
+      label: isFullScreen ? "Exit full screen" : "Full screen",
+      icon: isFullScreen ? Minimize : Maximize,
+      shortcut: FULL_SCREEN_SHORTCUT,
+      onSelect: () => invokeWindowAction(onToggleFullScreen),
     },
     { kind: "separator", id: "sep-close" },
     {
@@ -56,12 +72,13 @@ export function buildWindowMenu({
 
 export function WindowControls({
   isMaximized,
+  isFullScreen,
   onMinimize,
   onToggleMaximize,
   onClose,
   inert = false,
 }: WindowActions & { inert?: boolean }) {
-  if (isMacPlatform()) return null;
+  if (isMacPlatform() || isFullScreen) return null;
   return (
     <header className="window-bar" inert={inert}>
       <div className="window-controls" role="group" aria-label="Window controls">

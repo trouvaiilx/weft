@@ -23,6 +23,12 @@
   --traffic-lights: 76px;
 }
 
+/* Filling the screen, the window has no buttons to leave room for. */
+.app-shell[data-full-screen] {
+  --window-controls: 0px;
+  --traffic-lights: 0px;
+}
+
 /*
  * The sidebar is the user's width (PanelResizer.tsx), held back in a narrow
  * window so the editor keeps at least 400px. `100%` resolves against the grid

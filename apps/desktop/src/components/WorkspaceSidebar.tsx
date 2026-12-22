@@ -44,6 +44,7 @@ import {
   NEW_DOCUMENT_SHORTCUT,
   SIDEBAR_SHORTCUT,
 } from "../shortcuts";
+import { useDragRegion } from "../useAppWindow";
 import type {
   DocumentId,
   DocumentSummary,
@@ -214,6 +215,7 @@ export function WorkspaceSidebar({
   facetsByNodeId,
 }: WorkspaceSidebarProps) {
   const { openMenu, openOwner } = useContextMenu();
+  const dragRegion = useDragRegion();
   const [addingRoot, setAddingRoot] = useState(false);
   const [rootTitle, setRootTitle] = useState("");
   const [rootError, setRootError] = useState<string | null>(null);
@@ -635,7 +637,7 @@ export function WorkspaceSidebar({
     >
       <div
         className="sidebar-top"
-        data-tauri-drag-region=""
+        data-tauri-drag-region={dragRegion}
         onContextMenu={(event) => {
           if (event.target instanceof Element && event.target.closest("button")) return;
           event.preventDefault();
