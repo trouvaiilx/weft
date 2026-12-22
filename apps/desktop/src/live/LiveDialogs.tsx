@@ -5,14 +5,26 @@ import { usePresence } from "../components/Presence";
 import type { DocumentId, InvitePreview } from "../types/ipc";
 
 /** Escape closes, focus returns where it was; shared by both dialogs. */
-function useDialogFocus(onClose: () => void, initial: React.RefObject<HTMLElement | null>) {
+/**
+ * `returnFocusTo` is what opened the dialog: the workspace goes inert as the
+ * dialog mounts, which blurs it before this can look. Going live replaces the
+ * button that was pressed, so the title bar's live button stands in for it.
+ */
+function useDialogFocus(
+  onClose: () => void,
+  initial: React.RefObject<HTMLElement | null>,
+  returnFocusTo: HTMLElement | null | undefined
+) {
   const present = usePresence();
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const returnFocusRef = useRef(returnFocusTo);
+  returnFocusRef.current = returnFocusTo;
   useEffect(() => {
     if (!present) return;
     const previous =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      returnFocusRef.current ??
+      (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     initial.current?.focus();
     // Opened from a menu, the menu hands focus back to its trigger as it closes;
     // take it again once that has happened.
@@ -32,7 +44,10 @@ function useDialogFocus(onClose: () => void, initial: React.RefObject<HTMLElemen
     return () => {
       window.cancelAnimationFrame(frame);
       window.removeEventListener("keydown", onKey);
-      if (previous?.isConnected) previous.focus();
+      const target = previous?.isConnected
+        ? previous
+        : document.querySelector<HTMLElement>('[data-focus-anchor="live"]');
+      target?.focus();
     };
   }, [present, initial]);
 }
@@ -45,6 +60,7 @@ interface InviteDialogProps {
   onCodeChange: (code: string) => void;
   onStopLive: () => void;
   onClose: () => void;
+  returnFocusTo?: HTMLElement | null;
 }
 
 /**
@@ -58,13 +74,14 @@ export function InviteDialog({
   onCodeChange,
   onStopLive,
   onClose,
+  returnFocusTo,
 }: InviteDialogProps) {
   const copyRef = useRef<HTMLButtonElement>(null);
   const [copied, setCopied] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useDialogFocus(onClose, copyRef);
+  useDialogFocus(onClose, copyRef, returnFocusTo);
 
   useEffect(() => {
     if (!copied) return;
@@ -115,7 +132,8 @@ export function InviteDialog({
         </h2>
         <p id="live-invite-description" className="modal-description">
           Anyone with this code can join and edit while the document is live, on this
-          network or over the internet. Send it privately.
+          network or over the internet. Send it privately. They choose <strong>Join</strong>{" "}
+          beside Documents in their Weft and paste it there. Keep Weft open while they join.
         </p>
 
         <div className="live-code-row">
@@ -188,10 +206,11 @@ interface JoinLiveDialogProps {
   onClose: () => void;
   /** Joined: the document is here and open. */
   onJoined: (docId: DocumentId) => void;
+  returnFocusTo?: HTMLElement | null;
 }
 
 /** Paste an invite, see what it is for, join (`FR-038`). */
-export function JoinLiveDialog({ onClose, onJoined }: JoinLiveDialogProps) {
+export function JoinLiveDialog({ onClose, onJoined, returnFocusTo }: JoinLiveDialogProps) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [code, setCode] = useState("");
   const [preview, setPreview] = useState<InvitePreview | null>(null);
@@ -199,7 +218,7 @@ export function JoinLiveDialog({ onClose, onJoined }: JoinLiveDialogProps) {
   const [joining, setJoining] = useState(false);
   useDialogFocus(() => {
     if (!joining) onClose();
-  }, inputRef);
+  }, inputRef, returnFocusTo);
 
   // Reading an invite is local: nothing is contacted until Join.
   useEffect(() => {

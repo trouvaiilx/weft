@@ -853,7 +853,11 @@ kbd {
 }
 
 .sidebar-heading {
+  min-width: 0;
   margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 12px;
   font-weight: 500;
   color: var(--ink-muted);
@@ -861,8 +865,13 @@ kbd {
 
 .sidebar-header-actions {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 2px;
+}
+
+.sidebar-join-btn {
+  padding: 0 8px;
 }
 
 .sidebar-header .icon-btn--square {

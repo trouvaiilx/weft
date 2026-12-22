@@ -2,7 +2,7 @@
 title: Test Strategy
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-21
+updated: 2026-12-22
 tags:
   - weft
   - stage-5
@@ -156,7 +156,7 @@ Every Stage 6 pull request / task commit and Stage 7 release freeze enforces the
 | **TEST-063** | `apps/desktop/src/__tests__/live.test.tsx` (identity, live store, local presence, caret offsets) | Unit (Vitest) | `FR-040`..`FR-042`, `NFR-015`, `AC-055`..`AC-057`, `AC-064` | `WBS-5.8` (`M7a.3`) | First names, initials and hues are stable; a caret is idle after 4 s; the store follows engine events, caps notices at four and stops following someone who leaves; outline presence compares equal unless someone changes section or typing; presence is sent only for live documents, at most once per 50 ms, with typing; document positions map to plain offsets and back. |
 | **TEST-064** | `live.test.tsx` (remote carets in `BodyEditor`) | Desktop Integration (Vitest + TipTap) | `FR-040`, `AC-055` | `WBS-5.8` (`M7a.3`) | Each collaborator's caret shows their first name, a selection highlights its text, an idle caret has the idle class, carets are `aria-hidden` and not part of the document text, and the local caret is reported as plain offsets. |
 | **TEST-065** | `live.test.tsx` (the app, live) | Desktop Integration (Vitest) | `FR-039`, `FR-041`..`FR-043`, `FR-045`, `NFR-015`, `AC-054`, `AC-056`..`AC-058`, `AC-060`, `AC-064` | `WBS-5.8` (`M7a.3`) | The title bar shows people and the panel their paths and Follow; a live change fetches `get_projected_tree` and `compute_digest` without `get_workspace_snapshot`; a checkpoint raises a notice with its note; an inbound on-demand sync reloads the workspace. |
-| **TEST-066** | `live.test.tsx` (Go live, invite, merged save) + updated `workspace.test.tsx` / `review_and_sync.test.tsx` | Desktop Integration (Vitest) | `FR-037`, `FR-038`, `FR-044`, `AC-052`, `AC-053`, `AC-059` | `WBS-5.8` (`M7a.3`) | Go live opens the invite dialog with a copyable code; a body save sends the editor's base and shows the merged body returned; existing flows send `base` with body saves and list "Go live…" in the document menu. |
+| **TEST-066** | `live.test.tsx` (Go live, invite, join, merged save) + updated `workspace.test.tsx` / `review_and_sync.test.tsx` | Desktop Integration (Vitest) | `FR-037`, `FR-038`, `FR-044`, `AC-052`, `AC-053`, `AC-059` | `WBS-5.8` (`M7a.3`) | Go live opens the invite dialog with a copyable code and says where to paste it; the sidebar's Join button opens the join dialog, which previews the code, joins, and gives focus back when closed; an empty sidebar offers Join; a body save sends the editor's base and shows the merged body returned; existing flows send `base` with body saves and list "Go live…" in the document menu. |
 
 ---
 

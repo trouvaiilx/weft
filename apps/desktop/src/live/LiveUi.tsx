@@ -158,6 +158,7 @@ export function LiveTitleControl({
         ref={buttonRef}
         type="button"
         className="titlebar-action-btn live-presence-btn"
+        data-focus-anchor="live"
         aria-label={label}
         title={label}
         aria-expanded={open}

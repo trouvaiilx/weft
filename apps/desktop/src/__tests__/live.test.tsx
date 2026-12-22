@@ -523,11 +523,59 @@ describe("the app, live", () => {
     expect(within(dialog).getByRole("textbox", { name: "Invite code" })).toHaveValue(
       "weft:invite-code-for-test"
     );
+    expect(dialog).toHaveTextContent(/choose Join beside Documents/);
     fireEvent.click(within(dialog).getByRole("button", { name: "Copy code" }));
     await waitFor(() =>
       expect(navigator.clipboard.writeText).toHaveBeenCalledWith("weft:invite-code-for-test")
     );
     expect(invokeMock).toHaveBeenCalledWith("live_go", { docId: DOC });
+  });
+
+  it("joins from the sidebar's Join button: previews the code, joins, and opens the document", async () => {
+    installApp({ live: false });
+    const base = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd === "preview_invite") {
+        return {
+          doc_id: DOC,
+          title: "Hackathon Plan",
+          inviter_name: "Avery Chen",
+          already_here: false,
+        };
+      }
+      if (cmd === "live_join") return DOC;
+      return base(cmd, args);
+    });
+    render(<App />);
+    await screen.findByRole("textbox", { name: "Node content" });
+    const sidebar = screen.getByRole("complementary", { name: "Workspace" });
+    const join = within(sidebar).getByRole("button", { name: "Join a live document" });
+    expect(join).toHaveTextContent("Join");
+    join.focus();
+    // A browser blurs the button as the workspace goes inert; jsdom does not.
+    document.addEventListener("click", () => join.blur(), { once: true });
+    fireEvent.click(join);
+
+    let dialog = await screen.findByRole("dialog", { name: "Join a live document" });
+    const field = within(dialog).getByRole("textbox", { name: "Invite code" });
+    expect(field).toHaveFocus();
+    expect(within(dialog).getByRole("button", { name: "Join" })).toBeDisabled();
+    fireEvent.keyDown(field, { key: "Escape" });
+    await waitFor(() => expect(join).toHaveFocus());
+
+    fireEvent.click(join);
+    dialog = await screen.findByRole("dialog", { name: "Join a live document" });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Invite code" }), {
+      target: { value: "  weft:invite-code-for-test  " },
+    });
+    expect(await within(dialog).findByText(/Hackathon Plan.*shared by Avery Chen/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Join" }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("live_join", { code: "weft:invite-code-for-test" })
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Join a live document" })).toBeNull()
+    );
   });
 
   it("caps notices and lets each be dismissed", () => {
