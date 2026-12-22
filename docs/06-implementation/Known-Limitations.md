@@ -205,4 +205,16 @@ related:
 - **Two panes on one section both write:** an edit made in one reaches the other as an outside change, with its caret kept in place, as a collaborator's would. Undo belongs to the pane where the text was typed.
 - **Reopening is per session:** `Ctrl+Shift+T` brings back panes closed since Weft started, not from an earlier run.
 - **Dragging needs a mouse or pen:** touch scrolls the outline instead; the menus and shortcuts do everything dragging does.
+- **The last session's panes are offered once:** opening a document from the home page first replaces them (`2026-12-22`).
 - **Not seen on macOS or Linux:** the window configuration for native macOS controls (`tauri.macos.conf.json`) and the native window on both systems are written but untested (`TEST-041`).
+
+## 20. Home Page, Change Marks and Keys (`2026-12-22 — Built, Not Tried in the Desktop Window`)
+
+- **Full screen and blocked shortcuts were tried in the browser preview only:** the preview has its own window, so `F11` and the webview settings `browserAcceleratorKeys` and `devtools` still need a look in the real one.
+- **On macOS and Linux some browser shortcuts may remain:** `browserAcceleratorKeys` exists on Windows only. Elsewhere the page itself keeps the known ones from acting, which cannot stop a key the webview handles before the page sees it.
+- **No developer tools in the app window,** debug builds included. The browser preview has them, or set `devtools` to `true` locally (`README.md`).
+- **Shortcuts cannot be changed.** The Keyboard shortcuts page looks them up only.
+- **Marks belong to the digest they came from:** if the section changes after the digest was computed, its text is shown without marks until the digest is refreshed.
+- **An empty block that changes kind is not listed or marked:** it has no character to compare (§17).
+- **Recent documents are per computer:** they start empty with this version, are kept as ids and times in this app's own storage, and list documents never opened here last, without a time.
+- **Fading needs scroll timelines:** WebView2 has them. A webview without them, such as an older WebKit on macOS or Linux, shows an ellipsis instead.

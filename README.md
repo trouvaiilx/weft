@@ -6,7 +6,7 @@ Weft is an offline-first, review-oriented synchronization layer built in Rust on
 
 ## Project Status
 
-- **Current Stage:** Stage 6 implementation is complete (the Rust crates and the desktop app, including document rename and local delete), followed by a UX polish pass and Stage 6e: section text with basic formatting (headings, lists, quotes, bold, italic, strikethrough, code and links that open in your browser on Ctrl+click), stored and synced as Automerge marks and reviewed as part of an edit. Stage 6f (not yet tried between two real computers) adds opt-in live collaboration over the local network and the internet: invite people with a code, see their cursors with first names, who is here and where, and their changes as they type; it also fixes a bug where a colleague's sync did not show up in your review drawer until you synced back. The interface has since been overhauled, with a split view for working in up to four sections or documents at once. Stage 7, the evaluation, is next. See [docs/00-Home.md](docs/00-Home.md) for details.
+- **Current Stage:** Stage 6 implementation is complete (the Rust crates and the desktop app, including document rename and local delete), followed by a UX polish pass and Stage 6e: section text with basic formatting (headings, lists, quotes, bold, italic, strikethrough, code and links that open in your browser on Ctrl+click), stored and synced as Automerge marks and reviewed as part of an edit. Stage 6f (not yet tried between two real computers) adds opt-in live collaboration over the local network and the internet: invite people with a code, see their cursors with first names, who is here and where, and their changes as they type; it also fixes a bug where a colleague's sync did not show up in your review drawer until you synced back. The interface has since been overhauled, with a home page to start from and a split view for working in up to four sections or documents at once. Stage 7, the evaluation, is next. See [docs/00-Home.md](docs/00-Home.md) for details.
 - **Context:** BIT304 Final Year Project I (`E2400077`, `E2400067`, `E2400072`)
 
 ## Repository Layout
@@ -46,7 +46,7 @@ A debug build of `weft-desktop` loads its interface from the dev server, so star
 
 `pnpm tauri dev` does not work here: the Tauri CLI (`@tauri-apps/cli`) is not a project dependency, so there is no `tauri` command. The two commands above do the same job.
 
-**Browser-only preview:** with just the dev server running, open `http://localhost:1420` in a browser. Outside the native window the app runs on a built-in mock workspace with sample documents and no Rust backend, so nothing is saved. That is handy for UI work. Add `?expand=all` to the address to open every outline section.
+**Browser-only preview:** with just the dev server running, open `http://localhost:1420` in a browser. Outside the native window the app runs on a built-in mock workspace with sample documents and no Rust backend, so nothing is saved. That is handy for UI work, and it is where to use the browser's developer tools: the app window has them, and the webview's other shortcuts, turned off (`devtools` and `browserAcceleratorKeys` in `apps/desktop/src-tauri/tauri.conf.json`; set `devtools` to `true` locally if you need to inspect the native window). Add `?expand=all` to the address to open every outline section.
 
 **Where your data lives:** the app keeps its workspace in the per-user app data folder for `io.weft.desktop`: `%APPDATA%\io.weft.desktop\workspace` on Windows, `~/Library/Application Support/io.weft.desktop/workspace` on macOS and `~/.local/share/io.weft.desktop/workspace` on Linux.
 
@@ -55,7 +55,7 @@ A debug build of `weft-desktop` loads its interface from the dev server, so star
 `samples/campus-hackathon-plan.weft` is a made-up document for team testing. In its story, Avery drafted a hackathon plan; Noor and Daniel each edited a copy offline (both changed **3.1 Catering**) and then synced. Everyone who imports the file gets the same document, so you can sync it with each other afterwards.
 
 1. Each person runs the app and sets a display name when it asks on first launch.
-2. In the sidebar, choose **⋯** next to **Documents**, then **Import .weft…**, and pick the file. Then open **Campus Hackathon Plan**. The review drawer lists 6 changes since Avery's draft: the document rename, a Catering edit by both Noor and Daniel (flagged for a closer look), a section that was moved and renamed, a new section, a renamed section and a deleted one. Each section change carries its author's note. **Mark reviewed** clears them.
+2. On the home page, choose **Import .weft** (or press `Ctrl+O`) and pick the file. Then open **Campus Hackathon Plan**. The review drawer lists 6 changes since Avery's draft: the document rename, a Catering edit by both Noor and Daniel (flagged for a closer look), a section that was moved and renamed, a new section, a renamed section and a deleted one. Each section change carries its author's note. Open a change to read it; **Go to section** shows it marked in the text. **Mark reviewed** clears them.
 3. Make edits, then sync. One person opens **LAN Sync** in the sidebar and ticks the document under **Share from this device**; sharing lasts until that app closes. Everyone else opens **LAN Sync**, enters that person's IP address (from `ipconfig` on Windows) and the port shown in their own **LAN Sync** window (`0.0.0.0:<port>`) under **Connect to a peer**, then chooses **Fetch catalog** and **Sync**. Windows may ask whether `weft-desktop` can use the network: allow it on private networks.
 
 A document can't be imported twice on the same computer. To start over, delete it from the sidebar and import the file again.
@@ -79,7 +79,23 @@ Drag a document or a section from the sidebar onto the left, right, top or botto
 - Drag the line between panes to resize them (double-click for equal sizes). Drag a pane by the dots at its left end to move it, or click them for its menu.
 - `Ctrl+\` splits right, `Ctrl+Shift+\` down, `Ctrl+1` to `Ctrl+4` go to a pane, `Ctrl+Shift+W` closes one and `Ctrl+Shift+T` brings it back. On macOS use `⌘`.
 
-Your panes come back the next time you open Weft.
+The next time you open Weft, the home page offers to reopen them.
+
+### Keyboard shortcuts
+
+`Ctrl+/` lists every shortcut and lets you search them by name or by pressing the keys. The ones worth knowing first:
+
+| Keys | What they do |
+|---|---|
+| `Ctrl+N` | Home page, ready for a new document |
+| `Ctrl+O` | Import a `.weft` file |
+| `Ctrl+F`, then `Ctrl+G` | Find in the document, then the next match |
+| `Alt+↑`, `Alt+↓` | Previous and next section |
+| `Ctrl+Shift+Enter` | New section below |
+| `Ctrl+Shift+D` | Show or hide the review digest |
+| `F11` | Full screen |
+
+On macOS use `⌘` for `Ctrl`, `⌥⌘` for `Alt` with the arrows, and `⌃⌘F` for full screen.
 
 ## Checks
 

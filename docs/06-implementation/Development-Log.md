@@ -419,13 +419,47 @@ On `ui-overhaul-split-view`, cut from `main` at `60e5d90`; one commit per phase,
 
 ---
 
+### 8.12 Home Page, Change Marks and Keys (`2026-12-22`)
+
+On `ui-overhaul-split-view`, after §8.11, not pushed. The user tried the overhaul and asked for nine changes; each is a commit of its own where it could be, checked on exactly what was staged.
+
+| Commit | Scope |
+|---|---|
+| `883d178` | **Cut-off text fades** instead of ending in dots. One CSS rule with a scroll timeline, so nothing is measured; `useCutOff` for the title field. |
+| `8508cc8` | **Home page** (`FR-052`): where Weft starts and where New document leads. Greeting by the clock, name and starting sections, Import, Join, the last split view, recent documents. New document is marked as current only while it shows. |
+| `51da097` | **Core** (`FR-036`, `FR-048`): each formatting change, where the body changed, and which ends of an excerpt were cut. New fields only, all optional when read. |
+| `a0b7930` | Cut-off text keeps fading after a pane has settled into place. |
+| `df997c6` | **Digest:** opening a row moves nothing in the editor; Go to section marks the changes where they are, with a key; formatting changes are listed in words. |
+| `00511c9` | **Delete buttons fill** for a second before a press counts, and empty when left (`FR-034`, `FR-008`). |
+| `e689d5d` | **Window keys** (`FR-049`, `FR-050`): `F11`, find next with `Ctrl+G`, and none of the browser's shortcuts or developer tools in the app window. |
+| `a3839a2` | **Settings** opens on Profile, first in its list, and says less. **Keyboard shortcuts** has a page to search, by words or by pressing keys, and there are five new ones (`FR-051`). |
+
+**Decided on the way.**
+
+- *Filling is not deleting.* "Hover the delete button" could mean that a full button deletes by itself. It does not: a press is still needed, so resting the pointer there by accident is harmless.
+- *The panes of the last session are offered, not restored.* The user asked for the app to start on the home page; the split view is one click away there until a document is opened ([[ADR-0012-Split-View-Panes]] §7).
+- *Shortcuts are fixed.* The user's reference picture had a pencil on each row and a "Changed" group. Weft has nothing to change them with, so both were left out.
+- *Developer tools are off in `cargo run` too.* The browser preview has them (`README.md`).
+
+**Faults found while building.** A find match in a section that remembered another scroll position was selected but not scrolled to. A pane that settled into place ended the fade of its cut-off title, since that fade is an animation. The new `Ctrl+Shift+Enter` did nothing from inside the text, where the editor claims every `Enter`; only trying it in the preview showed this, and the test now starts there.
+
+**Tried in the browser preview** in both themes, with one and two panes, at the smallest window size, with reduced motion, and in `SilentMerge`, which shows no digest, count or mark.
+
+**Digest cost.** Two pairs of runs of the digest benchmark before and after `51da097` gave `390.5` against `349.3 ms` and `352.7` against `378.8 ms`: no difference beyond the noise between runs. This is a check against regressions, not an evaluation result (`NFR-005`).
+
+**Gates (`2026-12-22`, `Confirmed`):** at `a3839a2`, `cargo fmt --all -- --check` exit `0`; `cargo clippy --workspace --all-targets --locked -- -D warnings` exit `0`; `cargo test --workspace --locked` exit `0`, `196` passed, `0` failed (`+4`); `typecheck` exit `0`; every frontend test file, run as three parallel groups, `223` passed, `0` failed (`+53`); `vite build` exit `0` (`index-*.css` `103.19 kB`, `index-*.js` `541.34 kB`, `editor-*.js` `428.12 kB`; one chunk over `500 kB`, as before). Not run: the desktop window itself, on any system, which `F11` and the blocked shortcuts depend on most; macOS and Linux; the full `core_benchmarks`; Impeccable `detect`.
+
+**Baseline:** unchanged, `55b2468`, until a new one is recorded on the user's word.
+
+---
+
 ## 9. Pending Work Beyond Stage 6d (Stage 7)
 
 - **Reproducibility anchor:** every Stage 7 artefact must record that it was produced from the frozen Stage 6 code baseline `55b2468` (§8.7, the visible Join button; it replaced Stage 6f live collaboration's `7669ccf` (§8.6), which replaced Stage 6e rich section text's `eea6e52` (§8.5), which replaced the review digest list, checkpoint confirmation and pinned documents' `7a6ef26` (§8.4), which replaced the truncation tooltip fixes' `e5eb6a0`, which replaced the UX polish pass's `dc63a67`, which replaced Stage 6d's `86b547b`, which replaced `d65bdc2`); a code change after the freeze requires a new recorded baseline.
 
 - **Live collaboration (Stage 6f, §8.6):** built before Stage 7 by user decision (`2026-12-21`) and committed as `7669ccf`, followed by the visible Join button `55b2468` (§8.7), the frozen baseline. The user's first test with another person led to the fixes in §8.8, the crash hazard found then is fixed in §8.9, and the same fault after a delete in §8.10; all three need a new recorded baseline. The manual two-computer check is still to be run in full.
 
-- **Interface overhaul and split view (§8.11):** on `ui-overhaul-split-view`, for the user to try and merge. The desktop window is still to be checked, on Windows and on macOS, and it needs a new recorded baseline.
+- **Interface overhaul and split view (§8.11, §8.12):** on `ui-overhaul-split-view`, for the user to try and merge. The desktop window is still to be checked, on Windows and on macOS, and it needs a new recorded baseline.
 
 - **Document rename & delete:** moved ahead of Stage 7 by user decision (`2026-12-17`) and built as Stage 6d (§7), which re-recorded the frozen Stage 6 code baseline as `86b547b`. Stage 7 starts only after the user says everything is polished.
 

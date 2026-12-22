@@ -26,9 +26,9 @@ related:
 
 # Acceptance Criteria
 
-> **Status:** `Proposed` (Defines concrete `Given / When / Then` observable criteria `AC-001`..`AC-065` covering every requirement in [[Functional-Requirements]] and [[Non-Functional-Requirements]]; specific test cases and evaluation runs bind to these IDs in Stages 5–7.)
+> **Status:** `Proposed` (Defines concrete `Given / When / Then` observable criteria `AC-001`..`AC-070` covering every requirement in [[Functional-Requirements]] and [[Non-Functional-Requirements]]; specific test cases and evaluation runs bind to these IDs in Stages 5–7.)
 
-`AC-001`..`AC-032` verify `FR-001`..`FR-032` respectively; `AC-033`..`AC-044` verify `NFR-001`..`NFR-012` respectively. Stage 6d added `AC-045` and `AC-046` (verifying `FR-033`) and `AC-047` (verifying `FR-034`). Stage 6e amended `AC-006` and added `AC-048`..`AC-050` (verifying `FR-035`) and `AC-051` (verifying `FR-036`). Stage 6f added `AC-052`..`AC-061` (verifying `FR-037`..`FR-046` respectively) and `AC-062`..`AC-064` (verifying `NFR-013`..`NFR-015` respectively). The interface overhaul of `2026-12-22` added `AC-065` (verifying `FR-047`).
+`AC-001`..`AC-032` verify `FR-001`..`FR-032` respectively; `AC-033`..`AC-044` verify `NFR-001`..`NFR-012` respectively. Stage 6d added `AC-045` and `AC-046` (verifying `FR-033`) and `AC-047` (verifying `FR-034`). Stage 6e amended `AC-006` and added `AC-048`..`AC-050` (verifying `FR-035`) and `AC-051` (verifying `FR-036`). Stage 6f added `AC-052`..`AC-061` (verifying `FR-037`..`FR-046` respectively) and `AC-062`..`AC-064` (verifying `NFR-013`..`NFR-015` respectively). The interface overhaul of `2026-12-22` added `AC-065` (verifying `FR-047`), and the user's review of it `AC-066`..`AC-070` (verifying `FR-048`..`FR-052` respectively) and amendments of `AC-029`, `AC-047`, `AC-051` and `AC-065`.
 
 ---
 
@@ -263,8 +263,8 @@ related:
 
 - **Verifies:** `FR-029` (`UC-030`)
 - **Given:** An open review digest listing an `edit` entry for live node `N_live` and a `delete` entry for tombstoned node `N_dead`.
-- **When:** The user (`ACT-1`) clicks the `N_live` entry and then clicks the `N_dead` entry.
-- **Then:** Clicking `N_live` expands ancestors if needed and focuses `N_live` in the tree editor, while clicking `N_dead` displays preserved pre-deletion `title`, `body`, prior parent path, and deletion attribution without failing on missing live tree state.
+- **When:** The user (`ACT-1`) opens the `N_live` entry, chooses **Go to section** in it, then opens the `N_dead` entry and chooses **Inspect deleted section** (amended `2026-12-22`; before, opening an entry also went to the section).
+- **Then:** Opening `N_live` shows its details and leaves the editor where it was; **Go to section** expands ancestors if needed and focuses `N_live` in the tree editor; **Inspect deleted section** displays preserved pre-deletion `title`, `body`, prior parent path, and deletion attribution without failing on missing live tree state.
 - **Verification Mode:** Desktop UI / `weft-core` navigation state test.
 
 ### AC-030: Snapshot-Locked "Mark Reviewed" Action
@@ -415,8 +415,8 @@ related:
 
 - **Verifies:** `FR-034` (`UC-039`)
 - **Given:** Doc1 stored locally with `doc.automerge`, `last_seen.json` and two `sync_states/*.bin` files, shared in the LAN session, open with an uncommitted edit, alongside Doc2.
-- **When:** `ACT-1` confirms Delete on Doc1.
-- **Then:** Doc1 is unshared (an inbound `SyncStart` is refused), its pending edit is flushed before removal, `docs/<doc_id>/` no longer exists, the document list omits it, and Doc2 is untouched; peers' copies are unchanged; an interruption after the commit-point directory rename leaves no listable Doc1 and the leftover is swept on the next start, while a failure before it leaves Doc1 fully loadable with the flushed edit; choosing Sync on Doc1 from a peer's catalog later re-downloads it as `Synced`. If the copy that comes back, by sync, live join or import, lacks edits this computer had sent, Doc1 can still be edited here and syncs with every peer afterwards, and edits from before and after count as this user's own (amended `2026-12-22`).
+- **When:** `ACT-1` presses the confirming button at once, moves the pointer off it and back, rests on it until it is full, and presses it (amended `2026-12-22`).
+- **Then:** Nothing is deleted by the early press, by leaving and returning, or by the button being full; the press on the full button deletes, and the same holds with keyboard focus in place of the pointer. Doc1 is unshared (an inbound `SyncStart` is refused), its pending edit is flushed before removal, `docs/<doc_id>/` no longer exists, the document list omits it, and Doc2 is untouched; peers' copies are unchanged; an interruption after the commit-point directory rename leaves no listable Doc1 and the leftover is swept on the next start, while a failure before it leaves Doc1 fully loadable with the flushed edit; choosing Sync on Doc1 from a peer's catalog later re-downloads it as `Synced`. If the copy that comes back, by sync, live join or import, lacks edits this computer had sent, Doc1 can still be edited here and syncs with every peer afterwards, and edits from before and after count as this user's own (amended `2026-12-22`).
 - **Verification Mode:** `weft-core` integration and fault-injection tests + `apps/desktop` Vitest.
 
 ---
@@ -452,7 +452,7 @@ related:
 - **Verifies:** `FR-036` (`UC-042`)
 - **Given:** Peer B in `Review` mode has reviewed Doc1 at `H0`.
 - **When:** Peer A (a) bolds a word in `N1`, (b) turns a paragraph of `N2` into a heading and edits a word in it, (c) types a new bold sentence in `N3`, (d) deletes a bold word in `N4`, and Peer B syncs; separately, Peer B formats `N5` themself.
-- **Then:** Peer B's digest has `edit` entries for `N1`..`N4` attributed to Peer A; `N1` and `N2` carry `formatting_changed = true` (shown as "Formatting changed"), `N3` and `N4` carry `false`; `N1`'s before and after excerpts are equal plain text; there is no entry for `N5`; no new category appears and "Mark reviewed" clears the entries.
+- **Then:** Peer B's digest has `edit` entries for `N1`..`N4` attributed to Peer A; `N1` and `N2` carry `formatting_changed = true` (shown as "Formatting changed"), `N3` and `N4` carry `false`; `N1`'s before and after excerpts are equal plain text; the details of `N1` name the word and "Bold added", and those of `N2` name the paragraph and "Paragraph → Heading" (amended `2026-12-22`); there is no entry for `N5`; no new category appears and "Mark reviewed" clears the entries.
 - **Verification Mode:** `weft-core` semantic-diff unit tests + `weft-eval` diff-accuracy corpus Category H (`TEST-057`) + `apps/desktop` Vitest (`TEST-058`).
 
 ---
@@ -565,12 +565,52 @@ related:
 
 ---
 
-## Workspace Layout Criterion (`AC-065`)
+## Workspace Criteria (`AC-065`..`AC-070`)
 
 ### AC-065: Panes Stay Independent, Bounded and Restorable
 
 - **Verifies:** `FR-047` (`UC-052`)
 - **Given:** Two documents, one with unreviewed changes, and one pane open in `Review`.
 - **When:** The user drags a section onto a side of the pane, opens the other document with **Open in Split View**, selects sections, collapses one digest, resizes a digest and a divider, moves and closes panes, tries a fifth pane, cancels a drag with `Esc`, deletes a document that is on screen, and restarts Weft.
-- **Then:** Each new pane appears where the indicator showed it, with the dragged item; selections, expansion, history and open digests differ per pane, and each digest is that of its pane's document; every digest has the same width; an edit shows in the other panes on that document; editors keep their DOM node, caret and undo when other panes change; the fifth pane is refused with a reason; a cancelled drag leaves no trace; panes of the deleted document close; the restart brings the panes back; and in `SilentMerge` the panes are the same without digests.
+- **Then:** Each new pane appears where the indicator showed it, with the dragged item; selections, expansion, history and open digests differ per pane, and each digest is that of its pane's document; every digest has the same width; an edit shows in the other panes on that document; editors keep their DOM node, caret and undo when other panes change; the fifth pane is refused with a reason; a cancelled drag leaves no trace; panes of the deleted document close; after the restart the home page offers the panes and brings them back when asked (amended `2026-12-22`); and in `SilentMerge` the panes are the same without digests.
 - **Verification Mode:** `apps/desktop` Vitest (`TEST-067`..`TEST-069`) + desktop command test (`TEST-069`) + browser preview inspection.
+
+### AC-066: Changes Are Marked Where They Are
+
+- **Verifies:** `FR-048` (`UC-030`, `UC-042`)
+- **Given:** A digest in `Review` with a section whose text, formatting and title a peer changed, one that is new and one that moved.
+- **When:** The user chooses **Go to section** on each, then presses `Esc`; does so again and types, goes to another section, or marks the changes reviewed; and does so once more on a body that has changed since the digest was computed.
+- **Then:** New text, reformatted text and places with removed text are marked in the body, a new title and a new parent at their fields, and a new section whole; a key names each kind in words; every one of those actions puts the marks away; no text is marked in the changed body; neither the document nor its undo history has an entry for a mark.
+- **Verification Mode:** `weft-core` semantic diff tests + `apps/desktop` Vitest (`TEST-071`) + browser preview inspection.
+
+### AC-067: Full Screen and Finding Again
+
+- **Verifies:** `FR-049` (`UC-054`)
+- **Given:** A window of normal size, two panes, and a finished search with the find bar closed.
+- **When:** The user presses `F11` twice, also over an open dialog; then `Ctrl+G` and `Ctrl+Shift+G`, in the pane of the search and in the other one.
+- **Then:** The window fills the screen without its buttons and a line says how to leave; the second press brings both back; each find press selects the next or previous match of the same words in the pane in use, scrolled into view, starting from its open section. With nothing searched for yet, the find bar opens instead.
+- **Verification Mode:** `apps/desktop` Vitest (`TEST-073`) + browser preview inspection; the desktop window by hand.
+
+### AC-068: Browser Shortcuts Do Nothing
+
+- **Verifies:** `FR-050` (`UC-054`)
+- **Given:** The app window with a section open.
+- **When:** The user presses `Ctrl+J`, `Ctrl+P`, `Ctrl+S`, `Ctrl+U`, `Ctrl+R`, `F5`, `F12`, `Ctrl+Shift+I`, `Ctrl+Shift+J` and `Ctrl+Shift+C`; then types, copies, pastes, undoes, zooms and uses Weft's shortcuts.
+- **Then:** None of the first group opens, reloads or saves anything; all of the second work as before.
+- **Verification Mode:** `apps/desktop` Vitest (`TEST-073`) + configuration check (`browserAcceleratorKeys` and `devtools` off in both Tauri configurations); the desktop window by hand.
+
+### AC-069: Shortcuts Can Be Looked Up
+
+- **Verifies:** `FR-051` (`UC-054`)
+- **Given:** A document open in one pane.
+- **When:** The user presses `Ctrl+/`, searches for "split", for "ctrl g" and by pressing `Ctrl+G`; closes the page; then presses `Alt+↓`, `Alt+↑`, `Ctrl+Shift+Enter`, `Ctrl+O` and `Ctrl+N`.
+- **Then:** The page opens with its search field focused; each search lists the matching shortcuts and no others, and pressing the keys does not run the shortcut; no two shortcuts share keys; the section after and before opens, with the caret still in the text if it was there; the add form opens under the section, the import dialog and the home page open; none of them acts behind an open dialog.
+- **Verification Mode:** `apps/desktop` Vitest (`TEST-074`) + browser preview inspection.
+
+### AC-070: Home Is Where Weft Starts
+
+- **Verifies:** `FR-052` (`UC-053`, `UC-001`, `UC-002`)
+- **Given:** Several documents, two panes open when Weft was last closed.
+- **When:** The user starts Weft; opens a recent document; chooses New document and then Back; creates a document with a name and the Project plan sections, and tries one with a blank name; repeats the start in `SilentMerge`.
+- **Then:** Weft starts on the home page with a greeting that fits the clock, ready for a name; New document is marked as current only while the page shows; Back returns to the same section; the document has the plan's sections in order and the blank name creates nothing; the page offers the last split view until a document is opened; recent documents are newest first and only ids and times are stored; in `SilentMerge` the page differs only in the missing unreviewed counts.
+- **Verification Mode:** `apps/desktop` Vitest (`TEST-070`) + browser preview inspection.
