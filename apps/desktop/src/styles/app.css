@@ -1144,6 +1144,7 @@ kbd {
   border: none;
   border-radius: var(--radius-sm);
   transition: background-color var(--transition-fast), box-shadow var(--transition-fast);
+  text-overflow: ellipsis;
 }
 
 .editor-title-input:hover:not(:focus) {
@@ -1163,9 +1164,9 @@ kbd {
   color: var(--ink-muted);
 }
 
+/* Nothing to save: the title has the whole line. */
 .editor-title-save:disabled {
-  opacity: 0;
-  pointer-events: none;
+  display: none;
 }
 
 .editor-title-save--dirty {

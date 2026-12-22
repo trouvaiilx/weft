@@ -1,22 +1,27 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type UIEvent } from "react";
 import type { MenuEntry } from "../components/ContextMenu";
 import { NodeEditor, type NodeEditorProps } from "../components/NodeEditor";
 import { DRAWER_PANEL, PanelResizer } from "../components/PanelResizer";
 import { Presence } from "../components/Presence";
 import { ReviewDigestPanel, digestCount } from "../components/ReviewDigestPanel";
 import type { DiffDigest, DiffEntry, DocumentId, NodeId, TombstoneRecord } from "../types/ipc";
+import type { PaneRect } from "./layout";
 import { PaneHeader } from "./PaneHeader";
 import { PaneIdProvider, paneDomId } from "./paneDom";
 import { useCompactPane } from "./useCompactPane";
+
+/** Shows or toggles one pane's digest from elsewhere: a shortcut, a notice. */
+export interface DigestCommand {
+  kind: "show" | "toggle";
+  nonce: number;
+}
 
 export interface PaneDigestProps {
   digest: DiffDigest | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Bumped to show the digest from elsewhere (a shortcut, a notice). */
-  showNonce: number;
-  /** Bumped to show or hide it from the keyboard. */
-  toggleNonce: number;
+  /** The last command for this pane; it runs once, when its nonce is new. */
+  command: DigestCommand | null;
   /** One width for every pane's digest, or `null` for the layout's default. */
   width: number | null;
   onWidthChange: (width: number | null) => void;
@@ -26,16 +31,28 @@ export interface PaneDigestProps {
   onRefresh: (docId: DocumentId) => Promise<void>;
 }
 
-/** Which edges of the workspace a pane touches: the top row carries window controls. */
-export interface PaneEdges {
-  top: boolean;
-  right: boolean;
-  left: boolean;
+/** A rectangle of the editor area as the pane's position. */
+export function paneStyle(rect: PaneRect) {
+  const percent = (value: number) => `${value * 100}%`;
+  return {
+    left: percent(rect.x),
+    top: percent(rect.y),
+    width: percent(rect.width),
+    height: percent(rect.height),
+  };
 }
 
 interface EditorPaneProps {
   paneId: string;
-  edges: PaneEdges;
+  /** Its part of the editor area, in fractions of it. */
+  rect: PaneRect;
+  /** One of several panes, so it shows which has the focus and can be closed. */
+  split: boolean;
+  focused: boolean;
+  /** Something in the pane was pressed or focused. */
+  onActivate: () => void;
+  onClose: () => void;
+  getPaneMenu: () => MenuEntry[];
   editor: Omit<NodeEditorProps, "saveSlot">;
   /** `null` in `SilentMerge`, which has no digest. */
   digest: PaneDigestProps | null;
@@ -55,7 +72,12 @@ interface EditorPaneProps {
  */
 export function EditorPane({
   paneId,
-  edges,
+  rect,
+  split,
+  focused,
+  onActivate,
+  onClose,
+  getPaneMenu,
   editor,
   digest,
   liveControl,
@@ -83,20 +105,36 @@ export function EditorPane({
     if (!compact) setPeeking(false);
   }, [compact]);
 
-  const showNonce = digest?.showNonce ?? 0;
-  const toggleNonce = digest?.toggleNonce ?? 0;
-  const seenNonces = useRef({ show: showNonce, toggle: toggleNonce });
+  const command = digest?.command ?? null;
+  const seenCommand = useRef(command?.nonce ?? null);
   useEffect(() => {
-    const seen = seenNonces.current;
-    if (seen.show !== showNonce) setDigestShownRef.current(true);
-    if (seen.toggle !== toggleNonce) setDigestShownRef.current(!digestShownRef.current);
-    seenNonces.current = { show: showNonce, toggle: toggleNonce };
-  }, [showNonce, toggleNonce]);
+    if (!command || seenCommand.current === command.nonce) return;
+    seenCommand.current = command.nonce;
+    setDigestShownRef.current(command.kind === "show" || !digestShownRef.current);
+  }, [command]);
+
+  // Coming back to a section finds it scrolled as it was left, in this pane.
+  const sectionKey = `${docId}:${selectedNodeId}`;
+  const scrollByKey = useRef(new Map<string, number>());
+  const sectionKeyRef = useRef(sectionKey);
+  useLayoutEffect(() => {
+    sectionKeyRef.current = sectionKey;
+    const page = paneRef.current?.querySelector(".node-editor");
+    const top = scrollByKey.current.get(sectionKey);
+    if (page && top) page.scrollTop = top;
+  }, [sectionKey]);
+  function rememberScroll(event: UIEvent<HTMLElement>) {
+    if (event.target instanceof HTMLElement && event.target.classList.contains("node-editor")) {
+      scrollByKey.current.set(sectionKeyRef.current, event.target.scrollTop);
+    }
+  }
 
   function closePeek() {
     setPeeking(false);
     paneRef.current?.querySelector<HTMLElement>("[data-digest-toggle]")?.focus({ preventScroll: true });
   }
+
+  const atTop = rect.y < 0.001;
 
   return (
     <PaneIdProvider value={paneId}>
@@ -105,10 +143,16 @@ export function EditorPane({
         className="pane"
         data-pane-id={paneId}
         data-compact={compact ? "true" : undefined}
-        data-edge-top={edges.top ? "" : undefined}
-        data-edge-right={edges.right ? "" : undefined}
-        data-edge-left={edges.left ? "" : undefined}
+        data-split={split ? "true" : undefined}
+        data-focused={split && focused ? "true" : undefined}
+        data-edge-top={atTop ? "" : undefined}
+        data-edge-right={rect.x + rect.width > 0.999 ? "" : undefined}
+        data-edge-left={rect.x < 0.001 ? "" : undefined}
+        style={paneStyle(rect)}
+        tabIndex={-1}
         aria-label={docTitle ?? "Empty pane"}
+        onPointerDownCapture={focused ? undefined : onActivate}
+        onFocusCapture={focused ? undefined : onActivate}
       >
         <PaneHeader
           docId={docId}
@@ -128,10 +172,15 @@ export function EditorPane({
               : null
           }
           getHeaderMenu={getHeaderMenu}
+          dragsWindow={atTop}
+          split={split}
+          getPaneMenu={getPaneMenu}
+          onClose={onClose}
         />
         <div className="pane-body">
           <div
             className="pane-editor"
+            onScrollCapture={rememberScroll}
             onPointerDownCapture={compact && peeking ? () => setPeeking(false) : undefined}
           >
             <NodeEditor key={docId ?? "no-doc"} {...editor} saveSlot={saveSlot} />

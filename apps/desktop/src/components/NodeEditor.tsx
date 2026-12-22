@@ -26,9 +26,9 @@ import type { EditorCommand } from "../App";
 import type { FindHighlight } from "../find";
 import { collectSubtreeIds, reorderNeighbors, siblingsOf } from "../outline";
 import { FollowBanner, TitleCarets } from "../live/LiveUi";
-import { peersIn, samePresence, setFollowing, useLive } from "../live/liveStore";
+import { followedIn, peersIn, samePresence, setFollowing, useLive } from "../live/liveStore";
 import { localPresence } from "../live/presence";
-import { usePaneDomId } from "../panes/paneDom";
+import { usePaneDomId, usePaneId } from "../panes/paneDom";
 import { blocksEqual, bodyBlocksOf } from "../richText";
 import type { BodyBlock, DocumentId, NodeId, ProjectedNode, ProjectedTree } from "../types/ipc";
 import { BodyEditor } from "./BodyEditor";
@@ -44,6 +44,8 @@ const CHECKPOINT_SAVED_MS = 2600;
 export interface NodeEditorProps {
   docId: DocumentId | null;
   docTitle: string | null;
+  /** Still being read: nothing is said yet about whether there is a document. */
+  loading?: boolean;
   tree: ProjectedTree | null;
   selectedNodeId: NodeId | null;
   checkpointBaselineHeads: string[] | null;
@@ -98,6 +100,8 @@ export function NodeEditor(props: NodeEditorProps) {
     setEmptyAddError(null);
     setEmptySubmitting(false);
   }, [docId]);
+
+  if (props.loading) return <div className="node-editor" aria-busy="true" />;
 
   if (!docId || !tree) {
     return (
@@ -366,15 +370,22 @@ function NodeEditorDetail({
     useCallback((s) => peersIn(s, docId, node.id, "title"), [docId, node.id]),
     samePresence
   );
+  const paneId = usePaneId();
   const followPeerId = useLive(
-    useCallback((s) => (s.following?.docId === docId ? s.following.peerId : null), [docId])
+    useCallback((s) => followedIn(s, docId, paneId)?.peer_id ?? null, [docId, paneId])
   );
+
+  // A caret in a pane that is only now getting the focus must not be reported
+  // to the document the user is coming from.
+  function reportCaret(field: "title" | "body", anchor: number, head: number) {
+    if (localPresence.isAt(docId)) localPresence.caret(node.id, field, anchor, head);
+  }
 
   function reportTitleCaret(input: HTMLInputElement) {
     const start = input.selectionStart ?? 0;
     const end = input.selectionEnd ?? start;
     const backward = input.selectionDirection === "backward";
-    localPresence.caret(node.id, "title", backward ? end : start, backward ? start : end);
+    reportCaret("title", backward ? end : start, backward ? start : end);
   }
 
   function noteTyping() {
@@ -928,7 +939,7 @@ function NodeEditorDetail({
             find={find ? { query: find.query, current: findBodyCurrent } : null}
             remoteCarets={bodyPeers}
             followPeerId={followPeerId}
-            onCaret={(anchor, head) => localPresence.caret(node.id, "body", anchor, head)}
+            onCaret={(anchor, head) => reportCaret("body", anchor, head)}
             onTyped={noteTyping}
             onLeave={() => localPresence.blur(node.id)}
           />

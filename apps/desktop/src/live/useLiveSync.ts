@@ -10,26 +10,27 @@ import { applyLiveEvent, liveStore, setPresence, setRooms } from "./liveStore";
 import { localPresence } from "./presence";
 
 /**
- * Keeps the open document current while it is live, or after a peer's LAN sync
- * (Stage 6f, `FR-039`, `FR-043`, `FR-045`).
+ * Keeps the open documents current while they are live, or after a peer's LAN
+ * sync (Stage 6f, `FR-039`, `FR-043`, `FR-045`). Split view can have several
+ * open; each is kept current on its own, once however many panes show it.
  *
  * The engine reports a change at most every 33 ms. The outline is refreshed
- * with the cheap projection only, one request at a time (a change during a
- * request asks for one more, never a queue). The review digest is recomputed
- * once things settle (`DIGEST_SETTLE_MS`), and only in Review mode, so a burst
- * of typing costs one digest, not one per keystroke. The document list (review
- * badges) is refreshed even later, for documents not open as well.
+ * with the cheap projection only, one request at a time per document (a change
+ * during a request asks for one more, never a queue). The review digest is
+ * recomputed once things settle (`DIGEST_SETTLE_MS`), and only in Review mode,
+ * so a burst of typing costs one digest, not one per keystroke. The document
+ * list (review badges) is refreshed even later, for documents not open as well.
  */
 
 export const DIGEST_SETTLE_MS = 600;
 export const DOCUMENTS_SETTLE_MS = 1_500;
 
 export interface LiveSyncHandlers {
-  /** A fresh outline for the open document. */
+  /** A fresh outline for an open document. */
   applyTree: (docId: DocumentId, tree: ProjectedTree) => void;
   applyDigest: (docId: DocumentId, digest: DiffDigest) => void;
   refreshDocuments: () => void;
-  /** Everything, after a peer's on-demand sync changed the open document. */
+  /** Everything, after a peer's on-demand sync changed an open document. */
   refreshWorkspace: () => void;
   /** The code `name` gave for this document no longer works, so it is off live. */
   codeExpired: (docId: DocumentId, title: string, name: string) => void;
@@ -38,50 +39,78 @@ export interface LiveSyncHandlers {
 }
 
 export interface LiveSyncControls {
-  /** Fetches the open document's outline again (single flight). */
-  refreshTree: () => void;
+  /** Fetches the open live documents' outlines again (single flight each). */
+  refreshTrees: () => void;
+}
+
+interface DocumentSync {
+  running: boolean;
+  again: boolean;
+  digestTimer: number | null;
+  digestRunning: boolean;
+}
+
+interface LiveSyncOptions {
+  /** Every document on screen. */
+  openDocIds: readonly DocumentId[];
+  /** The one the user is in: where their presence goes. */
+  focusedDocId: DocumentId | null;
+  studyMode: StudyMode | null;
+  enabled: boolean;
 }
 
 export function useLiveSync(
-  activeDocId: DocumentId | null,
-  studyMode: StudyMode | null,
-  enabled: boolean,
+  { openDocIds, focusedDocId, studyMode, enabled }: LiveSyncOptions,
   handlers: LiveSyncHandlers
 ): LiveSyncControls {
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
-  const activeRef = useRef(activeDocId);
-  activeRef.current = activeDocId;
+  const openRef = useRef(openDocIds);
+  openRef.current = openDocIds;
+  const focusedRef = useRef(focusedDocId);
+  focusedRef.current = focusedDocId;
   const modeRef = useRef(studyMode);
   modeRef.current = studyMode;
 
-  const tree = useRef({ running: false, again: false });
-  const digestTimer = useRef<number | null>(null);
-  const digestRunning = useRef(false);
+  const syncs = useRef(new Map<DocumentId, DocumentSync>());
   const documentsTimer = useRef<number | null>(null);
 
-  const controls = useRef<LiveSyncControls & { scheduleDigest: (docId: DocumentId, heads: string[]) => void; scheduleDocuments: () => void }>(null!);
+  const controls = useRef<
+    LiveSyncControls & { refreshTree: (docId: DocumentId) => void; scheduleDocuments: () => void }
+  >(null!);
   if (controls.current === null) {
+    const isOpen = (docId: DocumentId) => openRef.current.includes(docId);
+
+    const syncOf = (docId: DocumentId): DocumentSync => {
+      let sync = syncs.current.get(docId);
+      if (!sync) {
+        sync = { running: false, again: false, digestTimer: null, digestRunning: false };
+        syncs.current.set(docId, sync);
+      }
+      return sync;
+    };
+
     const scheduleDigest = (docId: DocumentId, heads: string[]) => {
       if (modeRef.current !== "Review" || heads.length === 0) return;
-      if (digestTimer.current !== null) window.clearTimeout(digestTimer.current);
-      digestTimer.current = window.setTimeout(() => {
-        digestTimer.current = null;
-        if (digestRunning.current) {
+      const sync = syncOf(docId);
+      if (sync.digestTimer !== null) window.clearTimeout(sync.digestTimer);
+      sync.digestTimer = window.setTimeout(() => {
+        sync.digestTimer = null;
+        if (sync.digestRunning) {
           scheduleDigest(docId, heads);
           return;
         }
-        digestRunning.current = true;
+        sync.digestRunning = true;
         void weftClient
           .computeDigest(docId, heads)
           .then((digest) => {
-            if (activeRef.current === docId && modeRef.current === "Review") {
+            if (isOpen(docId) && modeRef.current === "Review") {
               handlersRef.current.applyDigest(docId, digest);
             }
           })
           .catch(() => {})
           .finally(() => {
-            digestRunning.current = false;
+            sync.digestRunning = false;
           });
       }, DIGEST_SETTLE_MS);
     };
@@ -94,42 +123,45 @@ export function useLiveSync(
       }, DOCUMENTS_SETTLE_MS);
     };
 
-    const refreshTree = () => {
-      const docId = activeRef.current;
+    const refreshTree = (docId: DocumentId) => {
       // Only a live document changes under the app's feet.
-      if (!docId || !liveStore.get().rooms[docId]) return;
-      const state = tree.current;
-      if (state.running) {
-        state.again = true;
+      if (!isOpen(docId) || !liveStore.get().rooms[docId]) return;
+      const sync = syncOf(docId);
+      if (sync.running) {
+        sync.again = true;
         return;
       }
-      state.running = true;
+      sync.running = true;
       void (async () => {
         try {
           let attempts = 0;
           do {
-            state.again = false;
+            sync.again = false;
             const epoch = handlersRef.current.refreshEpoch();
             const next = await weftClient.getProjectedTree(docId);
-            if (activeRef.current !== docId || !next) return;
+            if (!isOpen(docId) || !next) return;
             if (epoch !== handlersRef.current.refreshEpoch() && attempts < 3) {
               // A full refresh landed meanwhile; fetch again rather than step back.
-              state.again = true;
+              sync.again = true;
             } else {
               handlersRef.current.applyTree(docId, next);
               scheduleDigest(docId, next.heads);
             }
             attempts += 1;
-          } while (state.again);
+          } while (sync.again);
         } catch {
           // The next change or full refresh tries again.
         } finally {
-          state.running = false;
+          sync.running = false;
         }
       })();
     };
 
-    controls.current = { refreshTree, scheduleDigest, scheduleDocuments };
+    controls.current = {
+      refreshTree,
+      refreshTrees: () => openRef.current.forEach(refreshTree),
+      scheduleDocuments,
+    };
   }
 
   // Engine and sync events.
@@ -150,10 +182,10 @@ export function useLiveSync(
       .onLiveEvent((event) => {
         const opened = event.type === "status" && !liveStore.get().rooms[event.doc_id];
         applyLiveEvent(event);
-        if (opened && event.doc_id === activeRef.current) localPresence.resend();
+        if (opened && event.doc_id === focusedRef.current) localPresence.resend();
         switch (event.type) {
           case "doc_changed":
-            if (event.doc_id === activeRef.current) refreshTree();
+            refreshTree(event.doc_id);
             scheduleDocuments();
             break;
           case "joined":
@@ -175,7 +207,7 @@ export function useLiveSync(
 
     void weftClient
       .onSyncApplied((docId) => {
-        if (docId === activeRef.current) handlersRef.current.refreshWorkspace();
+        if (openRef.current.includes(docId)) handlersRef.current.refreshWorkspace();
         else handlersRef.current.refreshDocuments();
       })
       .then((unlisten) => {
@@ -187,28 +219,37 @@ export function useLiveSync(
     return () => {
       active = false;
       for (const unlisten of unsubscribers) unlisten();
-      if (digestTimer.current !== null) window.clearTimeout(digestTimer.current);
+      for (const sync of syncs.current.values()) {
+        if (sync.digestTimer !== null) window.clearTimeout(sync.digestTimer);
+        sync.digestTimer = null;
+      }
       if (documentsTimer.current !== null) window.clearTimeout(documentsTimer.current);
-      digestTimer.current = null;
       documentsTimer.current = null;
     };
   }, [enabled]);
 
-  // The open document: whose presence to show, where to send ours.
+  // Where to send this user's presence.
   useEffect(() => {
-    localPresence.setDocument(activeDocId);
-    if (!enabled || !activeDocId) return;
+    localPresence.setDocument(focusedDocId);
+  }, [focusedDocId]);
+
+  // Who is already in the documents on screen.
+  const openKey = openDocIds.join(" ");
+  useEffect(() => {
+    if (!enabled) return;
     let active = true;
-    void weftClient
-      .livePresence(activeDocId)
-      .then((peers) => {
-        if (active && Array.isArray(peers) && peers.length > 0) setPresence(activeDocId, peers);
-      })
-      .catch(() => {});
+    for (const docId of openRef.current) {
+      void weftClient
+        .livePresence(docId)
+        .then((peers) => {
+          if (active && Array.isArray(peers) && peers.length > 0) setPresence(docId, peers);
+        })
+        .catch(() => {});
+    }
     return () => {
       active = false;
     };
-  }, [activeDocId, enabled]);
+  }, [openKey, enabled]);
 
-  return { refreshTree: controls.current.refreshTree };
+  return controls.current;
 }

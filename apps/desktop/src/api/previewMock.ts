@@ -7,6 +7,7 @@ import type {
   DiscoveredPeer,
   DocumentId,
   DocumentSummary,
+  DocumentView,
   InvitePreview,
   LiveEvent,
   LiveOverview,
@@ -700,6 +701,17 @@ export const previewMock = {
       Object.assign(node, projectWrite(!!node.body_blocks, blocks));
     }
     return null;
+  },
+
+  async getDocumentView(docId: DocumentId): Promise<DocumentView> {
+    const tree = await previewMock.getProjectedTree(docId);
+    const digest =
+      state.profile && state.studyMode === "Review" ? (state.digests[docId] ?? null) : null;
+    return {
+      projected_tree: tree,
+      review_digest: digest ? structuredClone(digest) : null,
+      checkpoint_baseline_heads: state.baselines[docId] ?? null,
+    };
   },
 
   async getProjectedTree(docId: DocumentId): Promise<ProjectedTree> {

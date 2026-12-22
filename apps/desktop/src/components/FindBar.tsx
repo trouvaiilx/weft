@@ -19,7 +19,7 @@ import {
 import { bodyEditorFor } from "../bodyEditorRegistry";
 import { docToPlain, leafText, plainOffsetToPos } from "../plainBody";
 import type { DocumentId, NodeId, ProjectedTree } from "../types/ipc";
-import { paneDomId } from "../panes/paneDom";
+import { paneDomId, usePaneDomId } from "../panes/paneDom";
 import { isMacPlatform } from "./ContextMenu";
 
 /**
@@ -119,7 +119,9 @@ export function useDocumentFind({
 
   const openFind = useCallback(() => {
     const active = document.activeElement;
-    const findInput = document.getElementById("find-bar-input");
+    const findInput = document.getElementById(
+      paneDomId("find-bar-input", latest.current.paneId)
+    );
     if (!latest.current.open) {
       returnFocusRef.current = active instanceof HTMLElement ? active : null;
     }
@@ -227,6 +229,7 @@ export function useDocumentFind({
 export function FindBar({ query, onQueryChange, total, index, onStep, onClose, focusNonce }: FindBarProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const countId = useId();
+  const domId = usePaneDomId();
   const mac = isMacPlatform();
 
   useLayoutEffect(() => {
@@ -254,7 +257,7 @@ export function FindBar({ query, onQueryChange, total, index, onStep, onClose, f
       <Search size={14} aria-hidden="true" className="find-bar-icon" />
       <input
         ref={inputRef}
-        id="find-bar-input"
+        id={domId("find-bar-input")}
         className="find-bar-input"
         type="text"
         aria-label="Find in document"

@@ -10,6 +10,7 @@ import type {
   DiscoveredPeer,
   DocumentId,
   DocumentSummary,
+  DocumentView,
   InvitePreview,
   IpcError,
   LiveEvent,
@@ -171,6 +172,11 @@ export const weftClient = {
   /** The open document's outline without a review digest: the cheap refresh after live edits. */
   getProjectedTree(docId: DocumentId): Promise<ProjectedTree> {
     return callCommand("get_projected_tree", { docId }, () => previewMock.getProjectedTree(docId));
+  },
+
+  /** What a pane shows of a document, whichever document was opened last (split view). */
+  getDocumentView(docId: DocumentId): Promise<DocumentView> {
+    return callCommand("get_document_view", { docId }, () => previewMock.getDocumentView(docId));
   },
 
   renameNode(docId: DocumentId, nodeId: NodeId, title: string): Promise<void> {

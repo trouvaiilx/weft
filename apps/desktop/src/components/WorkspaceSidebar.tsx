@@ -81,7 +81,7 @@ interface WorkspaceSidebarProps {
   activeDocId: DocumentId | null;
   projectedTree: ProjectedTree | null;
   selectedNodeId: NodeId | null;
-  expandedNodeIds: Set<NodeId>;
+  expandedNodeIds: ReadonlySet<NodeId>;
   onToggleExpandNode: (nodeId: NodeId) => void;
   onSetExpandNode: (nodeId: NodeId, expanded: boolean) => void;
   onSelectNode: (nodeId: NodeId) => void;

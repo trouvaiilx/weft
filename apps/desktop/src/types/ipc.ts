@@ -214,6 +214,13 @@ export interface SyncSessionOutcome {
 
 export type StudyMode = "Review" | "SilentMerge";
 
+/** One open document as an editor pane shows it (`get_document_view`). */
+export interface DocumentView {
+  projected_tree: ProjectedTree;
+  review_digest: DiffDigest | null;
+  checkpoint_baseline_heads: string[] | null;
+}
+
 export interface WorkspaceSnapshot {
   local_profile: LocalProfile | null;
   active_doc_id: DocumentId | null;

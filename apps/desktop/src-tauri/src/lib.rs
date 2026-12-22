@@ -20,7 +20,7 @@ impl live::UiEmitter for TauriEmitter {
     }
 }
 
-/// Launches the Tauri v2 desktop application shell over `AppState` and the 35 typed IPC commands.
+/// Launches the Tauri v2 desktop application shell over `AppState` and the typed IPC commands.
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -84,6 +84,7 @@ pub fn run() {
             commands::import_weft_archive,
             commands::set_study_mode,
             commands::get_projected_tree,
+            commands::get_document_view,
             commands::live_go,
             commands::live_join,
             commands::live_stop,

@@ -22,7 +22,7 @@ interface DocumentTreeProps {
   docId?: DocumentId | null;
   tree: ProjectedTree;
   selectedNodeId: NodeId | null;
-  expandedIds: Set<NodeId>;
+  expandedIds: ReadonlySet<NodeId>;
   onToggleExpand: (nodeId: NodeId) => void;
   onSetExpanded: (nodeId: NodeId, expanded: boolean) => void;
   onSelectNode: (nodeId: NodeId) => void;
