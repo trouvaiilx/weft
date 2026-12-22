@@ -3,8 +3,8 @@ use std::collections::BTreeSet;
 use automerge::ActorId;
 use weft_core::rich_text::plain_blocks;
 use weft_core::{
-    BlockType, BodyBlock, DocumentId, InlineMarks, InlineSpan, NodeId, ParentKind, RationaleStatus,
-    SemanticFacet, WeftDocument,
+    BlockType, BodyBlock, ChangeKind, DocumentId, FormatChange, InlineMarks, InlineSpan, NodeId,
+    ParentKind, RationaleStatus, SemanticFacet, WeftDocument,
 };
 
 fn actor(byte: u8) -> ActorId {
@@ -282,6 +282,8 @@ fn isolated_facets_and_solo_local_exclusion() {
             before_excerpt,
             after_excerpt,
             formatting_changed,
+            after_cut,
+            ..
         } => {
             assert!(
                 !formatting_changed,
@@ -293,6 +295,8 @@ fn isolated_facets_and_solo_local_exclusion() {
                 after_excerpt.len() < updated_long_body.len(),
                 "excerpt must be bounded around changed span"
             );
+            assert!(after_cut.start && after_cut.end, "both ends leave text out");
+            assert!(after_excerpt.starts_with("...") && after_excerpt.ends_with("..."));
         }
         other => panic!("expected Edit facet, got {other:?}"),
     }
@@ -1342,6 +1346,7 @@ fn formatting_flag(digest: &weft_core::DiffDigest, node: NodeId) -> Option<(bool
                 before_excerpt,
                 after_excerpt,
                 formatting_changed,
+                ..
             } => Some((
                 *formatting_changed,
                 before_excerpt.clone(),
@@ -1632,4 +1637,234 @@ fn unformatted_block_writes_to_a_plain_section_are_plain_edits() {
         formatting_flag(&digest, n),
         Some((false, "one\ntwo".into(), "one\ntwo, three".into()))
     );
+}
+
+/// The formatting changes of the node's `Edit` facet, and its changed text by kind, cut out
+/// of the body as it is now.
+fn edit_details(
+    doc: &mut WeftDocument,
+    digest: &weft_core::DiffDigest,
+    node: NodeId,
+) -> (Vec<FormatChange>, Vec<(ChangeKind, String)>) {
+    let body: Vec<u16> = doc.project_tree(None).expect("tree").nodes[&node]
+        .body
+        .encode_utf16()
+        .collect();
+    digest
+        .entries
+        .iter()
+        .find(|e| e.node_id == node)
+        .expect("entry")
+        .facets
+        .iter()
+        .find_map(|f| match f {
+            SemanticFacet::Edit {
+                format_changes,
+                changed_ranges,
+                body_length,
+                ..
+            } => {
+                assert_eq!(*body_length as usize, body.len(), "the body they are for");
+                let changed = changed_ranges.iter().map(|r| {
+                    let text = &body[r.start as usize..r.end as usize];
+                    (r.kind, String::from_utf16(text).expect("whole characters"))
+                });
+                Some((format_changes.clone(), changed.collect()))
+            }
+            _ => None,
+        })
+        .expect("edit facet")
+}
+
+/// Two peers with the same section, given as blocks; the reviewer's heads before any change.
+fn shared_section(blocks: &[BodyBlock]) -> (WeftDocument, WeftDocument, NodeId) {
+    let doc_id = DocumentId::new();
+    let mut a = WeftDocument::create_document(doc_id, actor(0x0A), "Shared").expect("create");
+    let n = a
+        .add_node(None, "N".into(), String::new(), None)
+        .expect("n");
+    a.edit_node_body_blocks(n, blocks).expect("blocks");
+    a.flush_commit().expect("flush");
+    let mut b = WeftDocument::empty_for_sync(doc_id, actor(0x0B));
+    sync_docs(&mut a, &mut b);
+    (a, b, n)
+}
+
+fn review_after(
+    a: &mut WeftDocument,
+    b: &mut WeftDocument,
+    n: NodeId,
+    blocks: &[BodyBlock],
+) -> weft_core::DiffDigest {
+    let h0 = b.heads();
+    a.edit_node_body_blocks(n, blocks).expect("edit");
+    a.flush_commit().expect("flush edit");
+    sync_docs(a, b);
+    let target = b.heads();
+    b.compute_digest(&h0, &target, &[actor(0x0B)])
+        .expect("digest")
+}
+
+#[test]
+fn a_digest_names_each_formatting_change() {
+    let link = |text: &str, target: &str| InlineSpan {
+        text: text.into(),
+        marks: InlineMarks {
+            link: Some(target.into()),
+            ..InlineMarks::default()
+        },
+    };
+    let item = |text: &str| {
+        rich_block(
+            BlockType::UnorderedListItem,
+            None,
+            vec![],
+            vec![run(text, false)],
+        )
+    };
+    let (mut a, mut b, n) = shared_section(&[
+        para(vec![run("Overview", false)]),
+        para(vec![run("Keep this ", false), run("loud", true)]),
+        para(vec![link("the docs", "https://a.example")]),
+        para(vec![run("first", false)]),
+        para(vec![run("second", false)]),
+    ]);
+    let digest = review_after(
+        &mut a,
+        &mut b,
+        n,
+        &[
+            rich_block(
+                BlockType::Heading,
+                Some(2),
+                vec![],
+                vec![run("Overview", false)],
+            ),
+            para(vec![
+                run("Keep ", false),
+                run("this", true),
+                run(" loud", false),
+            ]),
+            para(vec![link("the docs", "https://b.example")]),
+            item("first"),
+            item("second"),
+        ],
+    );
+    let (changes, ranges) = edit_details(&mut b, &digest, n);
+
+    let summary: Vec<(&str, bool, bool)> = changes
+        .iter()
+        .map(|c| (c.text.as_str(), c.added.bold, c.removed.bold))
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            ("Overview", false, false),
+            ("this", true, false),
+            ("loud", false, true),
+            ("the docs", false, false),
+            ("first\nsecond", false, false),
+        ],
+        "one entry per change, blocks changed alike together"
+    );
+    let heading = changes[0].block.as_ref().expect("block change");
+    assert_eq!(heading.from.block_type, BlockType::Paragraph);
+    assert_eq!(
+        (heading.to.block_type, heading.to.level),
+        (BlockType::Heading, Some(2))
+    );
+    assert_eq!(
+        changes[3].removed.link.as_deref(),
+        Some("https://a.example")
+    );
+    assert_eq!(changes[3].added.link.as_deref(), Some("https://b.example"));
+    assert_eq!(
+        changes[4].block.as_ref().map(|b| b.to.block_type),
+        Some(BlockType::UnorderedListItem)
+    );
+    assert!(
+        ranges.iter().all(|(kind, _)| *kind == ChangeKind::Format),
+        "nothing was typed or removed: {ranges:?}"
+    );
+}
+
+#[test]
+fn a_block_change_and_a_word_made_bold_in_it_are_two_changes() {
+    let (mut a, mut b, n) = shared_section(&[para(vec![run("Keep the draft", false)])]);
+    let digest = review_after(
+        &mut a,
+        &mut b,
+        n,
+        &[rich_block(
+            BlockType::Heading,
+            Some(1),
+            vec![],
+            vec![run("Keep ", false), run("the", true), run(" draft", false)],
+        )],
+    );
+    let (changes, _) = edit_details(&mut b, &digest, n);
+    let summary: Vec<(&str, bool, bool)> = changes
+        .iter()
+        .map(|c| (c.text.as_str(), c.block.is_some(), c.added.bold))
+        .collect();
+    assert_eq!(
+        summary,
+        [("Keep the draft", true, false), ("the", false, true)]
+    );
+}
+
+#[test]
+fn changed_ranges_point_at_new_removed_and_reformatted_text() {
+    // An emoji is two UTF-16 units, so offsets after it show which unit is counted.
+    let (mut a, mut b, n) = shared_section(&[
+        para(vec![run("Hi \u{1f44b} there", false)]),
+        para(vec![run("Peers sync over TCP every day", false)]),
+        para(vec![run("Leave this alone", false)]),
+    ]);
+    let digest = review_after(
+        &mut a,
+        &mut b,
+        n,
+        &[
+            para(vec![run("Hi \u{1f44b} ", false), run("there", true)]),
+            para(vec![run("Peers sync over WebSocket every", false)]),
+            para(vec![run("Leave this alone", false)]),
+        ],
+    );
+    let (changes, ranges) = edit_details(&mut b, &digest, n);
+    assert_eq!(
+        ranges,
+        [
+            (ChangeKind::Format, "there".to_string()),
+            (ChangeKind::Text, "WebSocket".to_string()),
+            (ChangeKind::Removed, String::new()),
+        ],
+        "a replaced word is new text; one only taken away is a place"
+    );
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].text, "there");
+}
+
+#[test]
+fn a_plain_section_reports_where_it_changed_and_no_formatting() {
+    let doc_id = DocumentId::new();
+    let mut a = WeftDocument::create_document(doc_id, actor(0x0A), "Plain").expect("create");
+    let n = a
+        .add_node(None, "N".into(), "one\ntwo\nthree".into(), None)
+        .expect("n");
+    a.flush_commit().expect("flush");
+    let mut b = WeftDocument::empty_for_sync(doc_id, actor(0x0B));
+    sync_docs(&mut a, &mut b);
+    let h0 = b.heads();
+    a.edit_node_body(n, "one\ntwo and a half\nthree")
+        .expect("edit");
+    a.flush_commit().expect("flush edit");
+    sync_docs(&mut a, &mut b);
+    let target = b.heads();
+    let digest = b
+        .compute_digest(&h0, &target, &[actor(0x0B)])
+        .expect("digest");
+    let (changes, ranges) = edit_details(&mut b, &digest, n);
+    assert!(changes.is_empty());
+    assert_eq!(ranges, [(ChangeKind::Text, " and a half".to_string())]);
 }

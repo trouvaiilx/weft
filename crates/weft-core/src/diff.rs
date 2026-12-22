@@ -15,9 +15,9 @@ use crate::projection::{
     crdt_err, get_field, normalize_line_endings, project_snapshot, root_map_id, validate_heads,
     NODES_KEY,
 };
-use crate::rich_text::{formatting_changed, read_body};
+use crate::rich_text::{compare_bodies, first_chars, read_body, BodyChanges};
 use crate::types::{
-    CheckpointRecord, DiffDigest, DiffEntry, DocumentId, DocumentRenameEntry, NodeId,
+    CheckpointRecord, DiffDigest, DiffEntry, DocumentId, DocumentRenameEntry, ExcerptCut, NodeId,
     ProjectedTree, ProjectionAnomaly, RationaleStatus, SemanticFacet,
 };
 
@@ -1098,36 +1098,35 @@ fn classify_node_facets(
             (false, Some(heads)) => read_node_body_at(doc, node_id, heads)?,
             (false, None) => String::new(),
         };
-        let formatting_changed = match before_heads {
+        let changes = match before_heads {
             Some(heads) if subsequent_body_touched => {
-                body_formatting_changed(doc, node_id, heads, target_heads)?
+                body_changes(doc, node_id, heads, target_heads)?
             }
-            _ => false,
+            _ => BodyChanges::default(),
         };
-        if before_body != after_body {
-            let (before_excerpt, after_excerpt) = compute_edit_excerpts(&before_body, &after_body);
+        let text_changed = before_body != after_body;
+        if text_changed || subsequent_body_touched {
+            let ((before_excerpt, before_cut), (after_excerpt, after_cut)) = if text_changed {
+                compute_edit_excerpts(&before_body, &after_body)
+            } else {
+                let excerpt = whole_or_start(&after_body);
+                (excerpt.clone(), excerpt)
+            };
+            // Same text, formatted differently, is an edit. Neither changed means concurrent
+            // edits that cancelled out, or an edit reverted.
+            if !text_changed && !changes.formatting_changed {
+                has_lww_or_churn_conflict = true;
+            }
             facets.push(SemanticFacet::Edit {
                 before_excerpt,
                 after_excerpt,
-                formatting_changed,
+                formatting_changed: changes.formatting_changed,
+                before_cut,
+                after_cut,
+                format_changes: changes.format_changes,
+                changed_ranges: changes.ranges,
+                body_length: after_body.encode_utf16().count() as u32,
             });
-        } else if formatting_changed {
-            // Same text, formatted differently: an edit, not churn.
-            let excerpt = truncate_chars(&after_body, MAX_EXCERPT_CHARS);
-            facets.push(SemanticFacet::Edit {
-                before_excerpt: excerpt.clone(),
-                after_excerpt: excerpt,
-                formatting_changed: true,
-            });
-        } else if subsequent_body_touched {
-            // Touched but unchanged: concurrent edits that cancelled out, or an edit reverted.
-            let excerpt = truncate_chars(&after_body, MAX_EXCERPT_CHARS);
-            facets.push(SemanticFacet::Edit {
-                before_excerpt: excerpt.clone(),
-                after_excerpt: excerpt,
-                formatting_changed: false,
-            });
-            has_lww_or_churn_conflict = true;
         }
     }
 
@@ -1339,34 +1338,46 @@ fn read_node_body_at(
     }
 }
 
-/// Whether some character of the node's body present at both heads is formatted differently
-/// at `after_heads` (`FR-036`, `ADR-0010` §5). Plain on both sides is never a change.
-fn body_formatting_changed(
+/// What changed in the node's body between the two heads: its text and its formatting
+/// (`FR-036`, `ADR-0010` §5). A node with no body at one of them has nothing to compare.
+fn body_changes(
     doc: &AutoCommit,
     node_id: NodeId,
     before_heads: &[ChangeHash],
     after_heads: &[ChangeHash],
-) -> Result<bool, WeftError> {
+) -> Result<BodyChanges, WeftError> {
     let (Some(before_obj), Some(after_obj)) = (
         body_obj_at(doc, node_id, before_heads)?,
         body_obj_at(doc, node_id, after_heads)?,
     ) else {
-        return Ok(false);
+        return Ok(BodyChanges::default());
     };
+    if let Some(changes) =
+        compare_bodies(doc, (&before_obj, before_heads), (&after_obj, after_heads))?
+    {
+        return Ok(changes);
+    }
+    // Never expected: the elements did not line up with the spans. Compare the blocks when
+    // the text is unchanged.
     let before = read_body(doc, &before_obj, Some(before_heads))?;
     let after = read_body(doc, &after_obj, Some(after_heads))?;
-    if before.blocks.is_none() && after.blocks.is_none() {
-        return Ok(false);
-    }
-    match formatting_changed(doc, (&before_obj, before_heads), (&after_obj, after_heads))? {
-        Some(changed) => Ok(changed),
-        // Never expected: the elements did not line up with the spans. Compare the blocks
-        // when the text is unchanged.
-        None => Ok(before.plain == after.plain && before.blocks != after.blocks),
-    }
+    Ok(BodyChanges {
+        formatting_changed: before.plain == after.plain && before.blocks != after.blocks,
+        ..BodyChanges::default()
+    })
 }
 
-fn compute_edit_excerpts(before: &str, after: &str) -> (String, String) {
+/// An excerpt, with `...` where text was left out, and which ends those are.
+type Excerpt = (String, ExcerptCut);
+
+/// The start of a text whose words did not change.
+fn whole_or_start(text: &str) -> Excerpt {
+    let (start, end) = first_chars(text, MAX_EXCERPT_CHARS);
+    let more = if end { "..." } else { "" };
+    (format!("{start}{more}"), ExcerptCut { start: false, end })
+}
+
+fn compute_edit_excerpts(before: &str, after: &str) -> (Excerpt, Excerpt) {
     let common_prefix_bytes = before
         .char_indices()
         .zip(after.chars())
@@ -1392,9 +1403,9 @@ fn compute_edit_excerpts(before: &str, after: &str) -> (String, String) {
     )
 }
 
-fn extract_bounded_span(text: &str, diff_start: usize, diff_end: usize) -> String {
+fn extract_bounded_span(text: &str, diff_start: usize, diff_end: usize) -> Excerpt {
     if text.chars().count() <= MAX_EXCERPT_CHARS {
-        return text.to_string();
+        return (text.to_string(), ExcerptCut::default());
     }
 
     // Back up up to EXCERPT_CONTEXT_CHARS before `diff_start` (stopping at line start if closer).
@@ -1428,23 +1439,13 @@ fn extract_bounded_span(text: &str, diff_start: usize, diff_end: usize) -> Strin
         }
     }
 
-    let mut out = String::new();
-    if ctx_start > 0 {
-        out.push_str("...");
-    }
-    out.push_str(&text[ctx_start..ctx_end]);
-    if ctx_end < text.len() {
-        out.push_str("...");
-    }
-    out
-}
-
-fn truncate_chars(text: &str, max_chars: usize) -> String {
-    if text.chars().count() <= max_chars {
-        return text.to_string();
-    }
-    let end = advance_chars(text, 0, max_chars);
-    format!("{}...", &text[..end])
+    let cut = ExcerptCut {
+        start: ctx_start > 0,
+        end: ctx_end < text.len(),
+    };
+    let mark = |cut| if cut { "..." } else { "" };
+    let shown = &text[ctx_start..ctx_end];
+    (format!("{}{shown}{}", mark(cut.start), mark(cut.end)), cut)
 }
 
 fn advance_chars(text: &str, start: usize, count: usize) -> usize {

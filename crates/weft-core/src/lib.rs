@@ -31,9 +31,10 @@ pub use traits::{
     BoxFuture, DefaultRngJitter, JitterSource, LocalStore, SyncRoundHandler, SyncTransport,
 };
 pub use types::{
-    BlockType, BodyBlock, CheckpointId, CheckpointRecord, ContributorInfo, DiffDigest, DiffEntry,
-    DocumentId, DocumentRenameEntry, DocumentSummary, InlineMarks, InlineSpan, LocalProfile,
-    LocalUserId, NodeId, ParentKind, PeerAddress, ProjectedNode, ProjectedTree, ProjectionAnomaly,
+    BlockFormat, BlockFormatChange, BlockType, BodyBlock, ChangeKind, ChangedRange, CheckpointId,
+    CheckpointRecord, ContributorInfo, DiffDigest, DiffEntry, DocumentId, DocumentRenameEntry,
+    DocumentSummary, ExcerptCut, FormatChange, InlineMarks, InlineSpan, LocalProfile, LocalUserId,
+    NodeId, ParentKind, PeerAddress, ProjectedNode, ProjectedTree, ProjectionAnomaly,
     RationaleStatus, ReviewState, SemanticFacet, SharedDocSummary, SyncSessionOutcome,
     TombstoneRecord,
 };
