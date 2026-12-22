@@ -36,6 +36,8 @@ export interface LiveNotice {
 export interface FollowTarget {
   docId: DocumentId;
   peerId: string;
+  /** The pane that goes along, when the document is open in several; others stay put. */
+  paneId?: string | null;
 }
 
 export interface LiveState {
@@ -171,7 +173,9 @@ export function dismissNotice(id: number): void {
 
 export function setFollowing(target: FollowTarget | null): void {
   liveStore.set((s) =>
-    s.following?.docId === target?.docId && s.following?.peerId === target?.peerId
+    s.following?.docId === target?.docId &&
+    s.following?.peerId === target?.peerId &&
+    (s.following?.paneId ?? null) === (target?.paneId ?? null)
       ? s
       : { ...s, following: target }
   );
@@ -188,6 +192,18 @@ export function peersOf(s: LiveState, docId: DocumentId | null): PeerPresence[] 
 }
 
 const NO_PEERS: PeerPresence[] = [];
+
+/** Whom a pane is following in its document, if anyone. */
+export function followedIn(
+  s: LiveState,
+  docId: DocumentId | null,
+  paneId: string | null
+): PeerPresence | null {
+  const { following } = s;
+  if (!docId || following?.docId !== docId) return null;
+  if (following.paneId && paneId && following.paneId !== paneId) return null;
+  return peersOf(s, docId).find((p) => p.peer_id === following.peerId) ?? null;
+}
 
 /** The people in one section, in one field (`null` field: anywhere in the section). */
 export function peersIn(

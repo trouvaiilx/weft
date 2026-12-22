@@ -8,6 +8,7 @@ import type {
   ProjectedTree,
   StudyMode,
   WorkspaceSnapshot,
+  DocumentView,
 } from "../types/ipc";
 
 const {
@@ -155,13 +156,11 @@ function buildFixtureState(overrides?: {
     },
   };
 
-  const makeSnapshot = (): WorkspaceSnapshot => ({
-    local_profile: profile ? structuredClone(profile) : null,
-    active_doc_id: profile ? activeDocId : null,
-    projected_tree:
-      profile && activeDocId ? structuredClone(trees[activeDocId]) : null,
+  /** What `get_document_view` returns, and a snapshot includes for the active document. */
+  const makeView = (docId: string): DocumentView => ({
+    projected_tree: structuredClone(trees[docId]),
     review_digest:
-      profile && currentMode === "Review" && activeDocId === doc1
+      profile && currentMode === "Review" && docId === doc1
         ? {
             doc_id: doc1,
             from_heads: ["head0001"],
@@ -214,6 +213,14 @@ function buildFixtureState(overrides?: {
           }
         : null,
     checkpoint_baseline_heads: profile ? ["head0001"] : null,
+  });
+
+  const makeSnapshot = (): WorkspaceSnapshot => ({
+    local_profile: profile ? structuredClone(profile) : null,
+    active_doc_id: profile ? activeDocId : null,
+    ...(profile && activeDocId
+      ? makeView(activeDocId)
+      : { projected_tree: null, review_digest: null, checkpoint_baseline_heads: null }),
     study_mode: currentMode,
     local_listen_addr: "0.0.0.0:45123",
     mdns_enabled: false,
@@ -223,6 +230,11 @@ function buildFixtureState(overrides?: {
     switch (cmd) {
       case "get_workspace_snapshot":
         return makeSnapshot();
+      case "get_document_view": {
+        const docId = String(args?.docId);
+        if (!trees[docId]) throw { code: "DocumentNotFound", message: "Not found.", recoverable: true };
+        return makeView(docId);
+      }
       case "list_documents":
         return [...docs];
       case "set_local_profile": {
@@ -890,12 +902,12 @@ describe("Weft Desktop 3-pane authoring shell", () => {
           });
         });
       }
-      if (cmd === "get_workspace_snapshot") {
-        const snap = (await baseImpl(cmd, args)) as WorkspaceSnapshot;
-        if (snap.projected_tree) {
-          snap.projected_tree.has_uncommitted_ops = uncommittedOps;
+      if (cmd === "get_workspace_snapshot" || cmd === "get_document_view") {
+        const view = (await baseImpl(cmd, args)) as WorkspaceSnapshot | DocumentView;
+        if (view.projected_tree) {
+          view.projected_tree.has_uncommitted_ops = uncommittedOps;
         }
-        return snap;
+        return view;
       }
       return baseImpl(cmd, args);
     });
@@ -2097,13 +2109,14 @@ describe("Weft Desktop 3-pane authoring shell", () => {
       "264"
     );
 
-    // Hiding the digest removes its handle; the width is kept for the next launch.
+    // Hiding the digest removes its handle; the next launch keeps it hidden, and its width.
     fireEvent.click(screen.getByRole("button", { name: /collapse review digest/i }));
     await waitFor(() =>
       expect(screen.queryByRole("separator", { name: /resize review digest/i })).toBeNull()
     );
     first.unmount();
     render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /expand review digest/i }));
     expect(
       await screen.findByRole("separator", { name: /resize review digest/i })
     ).toHaveAttribute("aria-valuenow", "320");

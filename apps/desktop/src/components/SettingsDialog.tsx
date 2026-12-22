@@ -39,7 +39,16 @@ import { dropletOriginFromEvent, type DropletOrigin } from "../themeTransition";
 import type { ResolvedTheme, ThemePreference } from "../theme";
 import type { LocalProfile, StudyMode } from "../types/ipc";
 import { formatShortcut, isMacPlatform, useContextMenu } from "./ContextMenu";
-import { BACK_SHORTCUT, DIGEST_SHORTCUT, FORWARD_SHORTCUT, SIDEBAR_SHORTCUT } from "../shortcuts";
+import {
+  BACK_SHORTCUT,
+  CLOSE_PANE_SHORTCUT,
+  DIGEST_SHORTCUT,
+  FORWARD_SHORTCUT,
+  REOPEN_PANE_SHORTCUT,
+  SIDEBAR_SHORTCUT,
+  SPLIT_DOWN_SHORTCUT,
+  SPLIT_RIGHT_SHORTCUT,
+} from "../shortcuts";
 import { usePresence } from "./Presence";
 
 export type SettingsSectionId =
@@ -155,7 +164,7 @@ const ROW_META: Record<RowId, RowMeta> = {
   shortcuts: {
     section: "shortcuts",
     label: "Keyboard shortcuts",
-    keywords: "keys hotkeys zoom settings menu",
+    keywords: "keys hotkeys zoom settings menu split view pane",
   },
   about: { section: "about", label: "Weft", keywords: "version about offline" },
   "font-credits": {
@@ -845,6 +854,16 @@ export function SettingsDialog({
                   <Keys combo={formatShortcut(BACK_SHORTCUT)} /> <Keys combo={formatShortcut(FORWARD_SHORTCUT)} />
                 </span>,
               ],
+              ["Split right", <Keys key="k" combo={formatShortcut(SPLIT_RIGHT_SHORTCUT)} />],
+              ["Split down", <Keys key="k" combo={formatShortcut(SPLIT_DOWN_SHORTCUT)} />],
+              [
+                "Go to a pane",
+                <span key="k">
+                  <Keys combo={formatShortcut("mod+1")} /> to <Keys combo={formatShortcut("mod+4")} />
+                </span>,
+              ],
+              ["Close pane", <Keys key="k" combo={formatShortcut(CLOSE_PANE_SHORTCUT)} />],
+              ["Reopen the last closed pane", <Keys key="k" combo={formatShortcut(REOPEN_PANE_SHORTCUT)} />],
               ["Zoom in", <Keys key="k" combo={formatShortcut("mod+=")} />],
               ["Zoom out", <Keys key="k" combo={formatShortcut("mod+-")} />],
               ["Reset zoom", <Keys key="k" combo={formatShortcut("mod+0")} />],

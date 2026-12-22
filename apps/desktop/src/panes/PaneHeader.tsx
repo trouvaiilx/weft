@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode, type Ref } from "react";
-import { ChevronRight, PanelRight } from "lucide-react";
+import { ChevronRight, MoreHorizontal, PanelRight, SquareSplitHorizontal, X } from "lucide-react";
 import {
   ariaShortcut,
   formatShortcut,
@@ -7,7 +7,7 @@ import {
   useContextMenu,
   type MenuEntry,
 } from "../components/ContextMenu";
-import { DIGEST_SHORTCUT } from "../shortcuts";
+import { CLOSE_PANE_SHORTCUT, DIGEST_SHORTCUT } from "../shortcuts";
 import type { DocumentId, NodeId, ProjectedTree } from "../types/ipc";
 import { usePaneDomId } from "./paneDom";
 
@@ -36,12 +36,15 @@ interface PaneHeaderProps {
   liveControl: ReactNode;
   /** Absent in `SilentMerge`, which has no digest. */
   digest: { open: boolean; count: number; onToggle: () => void } | null;
-  /** Right-click on the header's empty space: the window menu. */
+  /** Right-click on the header's empty space. */
   getHeaderMenu: () => MenuEntry[];
-  /** Before the path: the grip, when panes can be rearranged. */
-  leading?: ReactNode;
-  /** After the controls: pane actions, when there is more than one pane. */
-  trailing?: ReactNode;
+  /** The header lies along the window's top edge, so dragging it moves the window. */
+  dragsWindow: boolean;
+  /** One of several panes: it can be closed. */
+  split: boolean;
+  /** Splitting, moving and closing. */
+  getPaneMenu: () => MenuEntry[];
+  onClose: () => void;
 }
 
 /**
@@ -59,34 +62,37 @@ export function PaneHeader({
   liveControl,
   digest,
   getHeaderMenu,
-  leading,
-  trailing,
+  dragsWindow,
+  split,
+  getPaneMenu,
+  onClose,
 }: PaneHeaderProps) {
   const domId = usePaneDomId();
-  const { openMenu } = useContextMenu();
+  const { openMenu, openOwner } = useContextMenu();
+  const dragRegion = dragsWindow ? "" : undefined;
+  const menuOwner = domId("pane-menu");
   const steps = useMemo(() => pathTo(tree, selectedNodeId), [tree, selectedNodeId]);
 
   return (
     <div
       className="pane-header"
-      data-tauri-drag-region=""
+      data-tauri-drag-region={dragRegion}
       onContextMenu={(event) => {
         if (event.target instanceof Element && event.target.closest("button")) return;
         event.preventDefault();
         openMenu({
-          label: "Window",
+          label: "Pane options",
           items: getHeaderMenu(),
           ...menuPositionFromEvent(event, event.currentTarget),
         });
       }}
     >
-      {leading}
-      <nav className="pane-path" aria-label="Section path" data-tauri-drag-region="">
+      <nav className="pane-path" aria-label="Section path" data-tauri-drag-region={dragRegion}>
         <span
           className="pane-path-doc"
           data-truncate=""
           data-truncate-placement="bottom"
-          data-tauri-drag-region=""
+          data-tauri-drag-region={dragRegion}
         >
           {docTitle ?? (docId ? "Untitled" : "No document open")}
         </span>
@@ -147,7 +153,45 @@ export function PaneHeader({
             )}
           </button>
         )}
-        {trailing}
+        {docId && (
+          <button
+            type="button"
+            className="header-btn pane-menu-btn"
+            aria-label={split ? "Pane options" : "Split view"}
+            aria-haspopup="menu"
+            aria-expanded={openOwner === menuOwner}
+            data-tooltip={split ? "Pane options" : "Split view"}
+            onClick={(event) =>
+              openMenu({
+                label: "Pane options",
+                items: getPaneMenu(),
+                anchor: event.currentTarget,
+                align: "end",
+                owner: menuOwner,
+                returnFocus: event.currentTarget,
+              })
+            }
+          >
+            {split ? (
+              <MoreHorizontal size={16} aria-hidden="true" />
+            ) : (
+              <SquareSplitHorizontal size={16} aria-hidden="true" />
+            )}
+          </button>
+        )}
+        {split && (
+          <button
+            type="button"
+            className="header-btn"
+            aria-label="Close pane"
+            aria-keyshortcuts={ariaShortcut(CLOSE_PANE_SHORTCUT)}
+            data-tooltip="Close pane"
+            data-tooltip-keys={formatShortcut(CLOSE_PANE_SHORTCUT)}
+            onClick={onClose}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        )}
       </div>
     </div>
   );

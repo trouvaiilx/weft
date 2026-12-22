@@ -14,7 +14,12 @@ export function paneDomId(base: string, paneId: string | null): string {
   return paneId === null ? base : `${base}-${paneId}`;
 }
 
+/** The pane a component is in, or `null` outside one. */
+export function usePaneId(): string | null {
+  return useContext(PaneIdContext);
+}
+
 export function usePaneDomId(): (base: string) => string {
-  const paneId = useContext(PaneIdContext);
+  const paneId = usePaneId();
   return useCallback((base: string) => paneDomId(base, paneId), [paneId]);
 }

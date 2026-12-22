@@ -321,8 +321,10 @@
 
 .pane {
   container: pane / inline-size;
+  /* Its rectangle comes from the layout (PaneArea.tsx). */
   position: absolute;
-  inset: 0;
+  overflow: hidden;
+  outline: none;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -346,6 +348,98 @@
 
 [data-platform="macos"] [data-sidebar="collapsed"] .pane[data-edge-top][data-edge-left] .pane-header {
   padding-left: calc(var(--traffic-lights) - var(--sidebar-rail) + 12px);
+}
+
+/*
+ * The line between two panes. Its box is wide enough to grab; the hairline in
+ * the middle is what shows, and thickens when it can be dragged.
+ */
+.pane-divider {
+  position: absolute;
+  z-index: var(--z-handle);
+  touch-action: none;
+  outline: none;
+}
+
+.pane-divider[data-direction="row"] {
+  width: 9px;
+  margin-left: -4.5px;
+  cursor: col-resize;
+}
+
+.pane-divider[data-direction="column"] {
+  height: 9px;
+  margin-top: -4.5px;
+  cursor: row-resize;
+}
+
+.pane-divider::before,
+.pane-divider::after {
+  content: "";
+  position: absolute;
+  background: var(--border-strong);
+}
+
+.pane-divider::after {
+  background: transparent;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.pane-divider[data-direction="row"]::before {
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+}
+
+.pane-divider[data-direction="row"]::after {
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 3px;
+}
+
+.pane-divider[data-direction="column"]::before {
+  right: 0;
+  left: 0;
+  top: 4px;
+  height: 1px;
+}
+
+.pane-divider[data-direction="column"]::after {
+  right: 0;
+  left: 0;
+  top: 3px;
+  height: 3px;
+}
+
+.pane-divider:hover::after {
+  background: var(--border-selected);
+  transition-delay: 150ms;
+}
+
+.pane-divider[data-dragging="true"]::after {
+  background: var(--ink-muted);
+  transition-delay: 0ms;
+}
+
+.pane-divider:focus-visible::after {
+  background: var(--focus-ring);
+  transition-delay: 0ms;
+}
+
+:root[data-panel-resizing="column"],
+:root[data-panel-resizing="column"] * {
+  cursor: row-resize !important;
+}
+
+/* With several panes, the one in use has its name in full ink over an accent line. */
+.pane[data-split="true"]:not([data-focused="true"]) .pane-path-doc {
+  color: var(--ink-muted);
+}
+
+.pane[data-focused="true"] .pane-header {
+  border-bottom-color: var(--accent);
 }
 
 /*
@@ -591,6 +685,22 @@
 
   .pane-header {
     padding-left: 12px;
+  }
+}
+
+/* At its narrowest a header keeps where you are, the digest and closing. */
+@container pane (max-width: 420px) {
+  .pane-header {
+    gap: 4px;
+    padding-right: 4px;
+  }
+
+  .pane[data-split="true"] .live-go-btn {
+    display: none;
+  }
+
+  .editor-save-state:not([data-state="error"]) {
+    display: none;
   }
 }
 
