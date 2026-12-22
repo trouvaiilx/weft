@@ -1,7 +1,7 @@
 //! Crash safety of changes already sent to a collaborator (Stage 6f, `ADR-0011`).
 //!
-//! Automerge numbers each change per actor, and this installation keeps one actor for good
-//! (`Identity-and-Attribution` §1). If the app died after sending change N but before writing
+//! Automerge numbers each change per actor, and a computer's copy of a document keeps its actor
+//! across restarts (`Identity-and-Attribution` §1). If the app died after sending change N but before writing
 //! it, the next edit would be another change N, and the two copies could never sync again
 //! (`duplicate seq N found for actor …`). These tests run on the real file store.
 

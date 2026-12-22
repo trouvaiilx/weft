@@ -52,6 +52,13 @@ pub trait LocalStore: Send + Sync {
     /// they were saved, returning `None` if absent.
     fn load_doc_bytes(&self, doc_id: &DocumentId) -> Result<Option<Vec<u8>>, WeftError>;
 
+    /// Persists the Automerge actor id that signs this installation's edits to its copy of
+    /// `doc_id` (`ADR-0009` §6). Written before the document itself, and deleted with it.
+    fn save_doc_actor(&self, doc_id: &DocumentId, actor_id_hex: &str) -> Result<(), WeftError>;
+
+    /// Loads that actor id, returning `None` for a copy from before each had its own.
+    fn load_doc_actor(&self, doc_id: &DocumentId) -> Result<Option<String>, WeftError>;
+
     /// Atomically persists external review frontier `last_seen_heads` strictly outside the CRDT.
     fn save_last_seen(
         &self,

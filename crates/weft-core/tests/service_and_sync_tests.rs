@@ -53,6 +53,12 @@ impl LocalStore for SharedInMemoryStore {
     fn load_doc_bytes(&self, doc_id: &DocumentId) -> Result<Option<Vec<u8>>, WeftError> {
         self.0.load_doc_bytes(doc_id)
     }
+    fn save_doc_actor(&self, doc_id: &DocumentId, actor_id_hex: &str) -> Result<(), WeftError> {
+        self.0.save_doc_actor(doc_id, actor_id_hex)
+    }
+    fn load_doc_actor(&self, doc_id: &DocumentId) -> Result<Option<String>, WeftError> {
+        self.0.load_doc_actor(doc_id)
+    }
     fn save_last_seen(
         &self,
         doc_id: &DocumentId,

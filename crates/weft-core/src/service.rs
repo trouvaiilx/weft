@@ -130,12 +130,18 @@ impl<S: LocalStore> WeftService<S> {
                 };
                 self.store.save_local_profile(&updated)?;
 
-                for doc in self.active_docs.values_mut() {
-                    if doc.last_committed_heads().is_empty() {
+                let doc_ids: Vec<DocumentId> = self.active_docs.keys().copied().collect();
+                for doc_id in doc_ids {
+                    let own = self.copy_actor(doc_id, actor.clone())?;
+                    let Some(doc) = self
+                        .active_docs
+                        .get_mut(&doc_id)
+                        .filter(|d| !d.last_committed_heads().is_empty())
+                    else {
                         continue;
-                    }
-                    doc.set_actor(actor.clone());
-                    if doc.participates_actor(&actor)? {
+                    };
+                    doc.set_actor(own.clone());
+                    if doc.participates_actor(&own)? {
                         doc.upsert_actor(trimmed, now)?;
                         doc.flush_commit()?;
                         save_doc(&*self.store, doc)?;
@@ -338,10 +344,7 @@ impl<S: LocalStore> WeftService<S> {
 
     /// Opens a persisted document by `DocumentId` and materializes its live `ProjectedTree` (`FR-002`).
     pub fn open_document(&mut self, doc_id: DocumentId) -> Result<ProjectedTree, WeftError> {
-        let actor = self
-            .optional_local_actor()?
-            .map(|(_, a)| a)
-            .unwrap_or_else(placeholder_actor);
+        let actor = self.actor_to_open(doc_id)?;
 
         if let Some(doc) = self
             .active_docs
@@ -555,9 +558,10 @@ impl<S: LocalStore> WeftService<S> {
         let (profile, actor) = self.require_local_profile()?;
         let target_override = target_heads.map(|h| h.to_vec());
         let last_seen = self.store.load_last_seen(&doc_id, &profile.local_user_id)?;
+        let own_actors = self.own_actors(doc_id, &actor)?;
 
         let store = self.store();
-        let doc = self.ensure_active_doc_mut(doc_id, actor.clone())?;
+        let doc = self.ensure_active_doc_mut(doc_id, actor)?;
         let target = match target_override {
             Some(heads) => heads,
             None => {
@@ -575,7 +579,7 @@ impl<S: LocalStore> WeftService<S> {
             .active_docs
             .get_mut(&doc_id)
             .ok_or(WeftError::DocumentNotFound(doc_id))?;
-        doc.compute_digest(&from, &target, &[actor])
+        doc.compute_digest(&from, &target, &own_actors)
     }
 
     /// Advances local external `last_seen_heads` solely to the reviewed `target_heads` snapshot (`FR-030`).
@@ -643,8 +647,10 @@ impl<S: LocalStore> WeftService<S> {
 
     /// Imports `.weft` archive bytes, persists the document, and initializes `last_seen_heads` (`FR-024`, `FR-031`).
     pub fn import_weft(&mut self, archive_bytes: &[u8]) -> Result<DocumentId, WeftError> {
-        let (profile, actor) = self.require_local_profile()?;
-        let (mut doc, embedded_last_seen) = WeftDocument::import_weft(archive_bytes, actor)?;
+        let (profile, _) = self.require_local_profile()?;
+        // See `copy_actor` for the new id.
+        let (mut doc, embedded_last_seen) =
+            WeftDocument::import_weft(archive_bytes, ActorId::random())?;
         let doc_id = doc.doc_id();
 
         if self.doc_exists_locally(&doc_id)? {
@@ -679,6 +685,7 @@ impl<S: LocalStore> WeftService<S> {
             let mut guard = Self::lock_shared(&service);
             let store = guard.store();
             let (profile, actor) = guard.require_local_profile()?;
+            let actor = guard.copy_actor(doc_id, actor)?;
 
             if let Some(doc) = guard
                 .active_docs
@@ -699,7 +706,7 @@ impl<S: LocalStore> WeftService<S> {
                         guard.active_docs.insert(doc_id, doc);
                     }
                     None => {
-                        let doc = WeftDocument::empty_for_sync(doc_id, actor);
+                        let doc = WeftDocument::empty_for_sync(doc_id, ActorId::random());
                         guard.active_docs.insert(doc_id, doc);
                     }
                 }
@@ -735,10 +742,7 @@ impl<S: LocalStore> WeftService<S> {
                 return Err(WeftError::ProtocolError("document not shared".into()));
             }
 
-            let actor = guard
-                .optional_local_actor()?
-                .map(|(_, a)| a)
-                .unwrap_or_else(placeholder_actor);
+            let actor = guard.actor_to_open(doc_id)?;
 
             if let Some(doc) = guard
                 .active_docs
@@ -908,6 +912,7 @@ impl<S: LocalStore> WeftService<S> {
         } else if !self.active_docs.contains_key(&doc_id) {
             match self.store.load_doc_bytes(&doc_id)? {
                 Some(bytes) => {
+                    let actor = self.copy_actor(doc_id, actor)?;
                     let doc = WeftDocument::open_document(doc_id, &bytes, actor)?;
                     self.checkpoint_baselines
                         .entry(doc_id)
@@ -915,8 +920,8 @@ impl<S: LocalStore> WeftService<S> {
                     self.active_docs.insert(doc_id, doc);
                 }
                 None => {
-                    self.active_docs
-                        .insert(doc_id, WeftDocument::empty_for_sync(doc_id, actor));
+                    let doc = WeftDocument::empty_for_sync(doc_id, ActorId::random());
+                    self.active_docs.insert(doc_id, doc);
                 }
             }
         }
@@ -1095,6 +1100,9 @@ impl<S: LocalStore> WeftService<S> {
         let Ok(Some((_, actor))) = self.optional_local_actor() else {
             return 0;
         };
+        let Ok(actor) = self.copy_actor(doc_id, actor) else {
+            return 0;
+        };
         match self.active_docs.get_mut(&doc_id) {
             Some(doc) if doc.has_heads(since) => doc.count_changes_by_since(&actor, since),
             _ => 0,
@@ -1152,6 +1160,55 @@ impl<S: LocalStore> WeftService<S> {
         Ok(Some((profile, actor)))
     }
 
+    /// The actor that signs edits made here to this copy of a document.
+    ///
+    /// Automerge numbers each change per actor, so an actor must never edit a copy that lacks
+    /// something it has already sent. A copy that arrives by import, join or sync may be older
+    /// than one this installation had and deleted, and nothing in it need show that. So every
+    /// arriving copy gets a new actor (`ADR-0009` §6). A document created here uses the
+    /// profile's, and so does any copy from before there was a choice.
+    fn copy_actor(&self, doc_id: DocumentId, profile_actor: ActorId) -> Result<ActorId, WeftError> {
+        if let Some(doc) = self.active_docs.get(&doc_id) {
+            // The placeholder is on documents opened before there was a profile.
+            if *doc.actor() != placeholder_actor() {
+                return Ok(doc.actor().clone());
+            }
+        }
+        let Some(hex) = self.store.load_doc_actor(&doc_id)? else {
+            return Ok(profile_actor);
+        };
+        match ActorId::from_str(&hex) {
+            Ok(actor) if actor.to_bytes().len() == placeholder_actor().to_bytes().len() => {
+                Ok(actor)
+            }
+            // Damaged. A new one is always safe.
+            _ => {
+                let actor = ActorId::random();
+                self.store.save_doc_actor(&doc_id, &actor.to_hex_string())?;
+                Ok(actor)
+            }
+        }
+    }
+
+    /// [`Self::copy_actor`], or the placeholder while there is no profile and so no editing.
+    fn actor_to_open(&self, doc_id: DocumentId) -> Result<ActorId, WeftError> {
+        match self.optional_local_actor()? {
+            Some((_, profile_actor)) => self.copy_actor(doc_id, profile_actor),
+            None => Ok(placeholder_actor()),
+        }
+    }
+
+    /// The actors whose edits in this copy are this user's own: the copy's, and the profile's,
+    /// which signed any edits made before the document was deleted here and came back.
+    fn own_actors(
+        &self,
+        doc_id: DocumentId,
+        profile_actor: &ActorId,
+    ) -> Result<[ActorId; 2], WeftError> {
+        let own = self.copy_actor(doc_id, profile_actor.clone())?;
+        Ok([profile_actor.clone(), own])
+    }
+
     fn doc_exists_locally(&self, doc_id: &DocumentId) -> Result<bool, WeftError> {
         if self
             .active_docs
@@ -1166,8 +1223,9 @@ impl<S: LocalStore> WeftService<S> {
     fn ensure_active_doc_mut(
         &mut self,
         doc_id: DocumentId,
-        actor: ActorId,
+        profile_actor: ActorId,
     ) -> Result<&mut WeftDocument, WeftError> {
+        let actor = self.copy_actor(doc_id, profile_actor)?;
         if self
             .active_docs
             .get(&doc_id)
@@ -1245,7 +1303,7 @@ impl<S: LocalStore> WeftService<S> {
 
         let (last_seen_heads, review_state) = match profile_actor {
             None => (None, ReviewState::Synced),
-            Some((profile, local_actor)) => {
+            Some((profile, profile_actor)) => {
                 match self.store.load_last_seen(&doc_id, &profile.local_user_id)? {
                     None => (None, ReviewState::Synced),
                     Some(seen) => {
@@ -1257,11 +1315,9 @@ impl<S: LocalStore> WeftService<S> {
                                 ReviewState::Reviewed
                             }
                         } else {
-                            let digest = doc.compute_digest(
-                                &seen,
-                                &committed_heads,
-                                std::slice::from_ref(local_actor),
-                            )?;
+                            let own_actors = self.own_actors(doc_id, profile_actor)?;
+                            let digest =
+                                doc.compute_digest(&seen, &committed_heads, &own_actors)?;
                             if !digest.is_empty() {
                                 self.synced_docs.remove(&doc_id);
                                 ReviewState::Unreviewed {
@@ -1290,8 +1346,12 @@ impl<S: LocalStore> WeftService<S> {
     }
 }
 
-/// Writes a document to disk, and notes that it is there.
+/// Writes a document to disk, and notes that it is there. The first time, its actor goes before
+/// it: a copy without one would be edited as the profile's actor.
 fn save_doc<S: LocalStore>(store: &S, doc: &mut WeftDocument) -> Result<(), WeftError> {
+    if !doc.is_stored() {
+        store.save_doc_actor(&doc.doc_id(), &doc.actor_id_hex())?;
+    }
     let bytes = doc.save();
     store.save_doc_bytes(&doc.doc_id(), &bytes)?;
     doc.mark_saved();
@@ -1370,5 +1430,13 @@ mod tests {
             let tree = svc.project_tree(doc_id, None).expect("tree");
             assert!(tree.nodes.contains_key(&first) && tree.nodes.contains_key(&second));
         }
+
+        // Noor's copy arrived by a join, so it has an actor of its own, and keeps it.
+        let actor = |svc: &WeftService<InMemoryStore>| svc.active_docs[&doc_id].actor().clone();
+        let noors = actor(&noor);
+        noor.drop_from_memory(doc_id);
+        noor.open_document(doc_id).expect("open");
+        assert_eq!(actor(&noor), noors);
+        assert_ne!(noors, noor.require_local_profile().expect("profile").1);
     }
 }

@@ -156,7 +156,7 @@ The live pump resolves collaborators' carets through Automerge cursors. Automerg
 
 ### 9. Edits are on disk before they are sent (`2026-12-22`)
 
-As first built, an edit went out to collaborators at once and reached this computer's disk with the next once-a-second write. Automerge numbers each change per actor, and an installation keeps one actor for good ([[Identity-and-Attribution]] §1). If Weft or the computer went down in between, collaborators held change N and this computer did not; the next edit made here became another change N, and from then on every exchange between the two copies failed with `duplicate seq N found for actor …`. Nothing repaired it. On-demand LAN sync had the same gap for typing done while a sync ran, and so did the reload from disk after a panic (§8).
+As first built, an edit went out to collaborators at once and reached this computer's disk with the next once-a-second write. Automerge numbers each change per actor, and a computer's copy of a document keeps its actor across restarts ([[Identity-and-Attribution]] §1). If Weft or the computer went down in between, collaborators held change N and this computer did not; the next edit made here became another change N, and from then on every exchange between the two copies failed with `duplicate seq N found for actor …`. Nothing repaired it. On-demand LAN sync had the same gap for typing done while a sync ran, and so did the reload from disk after a panic (§8).
 
 | Option | Verdict |
 |---|---|
@@ -169,7 +169,7 @@ As first built, an edit went out to collaborators at once and reached this compu
 - **Then the disk is flushed, then the message leaves.** The append happens under the service lock and is enough for a crash of Weft. The flush, which makes it safe from a power loss, takes longer, so the link's writer does it, outside the lock and once for all links.
 - **If the log cannot be written, nothing is sent.** Typing goes on in memory, and sending resumes by itself after a write succeeds.
 - **Every reader sees the log:** `load_doc_bytes` returns the document followed by its logged changes, so opening, listing and the reload after a panic all include them.
-- **Not covered:** documents that had split before this change stay split; [[Known-Limitations]] §18 says how to repair one.
+- **Not covered:** documents that had split before this change stay split; [[Known-Limitations]] §18 says how to repair one. Deleting a document and bringing back an older copy had the same effect by another route, fixed in [[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] §6.
 
 ---
 
