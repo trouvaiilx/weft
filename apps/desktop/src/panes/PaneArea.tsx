@@ -112,8 +112,11 @@ export function PaneArea({ areaRef, layout, renderPane, onResize, children }: Pa
   );
 }
 
-function finishAnimations(element: HTMLElement) {
+export function finishAnimations(element: HTMLElement) {
   for (const animation of element.getAnimations?.({ subtree: true }) ?? []) {
+    // Cut-off text fades by a scroll timeline, which is a state and not a movement:
+    // ended, it would never fade again.
+    if (animation.timeline !== document.timeline) continue;
     // A spinner has no end to go to.
     if (animation.effect?.getComputedTiming().endTime !== Infinity) animation.finish();
   }

@@ -1,8 +1,9 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useRef, useState } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { useCutOff } from "../components/useCutOff";
+import { finishAnimations } from "../panes/PaneArea";
 
 /** A field 100px wide whose text takes 10px a letter. */
 function Field({ initial }: { initial: string }) {
@@ -42,5 +43,25 @@ describe("a title field that is too narrow", () => {
     expect(field.scrollLeft).toBe(0);
     fireEvent.change(field, { target: { value: "Short" } });
     expect(field).not.toHaveAttribute("data-cut");
+  });
+});
+
+describe("a pane that settles into its place", () => {
+  it("ends movements at once but leaves the fade of cut-off text alone", () => {
+    const timeline = {};
+    vi.stubGlobal("document", Object.assign(Object.create(document), { timeline }));
+    const animation = (on: object, endTime: number) => ({
+      timeline: on,
+      effect: { getComputedTiming: () => ({ endTime }) },
+      finish: vi.fn(),
+    });
+    const slide = animation(timeline, 200);
+    const spinner = animation(timeline, Infinity);
+    const fade = animation({}, 100);
+    finishAnimations({ getAnimations: () => [slide, spinner, fade] } as unknown as HTMLElement);
+    vi.unstubAllGlobals();
+    expect(slide.finish).toHaveBeenCalledOnce();
+    expect(spinner.finish).not.toHaveBeenCalled();
+    expect(fade.finish).not.toHaveBeenCalled();
   });
 });
