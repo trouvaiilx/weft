@@ -664,11 +664,11 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
     });
     for (const label of ["All", "Add", "Edit", "Rename", "Move", "Delete", "Conflict"]) {
       expect(
-        within(filterGroup).getByRole("button", { name: new RegExp(`^${label}$`, "i") })
+        within(filterGroup).getByRole("button", { name: new RegExp(`^${label}\\b`, "i") })
       ).toBeInTheDocument();
     }
 
-    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Add$/i }));
+    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Add\b/i }));
     expect(
       within(digestPanel).getByRole("button", { name: /attribution guarantee/i })
     ).toBeInTheDocument();
@@ -676,7 +676,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
       within(digestPanel).queryByRole("button", { name: /snapshot frontier/i })
     ).not.toBeInTheDocument();
 
-    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Edit$/i }));
+    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Edit\b/i }));
     expect(
       within(digestPanel).getByRole("button", { name: /transport protocol v2/i })
     ).toBeInTheDocument();
@@ -684,7 +684,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
       within(digestPanel).queryByRole("button", { name: /attribution guarantee/i })
     ).not.toBeInTheDocument();
 
-    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Rename$/i }));
+    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Rename\b/i }));
     expect(
       within(digestPanel).getByRole("button", { name: /transport protocol v2/i })
     ).toBeInTheDocument();
@@ -692,10 +692,10 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
       within(digestPanel).queryByRole("button", { name: /deprecated relay spec/i })
     ).not.toBeInTheDocument();
 
-    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Move$/i }));
+    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Move\b/i }));
     await waitFor(() => {
       expect(
-        within(filterGroup).getByRole("button", { name: /^Move$/i })
+        within(filterGroup).getByRole("button", { name: /^Move\b/i })
       ).toHaveAttribute("aria-pressed", "true");
     });
     expect(
@@ -708,7 +708,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
       within(digestPanel).queryByRole("button", { name: /transport protocol v2/i })
     ).not.toBeInTheDocument();
 
-    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Delete$/i }));
+    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Delete\b/i }));
     expect(
       within(digestPanel).getByRole("button", { name: /deprecated relay spec/i })
     ).toBeInTheDocument();
@@ -716,7 +716,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
       within(digestPanel).queryByRole("button", { name: /snapshot frontier/i })
     ).not.toBeInTheDocument();
 
-    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Conflict$/i }));
+    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Conflict\b/i }));
     expect(
       within(digestPanel).getByRole("button", { name: /transport protocol v2/i })
     ).toBeInTheDocument();
@@ -736,17 +736,20 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
     ).toBeInTheDocument();
   });
 
-  it("puts the collapse button beside the title, opens every row at once, and moves between rows with the arrow keys", async () => {
+  it("titles the digest, opens every row at once, and moves between rows with the arrow keys", async () => {
     buildRichReviewAndSyncFixture({ studyMode: "Review" });
     render(<App />);
     const digestPanel = await screen.findByRole("complementary", { name: /review digest/i });
 
-    // Header: collapse first, then the title; refresh at the far end.
+    // Header: the title, then the digest's own actions. Its switch is in the pane header.
     const header = digestPanel.querySelector(".review-drawer-header") as HTMLElement;
-    const collapse = within(header).getByRole("button", { name: /collapse review digest/i });
-    const title = within(header).getByRole("heading", { name: /review digest/i });
-    expect(header.firstElementChild).toBe(collapse);
-    expect(collapse.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(header.firstElementChild).toBe(
+      within(header).getByRole("heading", { name: /review digest/i })
+    );
+    expect(within(header).getByRole("button", { name: /refresh digest/i })).toBeInTheDocument();
+    const toggle = screen.getByRole("button", { name: /collapse review digest/i });
+    expect(toggle).toHaveAttribute("aria-controls", digestPanel.id);
+    expect(digestPanel).not.toContainElement(toggle);
 
     // Rows start closed.
     const list = within(digestPanel).getByRole("list", { name: /unreviewed changes/i });
@@ -1135,8 +1138,6 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
         docId="doc-a"
         digest={digestA}
         tree={null}
-        collapsed={false}
-        onToggleCollapsed={() => {}}
         onSelectNode={() => {}}
         onInspectTombstone={() => {}}
         onMarkReviewed={onMark}
@@ -1150,8 +1151,6 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
         docId="doc-b"
         digest={digestB}
         tree={null}
-        collapsed={false}
-        onToggleCollapsed={() => {}}
         onSelectNode={() => {}}
         onInspectTombstone={() => {}}
         onMarkReviewed={onMark}
@@ -1283,8 +1282,6 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
         docId="doc-f"
         digest={digest}
         tree={null}
-        collapsed={false}
-        onToggleCollapsed={() => {}}
         onSelectNode={() => {}}
         onInspectTombstone={() => {}}
         onMarkReviewed={async () => {}}

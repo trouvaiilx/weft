@@ -1,6 +1,5 @@
 import {
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -24,8 +23,6 @@ import {
   HelpCircle,
   ListFilter,
   PanelLeft,
-  PanelRightClose,
-  PanelRightOpen,
   RefreshCw,
   Trash2,
 } from "lucide-react";
@@ -44,7 +41,7 @@ import type {
 } from "../types/ipc";
 import { menuPositionFromEvent, useContextMenu, type MenuEntry } from "./ContextMenu";
 import { getFacetMeta, uniqueFacetSegments } from "./DocumentTree";
-import { whenExitAnimationsEnd } from "./Presence";
+import { usePaneDomId } from "../panes/paneDom";
 
 export type DigestFilter =
   | "All"
@@ -69,8 +66,10 @@ interface ReviewDigestPanelProps {
   docId: DocumentId | null;
   digest: DiffDigest | null;
   tree: ProjectedTree | null;
-  collapsed: boolean;
-  onToggleCollapsed: () => void;
+  /** Laid over the editor instead of beside it, where a pane is too narrow. */
+  overlay?: boolean;
+  /** Escape closes an overlaid digest. */
+  onClose?: () => void;
   onSelectNode: (nodeId: NodeId) => void;
   onInspectTombstone: (
     entry: DiffEntry,
@@ -252,7 +251,7 @@ function DigestItem({
   conflict,
   children,
 }: DigestItemProps) {
-  const detailsId = `digest-details-${itemKey}`;
+  const detailsId = usePaneDomId()(`digest-details-${itemKey}`);
   return (
     <li
       className="digest-item"
@@ -539,17 +538,23 @@ function FacetDetailBlock({
   );
 }
 
+/** Unreviewed changes in a digest, a document rename included. */
+export function digestCount(digest: DiffDigest | null): number {
+  return digest ? digest.entries.length + (digest.document_rename ? 1 : 0) : 0;
+}
+
 export function ReviewDigestPanel({
   docId,
   digest,
   tree,
-  collapsed,
-  onToggleCollapsed,
+  overlay = false,
+  onClose,
   onSelectNode,
   onInspectTombstone,
   onMarkReviewed,
   onRefreshDigest,
 }: ReviewDigestPanelProps) {
+  const domId = usePaneDomId();
   const [prevDocId, setPrevDocId] = useState<DocumentId | null>(docId);
   const [activeFilter, setActiveFilter] = useState<DigestFilter>("All");
   const [marking, setMarking] = useState(false);
@@ -562,36 +567,6 @@ export function ReviewDigestPanel({
   const activeDocIdRef = useRef<DocumentId | null>(docId);
   const markSeqRef = useRef(0);
   const refreshSeqRef = useRef(0);
-
-  // Collapsing slides the drawer out first, then the column narrows; focus
-  // follows the toggle to its counterpart (Collapse ↔ Expand).
-  const [closing, setClosing] = useState(false);
-  const drawerRef = useRef<HTMLElement>(null);
-  const collapseBtnRef = useRef<HTMLButtonElement>(null);
-  const expandBtnRef = useRef<HTMLButtonElement>(null);
-  const focusToggleRef = useRef(false);
-  const onToggleCollapsedRef = useRef(onToggleCollapsed);
-  onToggleCollapsedRef.current = onToggleCollapsed;
-
-  useEffect(() => {
-    if (!closing) return;
-    const finish = () => {
-      setClosing(false);
-      onToggleCollapsedRef.current();
-    };
-    const drawer = drawerRef.current;
-    if (!drawer) {
-      finish();
-      return;
-    }
-    return whenExitAnimationsEnd(drawer, finish, { subtree: false });
-  }, [closing]);
-
-  useLayoutEffect(() => {
-    if (!focusToggleRef.current) return;
-    focusToggleRef.current = false;
-    (collapsed ? expandBtnRef : collapseBtnRef).current?.focus({ preventScroll: true });
-  }, [collapsed]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -619,7 +594,7 @@ export function ReviewDigestPanel({
 
   const entries = useMemo(() => digest?.entries ?? [], [digest]);
   const documentRename = digest?.document_rename ?? null;
-  const itemCount = entries.length + (documentRename ? 1 : 0);
+  const itemCount = digestCount(digest);
   const filteredEntries = useMemo(
     () => entries.filter((entry) => matchesDigestFilter(entry, activeFilter)),
     [entries, activeFilter]
@@ -819,37 +794,6 @@ export function ReviewDigestPanel({
     }
   }
 
-  if (collapsed) {
-    return (
-      <aside
-        className="review-drawer review-drawer--collapsed"
-        aria-label="Review digest"
-      >
-        <button
-          ref={expandBtnRef}
-          type="button"
-          className="icon-btn"
-          aria-label="Expand review digest"
-          title="Expand review digest"
-          onClick={() => {
-            focusToggleRef.current = true;
-            onToggleCollapsed();
-          }}
-        >
-          <PanelRightOpen size={16} aria-hidden="true" />
-        </button>
-        {itemCount > 0 && (
-          <span
-            className="digest-collapsed-count tabular-nums"
-            title={`${itemCount} unreviewed ${itemCount === 1 ? "change" : "changes"}`}
-          >
-            {itemCount}
-          </span>
-        )}
-      </aside>
-    );
-  }
-
   const snapshotShort =
     digest && digest.target_heads.length > 0
       ? digest.target_heads.map((h) => h.slice(0, 8)).join(", ")
@@ -888,40 +832,41 @@ export function ReviewDigestPanel({
 
   return (
     <aside
-      ref={drawerRef}
-      id="review-drawer"
+      id={domId("review-drawer")}
       className="review-drawer"
       aria-label="Review digest"
-      data-closing={closing ? "true" : undefined}
-      inert={closing}
+      data-overlay={overlay ? "true" : undefined}
+      onKeyDown={(event) => {
+        if (overlay && event.key === "Escape") {
+          event.stopPropagation();
+          onClose?.();
+        }
+      }}
     >
       <div className="review-drawer-header">
-        <button
-          ref={collapseBtnRef}
-          type="button"
-          className="icon-btn icon-btn--square"
-          aria-label="Collapse review digest"
-          title="Collapse review digest"
-          onClick={() => {
-            focusToggleRef.current = true;
-            setClosing(true);
-          }}
-        >
-          <PanelRightClose size={16} aria-hidden="true" />
-        </button>
         <h2 className="review-drawer-title">Review digest</h2>
-        {itemCount > 0 && (
-          <span className="review-drawer-count tabular-nums" aria-hidden="true">
-            {itemCount}
-          </span>
-        )}
         <div className="review-drawer-header-actions">
+          {visibleKeys.length > 1 && (
+            <button
+              type="button"
+              className="icon-btn icon-btn--square"
+              aria-label={allOpen ? "Collapse all changes" : "Expand all changes"}
+              data-tooltip={allOpen ? "Collapse all changes" : "Expand all changes"}
+              onClick={toggleAll}
+            >
+              {allOpen ? (
+                <ChevronsDownUp size={16} aria-hidden="true" />
+              ) : (
+                <ChevronsUpDown size={16} aria-hidden="true" />
+              )}
+            </button>
+          )}
           {docId && onRefreshDigest && (
             <button
               type="button"
               className="icon-btn icon-btn--square"
               aria-label="Refresh digest"
-              title="Refresh digest"
+              data-tooltip="Refresh digest"
               disabled={refreshing}
               onClick={() => void handleRefresh()}
             >
@@ -976,32 +921,21 @@ export function ReviewDigestPanel({
                         type="button"
                         className="digest-filter-chip"
                         aria-pressed={activeFilter === filter}
-                        title={`${count} ${count === 1 ? "change" : "changes"}`}
                         onClick={() => setActiveFilter(filter)}
                       >
-                        {filter}
-                        <span className="digest-filter-count" aria-hidden="true">
-                          {count}
-                        </span>
+                        {filter}{" "}
+                        {filter !== "All" && (
+                          <span className="digest-filter-count">
+                            {count}
+                            <span className="sr-only">
+                              {count === 1 ? " change" : " changes"}
+                            </span>
+                          </span>
+                        )}
                       </button>
                     );
                   })}
                 </div>
-                {visibleKeys.length > 1 && (
-                  <button
-                    type="button"
-                    className="icon-btn icon-btn--square digest-toggle-all"
-                    aria-label={allOpen ? "Collapse all changes" : "Expand all changes"}
-                    title={allOpen ? "Collapse all" : "Expand all"}
-                    onClick={toggleAll}
-                  >
-                    {allOpen ? (
-                      <ChevronsDownUp size={16} aria-hidden="true" />
-                    ) : (
-                      <ChevronsUpDown size={16} aria-hidden="true" />
-                    )}
-                  </button>
-                )}
               </div>
             )}
 

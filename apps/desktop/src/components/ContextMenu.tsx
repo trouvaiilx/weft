@@ -123,7 +123,9 @@ export function ariaShortcut(keys: string): string {
     shift: "Shift",
     alt: "Alt",
   };
-  return [...parts.map((m) => names[m] ?? m), key.length === 1 ? key.toUpperCase() : key].join("+");
+  const keyNames: Record<string, string> = { "←": "ArrowLeft", "→": "ArrowRight" };
+  const name = keyNames[key] ?? (key.length === 1 ? key.toUpperCase() : key);
+  return [...parts.map((m) => names[m] ?? m), name].join("+");
 }
 
 /**
@@ -421,7 +423,7 @@ function MenuSurface({
 
 /**
  * Owns the single app menu. Every right-click in the window lands here: a
- * component that handled it (rows, cards, the title bar) has already called
+ * component that handled it (rows, cards, pane headers) has already called
  * openMenu and prevented the default; text fields get an edit menu; selected
  * text gets Copy; anywhere else the browser menu is suppressed, because
  * Back, Reload and Print mean nothing inside a desktop app.

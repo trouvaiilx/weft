@@ -139,7 +139,8 @@ describe("rich section body", () => {
     expect(button("Paragraph")).toHaveFocus();
     fireEvent.keyDown(toolbar, { key: "ArrowLeft" });
     expect(button("Quote")).toHaveFocus();
-    expect(button("Bold")).toHaveAttribute("title", "Bold (Ctrl+B)");
+    expect(button("Bold")).toHaveAttribute("data-tooltip", "Bold");
+    expect(button("Bold")).toHaveAttribute("data-tooltip-keys", "Ctrl+B");
     expect(button("Bold")).toHaveAttribute("aria-keyshortcuts", "Control+B");
   });
 

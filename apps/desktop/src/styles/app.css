@@ -258,48 +258,6 @@ kbd {
   animation: weft-spin 900ms linear infinite;
 }
 
-/* Application shell */
-.app-shell {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  height: 100%;
-  background: var(--editor-bg);
-  color: var(--ink-primary);
-}
-
-/*
- * Both side columns are the user's widths (PanelResizer.tsx), held back in a
- * narrow window so the editor keeps at least 400px: the review drawer gives way
- * first, then the sidebar. `100%` resolves against the grid both here and in
- * each resize handle's offset, so the two always agree.
- */
-.workspace-grid {
-  --drawer-col: 0px;
-  --sidebar-col: min(
-    var(--sidebar-width),
-    max(200px, calc(100% - var(--drawer-col) - 400px))
-  );
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: var(--sidebar-col) minmax(0, 1fr);
-}
-
-.workspace-grid--with-drawer {
-  --drawer-col: min(
-    var(--drawer-width),
-    max(280px, calc(100% - var(--sidebar-width) - 400px))
-  );
-  grid-template-columns: var(--sidebar-col) minmax(0, 1fr) var(--drawer-col);
-}
-
-.workspace-grid--drawer-collapsed {
-  --drawer-col: 48px;
-  grid-template-columns: var(--sidebar-col) minmax(0, 1fr) 48px;
-}
-
 /*
  * Panel resize handles: an 8px strip centred on the sidebar's right hairline
  * and on the review drawer's left one. The 2px line appears after a short hover
@@ -319,10 +277,6 @@ kbd {
 
 .panel-resizer--left {
   left: calc(var(--sidebar-col) - 4px);
-}
-
-.panel-resizer--right {
-  right: calc(var(--drawer-col) - 4px);
 }
 
 .panel-resizer::after {
@@ -356,141 +310,6 @@ kbd {
 :root[data-panel-resizing] * {
   cursor: col-resize !important;
   user-select: none !important;
-}
-
-/* Frameless title bar: part of the chrome surface, not a coloured band. */
-.titlebar {
-  height: var(--header-height);
-  min-height: var(--header-height);
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding-left: 16px;
-  background: var(--chrome-bg);
-  color: var(--ink-primary);
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.titlebar-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--text-ui);
-  font-weight: 600;
-  color: var(--ink-primary);
-  flex-shrink: 0;
-}
-
-.titlebar-separator {
-  width: 1px;
-  height: 16px;
-  background: var(--border-strong);
-  flex-shrink: 0;
-}
-
-.titlebar-drag-region {
-  flex: 1;
-  min-width: 48px;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  overflow: hidden;
-}
-
-.titlebar-doc-title {
-  font-size: var(--text-ui);
-  color: var(--ink-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.titlebar-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.titlebar-action-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: var(--control-md);
-  padding: 0 8px;
-  border-radius: var(--radius-sm);
-  border: none;
-  background: transparent;
-  color: var(--ink-secondary);
-  font-size: var(--text-ui);
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background-color var(--transition-fast),
-    color var(--transition-fast),
-    transform var(--transition-fast);
-}
-
-.titlebar-action-btn svg {
-  color: var(--ink-muted);
-  transition: color var(--transition-fast);
-}
-
-.titlebar-action-btn:hover {
-  background: var(--surface-hover);
-  color: var(--ink-primary);
-}
-
-.titlebar-action-btn:hover svg {
-  color: var(--ink-primary);
-}
-
-.titlebar-action-btn:active {
-  transform: scale(0.98);
-}
-
-.titlebar-action-btn[aria-expanded="true"] {
-  background: var(--surface-selected);
-  color: var(--ink-primary);
-}
-
-.window-controls {
-  display: inline-flex;
-  align-items: stretch;
-  height: var(--header-height);
-  margin-left: 4px;
-}
-
-.window-control-btn {
-  width: 46px;
-  height: 100%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  background: transparent;
-  color: var(--ink-secondary);
-  cursor: pointer;
-  transition: background-color var(--transition-fast), color var(--transition-fast);
-}
-
-.window-control-btn:hover {
-  background: var(--surface-hover);
-  color: var(--ink-primary);
-}
-
-.window-control-btn:active {
-  background: var(--surface-pressed);
-}
-
-.window-control-btn--close:hover,
-.window-control-btn--close:active {
-  background: var(--window-close-hover);
-  color: #ffffff;
-}
-
-.window-control-btn:focus-visible {
-  outline-offset: -2px;
 }
 
 /* Buttons */
@@ -797,39 +616,7 @@ kbd {
   color: var(--ink-muted);
 }
 
-/* Global alert banner */
-.workspace-alert {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 4px 8px 4px 16px;
-  background: var(--danger-bg);
-  color: var(--danger-ink);
-  border-bottom: 1px solid var(--danger-border);
-  font-size: var(--text-ui);
-  animation: weft-fade-in var(--dur-menu) var(--ease-out);
-}
-
-.workspace-alert-body {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.workspace-alert .icon-btn {
-  color: var(--danger-ink);
-}
-
-/* Left sidebar */
-.workspace-sidebar {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  background: var(--sidebar-bg);
-  border-right: 1px solid var(--border-subtle);
-}
-
+/* Sidebar lists (its frame is in shell.css) */
 .sidebar-section {
   display: flex;
   flex-direction: column;
@@ -869,10 +656,6 @@ kbd {
   flex-shrink: 0;
   align-items: center;
   gap: 2px;
-}
-
-.sidebar-join-btn {
-  padding: 0 8px;
 }
 
 .sidebar-header .icon-btn--square {
@@ -1291,51 +1074,6 @@ kbd {
   opacity: 1;
 }
 
-.sidebar-footer {
-  height: 36px;
-  padding: 0 16px;
-  border-top: 1px solid var(--border-subtle);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: var(--text-caption);
-  color: var(--ink-muted);
-  background: var(--sidebar-bg);
-}
-
-.sidebar-footer-endpoint {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  color: var(--ink-secondary);
-}
-
-.sidebar-footer-endpoint code {
-  font-size: var(--text-caption);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sidebar-footer-mode {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-/* Signature: the listen endpoint is live while the app runs. */
-.status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--success-dot);
-  box-shadow: 0 0 0 3px var(--success-bg);
-  flex-shrink: 0;
-}
-
 /* Center editor */
 .node-editor {
   display: flex;
@@ -1357,117 +1095,6 @@ kbd {
   flex-direction: column;
   gap: 12px;
   animation: weft-fade-rise var(--dur-enter) var(--ease-out);
-}
-
-.editor-meta-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 28px;
-}
-
-.editor-breadcrumb {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  flex-wrap: nowrap;
-  gap: 2px;
-  min-width: 0;
-  overflow: hidden;
-  font-size: var(--text-caption);
-  color: var(--ink-muted);
-}
-
-.editor-breadcrumb-doc {
-  flex-shrink: 1;
-  min-width: 48px;
-  padding-right: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.editor-breadcrumb-step {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 1;
-  gap: 2px;
-  min-width: 0;
-}
-
-.editor-breadcrumb-step svg {
-  flex-shrink: 0;
-  color: var(--ink-faint);
-}
-
-.editor-breadcrumb-step:last-child {
-  flex-shrink: 0;
-  max-width: 60%;
-}
-
-.editor-breadcrumb-btn {
-  height: 24px;
-  max-width: 240px;
-  min-width: 0;
-  padding: 0 6px;
-  border: none;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  color: var(--ink-muted);
-  font-size: var(--text-caption);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-  transition: background-color var(--transition-fast), color var(--transition-fast);
-}
-
-.editor-breadcrumb-btn:hover {
-  background: var(--surface-hover);
-  color: var(--ink-primary);
-}
-
-.editor-breadcrumb-btn[aria-current="page"] {
-  color: var(--ink-secondary);
-}
-
-.editor-save-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.editor-save-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--text-caption);
-  color: var(--ink-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.editor-save-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--success-dot);
-  transition: background-color var(--dur-menu) var(--ease-out);
-}
-
-.editor-save-state[data-state="saving"] .editor-save-dot,
-.editor-save-state[data-state="pending"] .editor-save-dot {
-  background: var(--ink-faint);
-}
-
-.editor-save-state[data-state="error"] {
-  color: var(--danger-ink);
-  font-weight: 500;
-}
-
-.editor-save-state[data-state="error"] .editor-save-dot {
-  background: var(--danger-fill);
 }
 
 .editor-title-row {
@@ -2040,12 +1667,12 @@ kbd {
 .find-bar {
   position: absolute;
   top: 12px;
-  right: calc(var(--drawer-col) + 24px);
+  right: 24px;
   z-index: var(--z-overlay);
   display: flex;
   align-items: center;
   gap: 2px;
-  width: min(380px, calc(100% - var(--sidebar-col) - var(--drawer-col) - 48px));
+  width: min(380px, calc(100% - 48px));
   height: 40px;
   padding: 0 4px 0 12px;
   border-radius: var(--radius-lg);
@@ -2109,55 +1736,93 @@ kbd {
   background: var(--border-subtle);
 }
 
+/*
+ * The checkpoint: one quiet line under the text that opens up when it is used,
+ * so it is always there and never competes with the writing.
+ */
 .rationale-panel {
   width: 100%;
   margin-top: 16px;
-  padding: 16px;
-  border-radius: var(--radius-lg);
-  background: var(--surface-sunken);
+  padding: 0 12px;
   border: 1px solid var(--border-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  border-radius: var(--radius-md);
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
 }
 
-.rationale-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+.rationale-panel:hover,
+.rationale-panel:focus-within,
+.rationale-panel[data-draft="true"] {
+  border-color: var(--border-strong);
 }
 
-.rationale-heading {
-  display: inline-flex;
-  align-items: center;
+.rationale-panel:focus-within,
+.rationale-panel[data-draft="true"] {
+  background: var(--surface-sunken);
+}
+
+.rationale-field {
+  display: flex;
+  align-items: flex-start;
   gap: 8px;
-  margin: 0;
-  font-size: var(--text-ui);
-  font-weight: 600;
+  padding: 10px 0;
+}
+
+.rationale-field svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--ink-muted);
+}
+
+.rationale-input {
+  flex: 1;
+  min-width: 0;
+  max-height: 160px;
+  padding: 0;
+  border: none;
+  background: transparent;
   color: var(--ink-primary);
+  font-family: var(--font-document);
+  font-size: var(--text-ui);
+  letter-spacing: var(--document-letter-spacing);
+  line-height: 20px;
+  word-spacing: var(--document-word-spacing);
+  field-sizing: content;
+  resize: none;
 }
 
-.rationale-heading svg {
+.rationale-input::placeholder {
   color: var(--ink-muted);
 }
 
-.rationale-meta {
-  font-size: var(--text-caption);
-  color: var(--ink-muted);
+.rationale-input:focus {
+  outline: none;
+}
+
+.rationale-panel:focus-within .rationale-input {
+  min-height: 40px;
 }
 
 .rationale-hint {
-  margin: 0 0 4px;
+  margin: 0;
   font-size: var(--text-caption);
+  line-height: var(--leading-ui);
   color: var(--ink-muted);
 }
 
+/* The button and its note wait until the field is in use. */
 .rationale-actions {
-  display: flex;
-  align-items: center;
+  display: none;
+  align-items: flex-end;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
+  padding-bottom: 12px;
+  animation: weft-fade-in var(--dur-menu) var(--ease-out);
+}
+
+.rationale-panel:focus-within .rationale-actions,
+.rationale-panel[data-draft="true"] .rationale-actions,
+.rationale-panel[data-saved="true"] .rationale-actions {
+  display: flex;
 }
 
 .rationale-feedback {
@@ -2317,19 +1982,12 @@ kbd {
   border-left: 1px solid var(--border-subtle);
 }
 
-.review-drawer--collapsed {
-  align-items: center;
-  gap: 8px;
-  padding: 8px 0;
-  animation: weft-fade-in var(--dur-menu) var(--ease-out);
-}
-
 /* The drawer slides in from the right edge and back out before it collapses. */
-.review-drawer:not(.review-drawer--collapsed) {
+.review-drawer {
   animation: weft-drawer-in var(--dur-enter) var(--ease-out);
 }
 
-.review-drawer[data-closing="true"] {
+.presence[data-presence="closing"] .review-drawer {
   animation: weft-drawer-out var(--dur-exit) var(--ease-out) forwards;
 }
 
@@ -2355,35 +2013,6 @@ kbd {
   font-size: var(--text-ui);
   font-weight: 600;
   color: var(--ink-primary);
-}
-
-.review-drawer-count {
-  min-width: 18px;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: var(--radius-full);
-  background: var(--surface-selected);
-  color: var(--ink-secondary);
-  font-family: var(--font-mono);
-  font-size: var(--text-micro);
-  font-weight: 500;
-  line-height: 18px;
-  text-align: center;
-}
-
-.digest-collapsed-count {
-  min-width: 20px;
-  height: 18px;
-  padding: 0 6px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-full);
-  background: var(--surface-selected);
-  color: var(--ink-secondary);
-  font-family: var(--font-mono);
-  font-size: var(--text-micro);
-  font-weight: 500;
 }
 
 .review-drawer-body {
@@ -2477,10 +2106,6 @@ kbd {
   font-size: var(--text-micro);
   font-variant-numeric: tabular-nums;
   color: var(--ink-muted);
-}
-
-.digest-toggle-all {
-  flex-shrink: 0;
 }
 
 .digest-error-banner {
@@ -3683,18 +3308,6 @@ kbd {
   .editor-body-prose {
     min-height: clamp(180px, 32vh, 300px);
   }
-
-  .rationale-panel {
-    margin-top: 8px;
-    padding: 12px;
-  }
-}
-
-/* Document text in the rationale note uses the reading font too. */
-.rationale-panel .field-textarea {
-  font-family: var(--font-document);
-  letter-spacing: var(--document-letter-spacing);
-  word-spacing: var(--document-word-spacing);
 }
 
 /* Menu options with a second line (settings dropdowns). */
@@ -4243,7 +3856,7 @@ kbd {
  * Zoom level indicator (ZoomIndicator.tsx). Always mounted: it eases in on the
  * first step, updates in place, and eases out when zooming stops. Page zoom
  * scales it too, so it carries `zoom: 1 / applied level` and keeps one size;
- * its offset follows the title bar, which does scale.
+ * its offset follows the top row, which does scale.
  */
 .zoom-hud-layer {
   position: fixed;
@@ -4322,7 +3935,7 @@ kbd {
 
 /*
  * Full title for truncated text (TruncationTooltip.tsx): a themed pill beside the
- * row, vertically centred on it (below inline text such as the title bar). It
+ * row, vertically centred on it (below inline text such as a pane header's path). It
  * eases in from the row's side and leaves faster than it arrives.
  * `width: max-content` keeps its measured size independent of where it sits.
  */
@@ -4506,7 +4119,7 @@ kbd {
   margin-left: -6px;
 }
 
-/* Title bar */
+/* In a pane header */
 .live-title-control {
   position: relative;
   display: inline-flex;

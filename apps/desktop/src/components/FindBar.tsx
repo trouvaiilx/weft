@@ -19,6 +19,7 @@ import {
 import { bodyEditorFor } from "../bodyEditorRegistry";
 import { docToPlain, leafText, plainOffsetToPos } from "../plainBody";
 import type { DocumentId, NodeId, ProjectedTree } from "../types/ipc";
+import { paneDomId } from "../panes/paneDom";
 import { isMacPlatform } from "./ContextMenu";
 
 /**
@@ -41,6 +42,8 @@ interface UseDocumentFindOptions {
   docId: DocumentId | null;
   tree: ProjectedTree | null;
   selectedNodeId: NodeId | null;
+  /** The pane being searched, whose fields carry its id. */
+  paneId: string;
   /** False while a modal or Settings covers the workspace. */
   enabled: boolean;
   /** Select the section and open the outline down to it. */
@@ -63,6 +66,7 @@ export function useDocumentFind({
   docId,
   tree,
   selectedNodeId,
+  paneId,
   enabled,
   onReveal,
 }: UseDocumentFindOptions) {
@@ -79,8 +83,8 @@ export function useDocumentFind({
   const index = matches.length === 0 ? -1 : Math.min(cursor, matches.length - 1);
   const current: FindMatch | null = index >= 0 ? matches[index] : null;
 
-  const latest = useRef({ open, enabled, tree, query, matches, index, current, selectedNodeId, onReveal });
-  latest.current = { open, enabled, tree, query, matches, index, current, selectedNodeId, onReveal };
+  const latest = useRef({ open, enabled, tree, query, matches, index, current, selectedNodeId, paneId, onReveal });
+  latest.current = { open, enabled, tree, query, matches, index, current, selectedNodeId, paneId, onReveal };
 
   const reveal = useCallback((match: FindMatch) => {
     latest.current.onReveal(match.nodeId);
@@ -142,7 +146,7 @@ export function useDocumentFind({
   }, [changeQuery]);
 
   const close = useCallback(() => {
-    const { current: match, query: text } = latest.current;
+    const { current: match, query: text, paneId: pane } = latest.current;
     setOpen(false);
     const back = returnFocusRef.current;
     returnFocusRef.current = null;
@@ -151,7 +155,7 @@ export function useDocumentFind({
       return;
     }
     if (!match) return;
-    const field = document.getElementById(FIELD_IDS[match.field]);
+    const field = document.getElementById(paneDomId(FIELD_IDS[match.field], pane));
     const bodyEditor = bodyEditorFor(field);
     if (bodyEditor) {
       const { doc } = bodyEditor.state;

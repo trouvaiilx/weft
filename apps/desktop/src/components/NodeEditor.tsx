@@ -7,11 +7,13 @@ import {
   type FormEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import {
+  AlertCircle,
   ArrowDown,
   ArrowUp,
   Check,
-  ChevronRight,
+  CircleDashed,
   CornerDownRight,
   FileInput,
   GitCommitHorizontal,
@@ -26,6 +28,7 @@ import { collectSubtreeIds, reorderNeighbors, siblingsOf } from "../outline";
 import { FollowBanner, TitleCarets } from "../live/LiveUi";
 import { peersIn, samePresence, setFollowing, useLive } from "../live/liveStore";
 import { localPresence } from "../live/presence";
+import { usePaneDomId } from "../panes/paneDom";
 import { blocksEqual, bodyBlocksOf } from "../richText";
 import type { BodyBlock, DocumentId, NodeId, ProjectedNode, ProjectedTree } from "../types/ipc";
 import { BodyEditor } from "./BodyEditor";
@@ -38,7 +41,7 @@ import { buildSectionMenu, type SectionMenuActions } from "./sectionMenu";
 /** How long "Checkpoint saved" stays before it fades away. */
 const CHECKPOINT_SAVED_MS = 2600;
 
-interface NodeEditorProps {
+export interface NodeEditorProps {
   docId: DocumentId | null;
   docTitle: string | null;
   tree: ProjectedTree | null;
@@ -72,26 +75,15 @@ interface NodeEditorProps {
   hasDocuments?: boolean;
   /** Find-in-document highlights for the selected section. */
   find?: FindHighlight | null;
+  /** Where the save state shows: the pane's header, outside the scrolling page. */
+  saveSlot?: HTMLElement | null;
 }
 
 type AddMode = "root" | "child" | "sibling";
 
-function buildBreadcrumb(tree: ProjectedTree, nodeId: NodeId): ProjectedNode[] {
-  const trail: ProjectedNode[] = [];
-  const seen = new Set<NodeId>();
-  let cursor: NodeId | null = nodeId;
-  while (cursor && !seen.has(cursor)) {
-    seen.add(cursor);
-    const current: ProjectedNode | undefined = tree.nodes[cursor];
-    if (!current) break;
-    trail.unshift(current);
-    cursor = current.parent_id;
-  }
-  return trail;
-}
-
 export function NodeEditor(props: NodeEditorProps) {
   const { docId, docTitle, tree, selectedNodeId, onAddNode } = props;
+  const domId = usePaneDomId();
   const node: ProjectedNode | null =
     tree && selectedNodeId ? (tree.nodes[selectedNodeId] ?? null) : null;
 
@@ -109,13 +101,13 @@ export function NodeEditor(props: NodeEditorProps) {
 
   if (!docId || !tree) {
     return (
-      <main className="node-editor" aria-label="Editor">
+      <div className="node-editor">
         <NoDocumentState
           hasDocuments={props.hasDocuments ?? true}
           onCreateDocument={props.onCreateDocument}
           onImportWeft={props.onImportWeft}
         />
-      </main>
+      </div>
     );
   }
 
@@ -141,7 +133,7 @@ export function NodeEditor(props: NodeEditorProps) {
     }
 
     return (
-      <main className="node-editor" aria-label="Editor">
+      <div className="node-editor">
         <div className="editor-empty">
           <h2>{docTitle ?? "Untitled document"}</h2>
           <p>
@@ -166,12 +158,12 @@ export function NodeEditor(props: NodeEditorProps) {
               className="inline-panel editor-empty-form"
               onSubmit={handleEmptyCreate}
             >
-              <label htmlFor="empty-new-section-title" className="setting-label">
+              <label htmlFor={domId("empty-new-section-title")} className="setting-label">
                 New section title
               </label>
               <div className="inline-panel-row">
                 <input
-                  id="empty-new-section-title"
+                  id={domId("empty-new-section-title")}
                   type="text"
                   className="field-input field-input--compact"
                   placeholder="Section title"
@@ -206,7 +198,7 @@ export function NodeEditor(props: NodeEditorProps) {
             </form>
           )}
         </div>
-      </main>
+      </div>
     );
   }
 
@@ -222,6 +214,7 @@ function NoDocumentState({
   onCreateDocument?: (title: string) => Promise<void>;
   onImportWeft?: () => Promise<void>;
 }) {
+  const domId = usePaneDomId();
   const [title, setTitle] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -257,11 +250,11 @@ function NoDocumentState({
       </p>
       {onCreateDocument && (
         <form className="editor-empty-create" onSubmit={handleCreate}>
-          <label htmlFor="empty-new-doc-title" className="sr-only">
+          <label htmlFor={domId("empty-new-doc-title")} className="sr-only">
             Document title
           </label>
           <input
-            id="empty-new-doc-title"
+            id={domId("empty-new-doc-title")}
             type="text"
             className="field-input"
             placeholder="Document title"
@@ -300,11 +293,9 @@ interface NodeEditorDetailProps extends Omit<NodeEditorProps, "docId" | "tree"> 
 
 function NodeEditorDetail({
   docId,
-  docTitle,
   tree,
   node,
   checkpointBaselineHeads,
-  onSelectNode,
   onAddNode,
   onEditBody,
   onRenameNode,
@@ -316,7 +307,9 @@ function NodeEditorDetail({
   onEditorCommandHandled,
   sectionMenuActions,
   find,
+  saveSlot,
 }: NodeEditorDetailProps) {
+  const domId = usePaneDomId();
   const { openMenu, openOwner } = useContextMenu();
   const titleInputRef = useRef<HTMLInputElement>(null);
   const deleteCancelRef = useRef<HTMLButtonElement>(null);
@@ -415,8 +408,6 @@ function NodeEditorDetail({
     return () => window.clearTimeout(timer);
   }, [rationaleStatus, savedCount]);
   const [savingCheckpoint, setSavingCheckpoint] = useState(false);
-
-  const breadcrumb = useMemo(() => buildBreadcrumb(tree, node.id), [tree, node.id]);
 
   const siblings = useMemo(() => siblingsOf(tree, node.id), [tree, node.id]);
   const siblingIndex = siblings.indexOf(node.id);
@@ -662,63 +653,23 @@ function NodeEditorDetail({
   const sectionMenuOwner = `editor-more:${node.id}`;
 
   return (
-    <main
-      className="node-editor"
-      aria-label="Editor"
-      data-doc-id={docId}
-      onContextMenu={handleEditorContextMenu}
-    >
+    <div className="node-editor" data-doc-id={docId} onContextMenu={handleEditorContextMenu}>
+      {saveSlot &&
+        createPortal(
+          <SaveState
+            state={saveState}
+            label={saveLabel}
+            onRetry={
+              saveIndicator === "error" ? () => void handleBodyChange(draftBlocks) : undefined
+            }
+          />,
+          saveSlot
+        )}
       <div className="node-editor-inner">
         <FollowBanner docId={docId} />
-        <div className="editor-meta-row">
-          <nav className="editor-breadcrumb" aria-label="Section path">
-            <span
-              className="editor-breadcrumb-doc"
-              data-truncate=""
-              data-truncate-placement="bottom"
-            >
-              {docTitle ?? "Document"}
-            </span>
-            {breadcrumb.map((crumb, index) => (
-              <span key={crumb.id} className="editor-breadcrumb-step">
-                <ChevronRight size={12} aria-hidden="true" />
-                <button
-                  type="button"
-                  className="editor-breadcrumb-btn"
-                  data-truncate=""
-                  data-truncate-placement="bottom"
-                  aria-current={index === breadcrumb.length - 1 ? "page" : undefined}
-                  onClick={() => onSelectNode(crumb.id)}
-                >
-                  {crumb.title}
-                </button>
-              </span>
-            ))}
-          </nav>
-
-          <div className="editor-save-wrap">
-            <span
-              className="editor-save-state"
-              data-state={saveState}
-              aria-live="polite"
-            >
-              <span className="editor-save-dot" aria-hidden="true" />
-              {saveLabel}
-            </span>
-            {saveIndicator === "error" && (
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => void handleBodyChange(draftBlocks)}
-              >
-                Retry
-              </button>
-            )}
-          </div>
-        </div>
 
         <form className="editor-title-row" onSubmit={handleTitleSubmit}>
-          <label htmlFor="node-title-input" className="sr-only">
+          <label htmlFor={domId("node-title-input")} className="sr-only">
             Node title
           </label>
           <span className="editor-title-field" data-find={find ? "true" : undefined}>
@@ -735,7 +686,7 @@ function NodeEditorDetail({
             )}
             <input
               ref={titleInputRef}
-              id="node-title-input"
+              id={domId("node-title-input")}
               type="text"
               className="editor-title-input"
               value={draftTitle}
@@ -783,25 +734,15 @@ function NodeEditorDetail({
         )}
 
         <div className="editor-toolbar" role="toolbar" aria-label="Node structure controls">
-          <div className="editor-toolbar-group">
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              data-active={addMode === "root" ? "true" : undefined}
-              onClick={() => openAddForm("root")}
-            >
-              <Plus size={14} aria-hidden="true" />
-              <span>Add root</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              data-active={addMode === "child" ? "true" : undefined}
-              onClick={() => openAddForm("child")}
-            >
-              <CornerDownRight size={14} aria-hidden="true" />
-              <span>Add child</span>
-            </button>
+          <div className="editor-parent-control">
+            <span id={domId("node-parent-label")}>Parent</span>
+            <ParentPicker
+              id={domId("node-parent-select")}
+              labelId={domId("node-parent-label")}
+              value={node.parent_id}
+              options={parentOptions}
+              onChange={(parentId) => void onMoveNode(node.id, parentId)}
+            />
           </div>
 
           <span className="editor-toolbar-divider" aria-hidden="true" />
@@ -809,9 +750,32 @@ function NodeEditorDetail({
           <div className="editor-toolbar-group">
             <button
               type="button"
+              className="btn btn-ghost btn-sm"
+              data-active={addMode === "root" ? "true" : undefined}
+              data-tooltip="Add a top-level section"
+              onClick={() => openAddForm("root")}
+            >
+              <Plus size={14} aria-hidden="true" />
+              <span className="pane-label">Add root</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              data-active={addMode === "child" ? "true" : undefined}
+              data-tooltip="Add a section inside this one"
+              onClick={() => openAddForm("child")}
+            >
+              <CornerDownRight size={14} aria-hidden="true" />
+              <span className="pane-label">Add child</span>
+            </button>
+          </div>
+
+          <div className="editor-toolbar-end">
+            <button
+              type="button"
               className="icon-btn icon-btn--square"
               aria-label="Move up"
-              title="Move up"
+              data-tooltip="Move up"
               disabled={siblingIndex <= 0}
               onClick={() => void handleReorder("up")}
             >
@@ -821,33 +785,17 @@ function NodeEditorDetail({
               type="button"
               className="icon-btn icon-btn--square"
               aria-label="Move down"
-              title="Move down"
+              data-tooltip="Move down"
               disabled={siblingIndex < 0 || siblingIndex >= siblings.length - 1}
               onClick={() => void handleReorder("down")}
             >
               <ArrowDown size={16} aria-hidden="true" />
             </button>
-          </div>
-
-          <span className="editor-toolbar-divider" aria-hidden="true" />
-
-          <div className="editor-parent-control">
-            <span id="node-parent-label">Parent</span>
-            <ParentPicker
-              id="node-parent-select"
-              labelId="node-parent-label"
-              value={node.parent_id}
-              options={parentOptions}
-              onChange={(parentId) => void onMoveNode(node.id, parentId)}
-            />
-          </div>
-
-          <div className="editor-toolbar-end">
             <button
               type="button"
-              className="btn btn-ghost btn-sm btn-danger-ghost"
+              className="icon-btn icon-btn--square icon-btn--danger"
               aria-label="Delete subtree"
-              title={
+              data-tooltip={
                 descendantCount > 0
                   ? `Delete this section and ${descendantCount} child section${descendantCount === 1 ? "" : "s"}`
                   : "Delete this section"
@@ -858,15 +806,14 @@ function NodeEditorDetail({
                 setConfirmDelete(true);
               }}
             >
-              <Trash2 size={14} aria-hidden="true" />
-              <span>Delete</span>
+              <Trash2 size={16} aria-hidden="true" />
             </button>
             {sectionMenuActions && (
               <button
                 type="button"
                 className="icon-btn icon-btn--square"
                 aria-label="Section menu"
-                title="More"
+                data-tooltip="More"
                 aria-haspopup="menu"
                 aria-expanded={openOwner === sectionMenuOwner}
                 onClick={(event) =>
@@ -892,11 +839,11 @@ function NodeEditorDetail({
           <form className="inline-panel" onSubmit={handleCreateSection}>
             <span className="setting-label">{addFormLabel}</span>
             <div className="inline-panel-row">
-              <label htmlFor="new-section-title-input" className="sr-only">
+              <label htmlFor={domId("new-section-title-input")} className="sr-only">
                 New section title
               </label>
               <input
-                id="new-section-title-input"
+                id={domId("new-section-title-input")}
                 type="text"
                 className="field-input field-input--compact"
                 placeholder="Section title"
@@ -989,45 +936,42 @@ function NodeEditorDetail({
 
         <form
           className="rationale-panel"
+          aria-label="Checkpoint"
           data-saved={rationaleStatus ? "true" : undefined}
+          data-draft={hasRationaleDraft || savingCheckpoint || rationaleError ? "true" : undefined}
           onSubmit={handleRationaleSubmit}
         >
-          <div className="rationale-head">
-            <h3 className="rationale-heading">
-              <GitCommitHorizontal size={16} aria-hidden="true" />
-              <span>Checkpoint / Add rationale note</span>
-            </h3>
-            <span
-              className="rationale-meta mono-tabular"
-              title="Changes since this head are covered by the next checkpoint"
-            >
-              Baseline {baselineShort}
-            </span>
+          <div className="rationale-field">
+            <GitCommitHorizontal size={16} aria-hidden="true" />
+            <label htmlFor={domId("rationale-note-input")} className="sr-only">
+              Rationale note
+            </label>
+            <textarea
+              id={domId("rationale-note-input")}
+              rows={1}
+              className="rationale-input"
+              placeholder="Why did these changes happen?"
+              aria-describedby={domId("rationale-hint")}
+              value={rationaleNote}
+              onChange={(e) => {
+                setRationaleNote(e.target.value);
+                if (rationaleError) setRationaleError(null);
+                if (rationaleStatus) setRationaleStatus(null);
+              }}
+              disabled={savingCheckpoint}
+            />
           </div>
-          <p className="rationale-hint">
-            Optional. Collaborators see this note next to your changes in their review
-            digest.
-          </p>
-
-          <label htmlFor="rationale-note-input" className="sr-only">
-            Rationale note
-          </label>
-          <textarea
-            id="rationale-note-input"
-            rows={2}
-            className="field-textarea"
-            placeholder="Why did these changes happen?"
-            value={rationaleNote}
-            onChange={(e) => {
-              setRationaleNote(e.target.value);
-              if (rationaleError) setRationaleError(null);
-              if (rationaleStatus) setRationaleStatus(null);
-            }}
-            disabled={savingCheckpoint}
-          />
 
           <div className="rationale-actions">
             <div className="rationale-feedback">
+              <p id={domId("rationale-hint")} className="rationale-hint">
+                Collaborators see this note next to your changes in their review digest. It covers
+                everything since{" "}
+                <span className="mono-tabular">
+                  {baselineShort === "initial" ? "the first edit" : baselineShort}
+                </span>
+                .
+              </p>
               {rationaleError && (
                 <span className="inline-feedback-err" role="alert">
                   {rationaleError}
@@ -1056,6 +1000,41 @@ function NodeEditorDetail({
           </div>
         </form>
       </div>
-    </main>
+    </div>
+  );
+}
+
+/**
+ * Whether the text is safely stored. A shape says it, not a colour, and only a
+ * failure takes words on screen: the label would otherwise flicker beside the
+ * text on every keystroke. Assistive tech and the tooltip always have it.
+ */
+function SaveState({
+  state,
+  label,
+  onRetry,
+}: {
+  state: "saving" | "error" | "pending" | "saved" | "idle";
+  label: string;
+  onRetry?: () => void;
+}) {
+  const Icon = state === "error" ? AlertCircle : state === "saving" || state === "pending" ? CircleDashed : Check;
+  return (
+    <span className="editor-save-wrap">
+      <span
+        className="editor-save-state"
+        data-state={state}
+        data-tooltip={label}
+        aria-live="polite"
+      >
+        <Icon size={14} aria-hidden="true" />
+        <span className={state === "error" ? undefined : "sr-only"}>{label}</span>
+      </span>
+      {onRetry && (
+        <button type="button" className="btn btn-sm" onClick={onRetry}>
+          Retry
+        </button>
+      )}
+    </span>
   );
 }

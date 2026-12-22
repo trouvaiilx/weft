@@ -94,6 +94,29 @@ export function usePanelWidth(config: PanelConfig) {
   return [width, setWidth] as const;
 }
 
+const SIDEBAR_COLLAPSED_KEY = "weft.sidebarCollapsed";
+
+/** Whether the sidebar is down to its icon rail, kept for the next launch. */
+export function useSidebarCollapsed(): [boolean, () => void] {
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      if (collapsed) window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, "true");
+      else window.localStorage.removeItem(SIDEBAR_COLLAPSED_KEY);
+    } catch {
+      // Storage unavailable: the choice still holds for this session.
+    }
+  }, [collapsed]);
+  const toggle = useCallback(() => setCollapsed((value) => !value), []);
+  return [collapsed, toggle];
+}
+
 interface DragState {
   pointerId: number;
   startX: number;
@@ -156,7 +179,8 @@ export function PanelResizer({ config, width, onChange, controls }: PanelResizer
     return { width: width ?? config.defaultWidth, scale: 1 };
   };
 
-  const grid = () => handleRef.current?.parentElement ?? null;
+  // The width belongs to the workspace, so every pane's digest follows one drag.
+  const grid = () => handleRef.current?.closest<HTMLElement>(".workspace-grid") ?? null;
 
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.button !== 0) return;

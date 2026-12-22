@@ -39,6 +39,7 @@ import { dropletOriginFromEvent, type DropletOrigin } from "../themeTransition";
 import type { ResolvedTheme, ThemePreference } from "../theme";
 import type { LocalProfile, StudyMode } from "../types/ipc";
 import { formatShortcut, isMacPlatform, useContextMenu } from "./ContextMenu";
+import { BACK_SHORTCUT, DIGEST_SHORTCUT, FORWARD_SHORTCUT, SIDEBAR_SHORTCUT } from "../shortcuts";
 import { usePresence } from "./Presence";
 
 export type SettingsSectionId =
@@ -836,6 +837,14 @@ export function SettingsDialog({
           <dl key={id} className="settings-shortcuts">
             {[
               ["Open settings", <Keys key="k" combo={formatShortcut("mod+,")} />],
+              ["Collapse or expand the sidebar", <Keys key="k" combo={formatShortcut(SIDEBAR_SHORTCUT)} />],
+              ["Show or hide the review digest", <Keys key="k" combo={formatShortcut(DIGEST_SHORTCUT)} />],
+              [
+                "Back and forward",
+                <span key="k">
+                  <Keys combo={formatShortcut(BACK_SHORTCUT)} /> <Keys combo={formatShortcut(FORWARD_SHORTCUT)} />
+                </span>,
+              ],
               ["Zoom in", <Keys key="k" combo={formatShortcut("mod+=")} />],
               ["Zoom out", <Keys key="k" combo={formatShortcut("mod+-")} />],
               ["Reset zoom", <Keys key="k" combo={formatShortcut("mod+0")} />],

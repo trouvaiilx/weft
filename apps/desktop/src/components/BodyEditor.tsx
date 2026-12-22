@@ -18,6 +18,7 @@ import {
   plainSlice,
   posToPlainOffset,
 } from "../plainBody";
+import { usePaneDomId } from "../panes/paneDom";
 import { blocksToJSON, docToBlocks } from "../richText";
 import type { BodyBlock, PeerPresence } from "../types/ipc";
 import { FormatToolbar } from "./FormatToolbar";
@@ -259,6 +260,7 @@ export function BodyEditor({
   const openLinkEditorRef = useRef<() => void>(() => {});
   openLinkEditorRef.current = () => setLinkEditorOpen(true);
 
+  const editorId = usePaneDomId()("node-body-editor");
   const editor = useEditor({
     injectCSS: false,
     extensions: [
@@ -271,7 +273,7 @@ export function BodyEditor({
     content: blocksToJSON(value),
     editorProps: {
       attributes: {
-        id: "node-body-editor",
+        id: editorId,
         class: "editor-body-prose",
         role: "textbox",
         "aria-multiline": "true",
