@@ -209,7 +209,6 @@ pub(crate) fn settle(
     };
     let missing = || WeftError::NodeNotFound(node_id);
     let body_obj = body_obj_at(doc, node_id, target)?.ok_or_else(missing)?;
-    let current = read_body(doc, &body_obj, None)?;
     let text = Text::read(doc, &body_obj, target)?.ok_or_else(missing)?;
 
     let keep = matches!(
@@ -220,24 +219,51 @@ pub(crate) fn settle(
         let chosen = chosen.ok_or_else(|| {
             WeftError::InvalidOperation("there is no such version of these words".into())
         })?;
-        let mut body = Vec::with_capacity(text.len());
-        // A plain body has no marker before its first paragraph.
-        if text.len() > 0 && text.body.elements[0].block.is_none() {
-            body.push(Unit::Header {
-                block_type: BlockType::Paragraph,
-                level: None,
-                parents: Vec::new(),
-            });
+        let present = units(&text.body, clash.range.clone());
+        // When something has to be typed, take the old words out first. Two people who keep the
+        // same version before hearing from each other then leave it there twice in one piece,
+        // which is one more question, and not a few letters here and there.
+        let in_one_line = |units: &[Unit]| units.iter().all(|u| matches!(u, Unit::Char(..)));
+        if !only_removes(&chosen, &present) && in_one_line(&chosen) && in_one_line(&present) {
+            write_instead(doc, &body_obj, &text, &clash.range, Vec::new())?;
         }
-        body.extend(units(&text.body, 0..clash.range.start));
-        body.extend(chosen);
-        body.extend(units(&text.body, clash.range.end..text.len()));
-        let blocks = normalize_blocks(&from_units(body))?;
-        write_blocks(doc, &body_obj, &current, &blocks)?;
+        write_instead(doc, &body_obj, &text, &clash.range, chosen)?;
     }
     let node_obj = node_obj_at(doc, node_id, target)?.ok_or_else(missing)?;
     doc.put(&node_obj, clash.settled_key(), true)
         .map_err(crdt_err)
+}
+
+/// Writes `text` to the body with `words` instead of those in `range`.
+fn write_instead(
+    doc: &mut AutoCommit,
+    body_obj: &ObjId,
+    text: &Text,
+    range: &Range<usize>,
+    words: Vec<Unit>,
+) -> Result<(), WeftError> {
+    let mut body = Vec::with_capacity(text.len());
+    // A plain body has no marker before its first paragraph.
+    if text.len() > 0 && text.body.elements[0].block.is_none() {
+        body.push(Unit::Header {
+            block_type: BlockType::Paragraph,
+            level: None,
+            parents: Vec::new(),
+        });
+    }
+    body.extend(units(&text.body, 0..range.start));
+    body.extend(words);
+    body.extend(units(&text.body, range.end..text.len()));
+    let current = read_body(doc, body_obj, None)?;
+    let blocks = normalize_blocks(&from_units(body))?;
+    write_blocks(doc, body_obj, &current, &blocks)?;
+    Ok(())
+}
+
+/// True when `chosen` is what `present` leaves after taking characters out.
+fn only_removes(chosen: &[Unit], present: &[Unit]) -> bool {
+    let mut present = present.iter();
+    chosen.iter().all(|unit| present.any(|other| other == unit))
 }
 
 /// Which sentence of the present text each character is in, or was between before it was removed.

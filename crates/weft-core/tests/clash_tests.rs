@@ -628,6 +628,65 @@ fn two_people_choosing_differently_is_a_new_clash() {
 }
 
 #[test]
+fn two_people_choosing_alike_are_asked_once_more_at_most() {
+    let parking = "Keep this. Parking is free after 6pm. End.";
+    for (base, a, b, keep, expected, doubled) in [
+        // Nothing has to be typed, so nothing is typed twice.
+        (
+            "We meet on Friday.",
+            "We meet on Monday.",
+            "We meet on Tuesday.",
+            "Tuesday",
+            "We meet on Tuesday.",
+            false,
+        ),
+        (
+            "Order 10 chairs.",
+            "Order 15 chairs.",
+            "Order 20 chairs.",
+            "15",
+            "Order 15 chairs.",
+            true,
+        ),
+        (
+            "Keep this. Parking is free. End.",
+            "Keep this. End.",
+            parking,
+            "Parking is free after 6pm.",
+            parking,
+            true,
+        ),
+    ] {
+        let mut copies = copies(base, 2);
+        copies.write(0, a);
+        copies.write(1, b);
+        copies.meet();
+        let clashes = copies.clashes(0);
+        for who in 0..2 {
+            copies.settle(who, version(&clashes, keep)).expect("settle");
+        }
+        copies.meet();
+        if doubled {
+            let clashes = copies.clashes(0);
+            assert_eq!(clashes.len(), 1, "{}: {clashes:#?}", copies.body(0));
+            assert_eq!(clashes[0].kind, ClashKind::Same);
+            // It can reach into a word that the merge had joined to the old ones.
+            assert_eq!(clashes[0].versions.len(), 1);
+            assert!(clashes[0].versions[0].text.trim().starts_with(keep));
+            // Both take the double out: that is the same removal, and the end of it.
+            for who in 0..2 {
+                copies.settle(who, ClashChoice::Version(0)).expect("settle");
+            }
+            copies.meet();
+        }
+        for who in 0..2 {
+            assert_eq!(copies.body(who), expected);
+            assert!(copies.clashes(who).is_empty());
+        }
+    }
+}
+
+#[test]
 fn a_clash_keeps_its_name_while_people_work_elsewhere() {
     let mut copies = copies("Order 10 chairs. Lunch is at noon.", 2);
     copies.write(0, "Order 15 chairs. Lunch is at noon.");
