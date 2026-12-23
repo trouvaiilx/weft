@@ -20,6 +20,7 @@ Underneath is an offline-first, review-oriented synchronization layer built in R
 - `apps/desktop`: the desktop app; a React + Vite frontend in `src/` and the Tauri v2 shell in `src-tauri/` (crate `weft-desktop`).
 - `docs/`: the Obsidian vault (requirements, architecture, plans, logs).
 - `samples/`: documents for trying the app.
+- `.github/`: the checks that run on every pull request.
 
 ## Running the Desktop App
 
@@ -125,6 +126,8 @@ pnpm --dir apps/desktop test
 ```powershell
 pnpm --dir apps/desktop build
 ```
+
+The same checks run on GitHub for every pull request and on `main` (`.github/workflows/checks.yml`): the frontend on Linux, the Rust workspace on Windows.
 
 ## License
 

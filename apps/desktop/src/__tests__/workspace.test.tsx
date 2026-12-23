@@ -2185,9 +2185,12 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     expect(
       pinned.compareDocumentPosition(others) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
-    expect(JSON.parse(localStorage.getItem("weft.pinnedDocuments") ?? "[]")).toEqual([
-      fixture.doc2,
-    ]);
+    // Saved after the row has moved.
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem("weft.pinnedDocuments") ?? "[]")).toEqual([
+        fixture.doc2,
+      ])
+    );
 
     // Pins are kept for the next launch; the menu now offers Unpin.
     first.unmount();
