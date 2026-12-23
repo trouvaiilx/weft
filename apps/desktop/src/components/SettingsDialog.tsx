@@ -36,6 +36,7 @@ import {
 } from "../preferences";
 import { dropletOriginFromEvent, type DropletOrigin } from "../themeTransition";
 import type { ThemePreference } from "../theme";
+import { weftClient } from "../api/weftClient";
 import type { LocalProfile, StudyMode } from "../types/ipc";
 import { searchShortcuts } from "../shortcutList";
 import { useContextMenu } from "./ContextMenu";
@@ -93,6 +94,7 @@ type RowId =
   | "listen-endpoint"
   | "lan-sync"
   | "about"
+  | "version"
   | "font-credits";
 
 interface RowMeta {
@@ -151,7 +153,8 @@ const ROW_META: Record<RowId, RowMeta> = {
     keywords: "address ip port copy sync peers",
   },
   "lan-sync": { section: "network", label: "LAN Sync", keywords: "share peers catalog mdns" },
-  about: { section: "about", label: "Weft", keywords: "version about offline" },
+  about: { section: "about", label: "Weft", keywords: "about local-first offline lan live sharing" },
+  version: { section: "about", label: "Desktop version", keywords: "release update number" },
   "font-credits": {
     section: "about",
     label: "Bundled fonts",
@@ -181,7 +184,7 @@ const SECTION_LAYOUT: Record<
   review: [{ title: "Review", rows: ["study-mode"] }],
   network: [{ title: "Local network", rows: ["listen-endpoint", "lan-sync"] }],
   about: [
-    { title: "About", rows: ["about"] },
+    { title: "About", rows: ["about", "version"] },
     { title: "Bundled fonts", rows: ["font-credits"] },
   ],
 };
@@ -410,10 +413,25 @@ export function SettingsDialog({
   const [savingName, setSavingName] = useState(false);
   const [switchingMode, setSwitchingMode] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
+  const [appVersion, setAppVersion] = useState("");
 
   useEffect(() => {
     setNameDraft(localProfile?.display_name ?? "");
   }, [localProfile?.display_name]);
+
+  useEffect(() => {
+    let current = true;
+    void weftClient
+      .getAppVersion()
+      .then((version) => version ?? "Browser preview")
+      .catch(() => "Unknown")
+      .then((version) => {
+        if (current) setAppVersion(version);
+      });
+    return () => {
+      current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!present) return;
@@ -790,9 +808,15 @@ export function SettingsDialog({
           <SettingRow
             key={id}
             id={id}
-            label="Weft"
-            description="An offline-first outline editor for small groups on a local network. Documents stay on this device unless you share them over LAN."
+            label={meta.label}
+            description="A local-first app for writing and reviewing structured documents together. Your documents are saved on this computer and work offline. Sharing is up to you, one document at a time: LAN Sync on your local network, or live editing, which also works over the internet."
           />
+        );
+      case "version":
+        return (
+          <SettingRow key={id} id={id} label={meta.label}>
+            <span className="settings-value tabular-nums">{appVersion}</span>
+          </SettingRow>
         );
       case "font-credits":
         return (

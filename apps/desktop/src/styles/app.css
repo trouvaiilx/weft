@@ -3946,6 +3946,12 @@ kbd {
   font-size: var(--text-caption);
 }
 
+.settings-value {
+  font-size: var(--text-ui);
+  color: var(--ink-secondary);
+  user-select: text;
+}
+
 .settings-endpoint {
   display: inline-flex;
   align-items: center;
