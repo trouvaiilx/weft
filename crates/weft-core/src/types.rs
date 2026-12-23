@@ -465,11 +465,20 @@ pub struct TextClash {
     pub before: String,
     /// What the section says there now.
     pub now: String,
-    /// The versions to choose from, in the same order on every computer.
+    /// The versions to choose from, by text.
     pub versions: Vec<ClashVersion>,
     /// Every version together, when they can stand together.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub both: Option<String>,
+}
+
+/// Which version of a [`TextClash`] to keep (`FR-054`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClashChoice {
+    /// The version at this index.
+    Version(usize),
+    /// [`TextClash::both`].
+    Both,
 }
 
 /// Semantic operation facet detected between `last_seen_heads` and `target_heads` (`FR-027`).

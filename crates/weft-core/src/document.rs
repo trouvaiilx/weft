@@ -12,6 +12,7 @@ use automerge::{
 use crate::archive::{decode_weft_archive, encode_weft_archive};
 use crate::attribution::{add_rationale_checkpoint_impl, get_checkpoints_impl};
 use crate::body_merge::merge_body_blocks;
+use crate::clash;
 use crate::diff::{changes_between_impl, compute_digest_impl};
 use crate::error::WeftError;
 use crate::order_key::{fractional_between, fractional_keys_between};
@@ -22,7 +23,8 @@ use crate::projection::{
 use crate::rich_text::{normalize_blocks, plain_blocks, read_body, write_blocks, BodyContent};
 use crate::traits::{DefaultRngJitter, JitterSource};
 use crate::types::{
-    BodyBlock, CheckpointId, CheckpointRecord, DiffDigest, DocumentId, NodeId, ProjectedTree,
+    BodyBlock, CheckpointId, CheckpointRecord, ClashChoice, DiffDigest, DocumentId, NodeId,
+    ProjectedTree,
 };
 
 const TITLE_KEY: &str = "title";
@@ -670,6 +672,31 @@ impl WeftDocument {
             last_seen_heads,
             target_heads,
             local_actor_ids,
+        )
+    }
+
+    /// Makes the words of a clash what the user chose (`FR-054`). `clash_id` is the
+    /// [`TextClash::id`](crate::TextClash) a digest from the same `last_seen_heads` gave.
+    ///
+    /// Fails with [`WeftError::InvalidOperation`], changing nothing, when those words were
+    /// changed or settled since.
+    pub fn settle_clash(
+        &mut self,
+        last_seen_heads: &[ChangeHash],
+        node_id: NodeId,
+        clash_id: &str,
+        choice: ClashChoice,
+    ) -> Result<(), WeftError> {
+        validate_heads(&self.doc, last_seen_heads)?;
+        ensure_live_node(&self.project_tree(None)?, node_id)?;
+        let now = self.heads();
+        clash::settle(
+            &mut self.doc,
+            last_seen_heads,
+            &now,
+            node_id,
+            clash_id,
+            choice,
         )
     }
 

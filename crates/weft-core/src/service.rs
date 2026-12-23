@@ -13,8 +13,9 @@ use crate::projection::current_epoch_ms;
 use crate::sync_session::ServiceSyncSession;
 use crate::traits::{LocalStore, SyncRoundHandler, SyncTransport};
 use crate::types::{
-    BodyBlock, CheckpointId, DiffDigest, DocumentId, DocumentSummary, LocalProfile, LocalUserId,
-    NodeId, PeerAddress, ProjectedTree, ReviewState, SharedDocSummary, SyncSessionOutcome,
+    BodyBlock, CheckpointId, ClashChoice, DiffDigest, DocumentId, DocumentSummary, LocalProfile,
+    LocalUserId, NodeId, PeerAddress, ProjectedTree, ReviewState, SharedDocSummary,
+    SyncSessionOutcome,
 };
 
 /// Stateful application service orchestrating `WeftDocument` operations, `LocalStore`
@@ -419,6 +420,24 @@ impl<S: LocalStore> WeftService<S> {
     ) -> Result<Option<Vec<BodyBlock>>, WeftError> {
         self.mutate_doc(doc_id, |doc| {
             doc.edit_node_body_blocks_from(node_id, base, blocks)
+        })
+    }
+
+    /// Makes the words of a clash in the review what the user chose (`FR-054`).
+    pub fn settle_clash(
+        &mut self,
+        doc_id: DocumentId,
+        node_id: NodeId,
+        clash_id: &str,
+        choice: ClashChoice,
+    ) -> Result<(), WeftError> {
+        let (profile, _) = self.require_local_profile()?;
+        let last_seen = self
+            .store
+            .load_last_seen(&doc_id, &profile.local_user_id)?
+            .unwrap_or_default();
+        self.mutate_doc(doc_id, |doc| {
+            doc.settle_clash(&last_seen, node_id, clash_id, choice)
         })
     }
 

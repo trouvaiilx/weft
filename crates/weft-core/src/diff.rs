@@ -629,6 +629,10 @@ fn inspect_delta_changes(delta_changes: &[Change], obj_index: &mut ObjIndex) -> 
             }
 
             if let Some(&node_id) = obj_index.node_obj_to_id.get(&op.obj) {
+                // Saying that a clash is settled changes nothing to review.
+                if matches!(&op.key, legacy::Key::Map(k) if k.starts_with(clash::SETTLED_PREFIX)) {
+                    continue;
+                }
                 let trace = traces.entry(node_id).or_default();
                 NodeDeltaTrace::record_actor(&mut trace.actors, &actor_hex, ts_ms);
                 touched_in_change.insert(node_id);
@@ -1354,8 +1358,8 @@ fn resolve_ancestor_path(
     titles
 }
 
-/// The node's body `Text` object at `heads`, if the node had one then.
-pub(crate) fn body_obj_at(
+/// The node's own `Map` object at `heads`, if there was one then.
+pub(crate) fn node_obj_at(
     doc: &AutoCommit,
     node_id: NodeId,
     heads: &[ChangeHash],
@@ -1363,9 +1367,19 @@ pub(crate) fn body_obj_at(
     let Some(nodes_obj) = root_map_id(doc, NODES_KEY, Some(heads))? else {
         return Ok(None);
     };
-    let Some((Value::Object(ObjType::Map), node_obj)) =
-        get_field(doc, &nodes_obj, &node_id.to_string(), Some(heads))?
-    else {
+    match get_field(doc, &nodes_obj, &node_id.to_string(), Some(heads))? {
+        Some((Value::Object(ObjType::Map), node_obj)) => Ok(Some(node_obj)),
+        _ => Ok(None),
+    }
+}
+
+/// The node's body `Text` object at `heads`, if the node had one then.
+pub(crate) fn body_obj_at(
+    doc: &AutoCommit,
+    node_id: NodeId,
+    heads: &[ChangeHash],
+) -> Result<Option<ObjId>, WeftError> {
+    let Some(node_obj) = node_obj_at(doc, node_id, heads)? else {
         return Ok(None);
     };
     match get_field(doc, &node_obj, "body", Some(heads))? {
