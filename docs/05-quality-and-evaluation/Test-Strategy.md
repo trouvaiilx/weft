@@ -2,7 +2,7 @@
 title: Test Strategy
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-22
+updated: 2026-12-23
 tags:
   - weft
   - stage-5
@@ -69,7 +69,7 @@ flowchart TB
 | **Tier 1: Core Unit & Edge-Case** | `crates/weft-core` | Automated `cargo test -p weft-core` | Tests `WeftDocument` mutations (`add`, `edit`, `rename`, `delete`, `move`, `reorder`), fractional `order_key` generation, 3-phase `project_tree` cycle/rescue rules, `compute_digest` facets, `last_seen_heads` isolation, `.weft` v1 encode/decode, and `LocalProfile` validation in milliseconds. |
 | **Tier 2: Fault-Injection & Transport Integration** | `crates/weft-core`, `crates/weft-sync`, `FsLocalStore` | Automated `cargo test -p weft-sync` & `weft-core` fault harnesses | Verifies atomic temp-file + `sync_all` + handle-close + rename under simulated disk/permission errors, Windows NTFS transient lock handling, stale `*.tmp.*` startup cleanup, loopback WebSocket `CatalogRequest`/`SyncTurnIdle`/`SyncEnd` exchanges, mid-stream socket drops, unreachable peer timeouts, and `MdnsDiscovery` toggles. |
 | **Tier 3: Headless Empirical Suites** | `crates/weft-eval` (`ACT-5`) | Automated `cargo test -p weft-eval` & `cargo bench -p weft-eval` | Runs randomized multi-replica `proptest` state machines ([[Correctness-Evaluation]]), 3x3 graduated `criterion 0.8.2` performance sweeps + RSS/disk probes ([[Performance-Evaluation]]), and ground-truth multi-label precision/recall/F1 diff scoring ([[Diff-Accuracy-Evaluation]]). |
-| **Tier 4: Boundary Audits, Desktop IPC & Cross-OS Smoke** | `apps/desktop`, Cargo/pnpm workspace | Automated CI gates + Windows/macOS/Linux test checklist | Enforces `cargo fmt`, `cargo clippy -- -D warnings`, `cargo tree -p weft-core` zero-Tauri/zero-transport audit (`AC-040`), redacted log inspection (`AC-042`), `pnpm` typecheck/build, Tauri IPC tree/digest/study-mode smoke tests, and multi-OS manual `IP:port` LAN sync verification (`NFR-009`). |
+| **Tier 4: Boundary Audits, Desktop IPC & Cross-OS Smoke** | `apps/desktop`, Cargo/pnpm workspace | Automated CI gates (`.github/workflows/checks.yml`, since `2026-12-23`) + Windows/macOS/Linux test checklist | Enforces `cargo fmt`, `cargo clippy -- -D warnings`, `cargo tree -p weft-core` zero-Tauri/zero-transport audit (`AC-040`), redacted log inspection (`AC-042`), `pnpm` typecheck/build, Tauri IPC tree/digest/study-mode smoke tests, and multi-OS manual `IP:port` LAN sync verification (`NFR-009`). |
 | **Tier 5: Human-Subject Usability Study** | `apps/desktop` (`Review` vs. `SilentMerge`) | Manual counterbalanced trials (strictly gated on `OQ-05`) | Evaluates task completion time, `what`/`where`/`who`/`why` identification accuracy, SUS, and qualitative debrief across 8–12 consented volunteers ([[Usability-Study-Plan]]). |
 
 ---

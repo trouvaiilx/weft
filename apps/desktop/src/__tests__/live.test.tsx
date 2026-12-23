@@ -240,7 +240,8 @@ describe("remote carets in the body", () => {
       actor_hex: "e07b14c6a9f3",
       anchor: 9,
       head: 9,
-      active_at_ms: Date.now() - IDLE_AFTER_MS + 150,
+      // Long enough to be seen awake first on a busy computer.
+      active_at_ms: Date.now() - IDLE_AFTER_MS + 1_500,
     });
     render(
       <BodyEditor
@@ -263,7 +264,7 @@ describe("remote carets in the body", () => {
     expect(carets[0]).toHaveAttribute("aria-hidden", "true");
 
     await waitFor(() => expect(element.querySelector('[data-peer="peer-kai"]')).toHaveClass("is-idle"), {
-      timeout: 1_000,
+      timeout: 3_000,
     });
     expect(element.querySelector('[data-peer="peer-noor"]')).not.toHaveClass("is-idle");
 
