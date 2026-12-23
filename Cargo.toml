@@ -8,11 +8,13 @@ members = [
 ]
 exclude = ["spikes/move-tree-spike"]
 
-# The only place Weft's version is written. Every crate, the app window's About page and the
+# What every crate shares. This is the only place Weft's version is written. Every crate, the app window's About page and the
 # Windows file properties read it from here; docs/06-implementation/Versioning.md says when to
 # change it.
 [workspace.package]
 version = "0.2.0"
+license = "PolyForm-Noncommercial-1.0.0"
+repository = "https://github.com/trouvaiilx/weft"
 
 # Automerge 0.12 checks its fast cursor lookup against a slow one in debug builds, and the slow
 # one is wrong about a deleted character at the end of a text: it finds nothing, and the check

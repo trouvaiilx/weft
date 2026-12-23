@@ -7,7 +7,7 @@ import { resetPreviewMock } from "../api/previewMock";
 import { weftClient } from "../api/weftClient";
 import { App } from "../App";
 
-/** Settings → About: what Weft is, and which version is running. */
+/** Settings → About: what Weft is, which version is running, and the licenses. */
 
 async function openAbout() {
   render(<App />);
@@ -42,6 +42,29 @@ describe("About", () => {
       target: { value: "version" },
     });
     expect(row(dialog, "version")).toHaveTextContent("1.2.3");
+  });
+
+  it("shows Weft's license, and the text of each font's", async () => {
+    const dialog = await openAbout();
+    expect(row(dialog, "license")).toHaveTextContent("PolyForm Noncommercial 1.0.0");
+    expect(packageJson.license).toBe("PolyForm-Noncommercial-1.0.0");
+
+    const fetchText = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("Copyright 2016 The Inter Project Authors"));
+    const button = within(dialog).getByRole("button", { name: /open font license 1\.1 for inter$/i });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(button);
+    const text = await within(dialog).findByRole("region", { name: "License of Inter" });
+    expect(text).toHaveTextContent("Copyright 2016 The Inter Project Authors");
+    expect(fetchText).toHaveBeenCalledWith("/fonts/inter/OFL.txt");
+    expect(button).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.click(button);
+    expect(within(dialog).queryByRole("region", { name: "License of Inter" })).toBeNull();
+    fireEvent.click(button);
+    expect(await within(dialog).findByRole("region", { name: "License of Inter" })).toBeVisible();
+    expect(fetchText).toHaveBeenCalledTimes(1);
   });
 
   it("does not make up a version in a browser", async () => {
