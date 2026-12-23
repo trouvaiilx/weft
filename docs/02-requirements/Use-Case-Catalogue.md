@@ -2,7 +2,7 @@
 title: Use-Case Catalogue
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-22
+updated: 2026-12-23
 tags:
   - weft
   - stage-2
@@ -26,17 +26,18 @@ related:
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
   - "[[ADR-0011-Live-Collaboration-over-iroh]]"
   - "[[ADR-0012-Split-View-Panes]]"
+  - "[[ADR-0013-Clashing-Edits]]"
 ---
 
 # Use-Case Catalogue
 
 > **Status:** `Proposed` (Five purely core authoring/CRDT-convergence use cases—`UC-004`..`UC-007` and `UC-021`—reflect `Approved` [[Project-Charter]] mandates and `[User decision]` rules with zero `Proposed` dependencies; all remaining use cases carry `Proposed` status because they rely on `Proposed` requirements, `Proposed` system actors `ACT-3`/`ACT-4`, or unresolved Stage 3–7 open questions `OQ-01`..`OQ-08` per [[Requirements-Overview]] §6.)
 
-This catalogue defines **54 distinct, non-duplicative actor-goal use cases (`UC-001`..`UC-054`)** aligned with [[Stakeholders-and-Actors]] (`ACT-1`..`ACT-5`), [[Functional-Requirements]] (`FR-001`..`FR-052`), [[Non-Functional-Requirements]] (`NFR-001`..`NFR-015`), and [[Acceptance-Criteria]] (`AC-001`..`AC-070`). Domain 6 (`UC-037`..`UC-039`) was added in Stage 6d (`2026-12-17`), Domain 7 (`UC-040`..`UC-042`) in Stage 6e (`2026-12-21`) Domain 8 (`UC-043`..`UC-051`) in Stage 6f (`2026-12-21`) and Domain 9 (`UC-052`..`UC-054`) with the interface overhaul (`2026-12-22`). Visual system-boundary grouping appears in [[Use-Case-Diagram]], and forward traceability is compiled in [[Requirements-Traceability-Matrix]].
+This catalogue defines **55 distinct, non-duplicative actor-goal use cases (`UC-001`..`UC-055`)** aligned with [[Stakeholders-and-Actors]] (`ACT-1`..`ACT-5`), [[Functional-Requirements]] (`FR-001`..`FR-054`), [[Non-Functional-Requirements]] (`NFR-001`..`NFR-015`), and [[Acceptance-Criteria]] (`AC-001`..`AC-072`). Domain 6 (`UC-037`..`UC-039`) was added in Stage 6d (`2026-12-17`), Domain 7 (`UC-040`..`UC-042`) in Stage 6e (`2026-12-21`), Domain 8 (`UC-043`..`UC-051`) in Stage 6f (`2026-12-21`), Domain 9 (`UC-052`..`UC-054`) with the interface overhaul (`2026-12-22`) and Domain 10 (`UC-055`) on `2026-12-23`. Visual system-boundary grouping appears in [[Use-Case-Diagram]], and forward traceability is compiled in [[Requirements-Traceability-Matrix]].
 
 ---
 
-## Use-Case Index (`UC-001`..`UC-054`)
+## Use-Case Index (`UC-001`..`UC-055`)
 
 | Domain | ID Range | Count | Focus & Primary Actors |
 |---|---|---|---|
@@ -49,6 +50,7 @@ This catalogue defines **54 distinct, non-duplicative actor-goal use cases (`UC-
 | **7. Rich Section Text** | `UC-040`..`UC-042` | 3 | Formatting a section body, adding and opening links, and reviewing a peer's formatting change (`ACT-1`..`ACT-3`) |
 | **8. Live Collaboration** | `UC-043`..`UC-051` | 9 | Going live and inviting, joining, real-time co-editing, carets and outline presence, following, connection details, activity and checkpoint notices, stop/re-invite/resume, and seeing a peer's on-demand sync (`ACT-1`..`ACT-4`) |
 | **9. Workspace** | `UC-052`..`UC-054` | 3 | Working in several panes at once: splitting, moving, resizing, closing and restoring; starting from the home page; working by keyboard and looking shortcuts up (`ACT-1`, `ACT-3`) |
+| **10. Clashing Edits** | `UC-055` | 1 | Choosing which version of words to keep when several people changed them at once (`ACT-1`, `ACT-2`) |
 
 ---
 
@@ -1232,3 +1234,34 @@ This catalogue defines **54 distinct, non-duplicative actor-goal use cases (`UC-
 - **10. Priority and Release:** `Could` (`MVP`) | Status: `Proposed`
 - **11. Acceptance Criteria:** `AC-067`, `AC-068`, `AC-069`
 - **12. Notes and Assumptions:** Shortcuts are fixed; they cannot be changed by the user.
+
+---
+
+## Domain 10: Clashing Edits (`UC-055`)
+
+### UC-055: Choose between versions of words that several people changed at once
+
+- **1. ID and Name:** `UC-055` — Choose between versions of words that several people changed at once
+- **2. Goal and Description:** Allow `ACT-1` to see where the merge put together words that nobody wrote, what each person had written, and to decide what the text should say.
+- **3. Primary and Supporting Actors:** Primary: `ACT-1`; Supporting: `ACT-2` (whose version is among the choices)
+- **4. Trigger:** A section in the review digest says `Needs a choice`.
+- **5. Preconditions:** `Review` is on; two or more people changed the same words without having seen each other's change, and at least one of those changes is new to `ACT-1`.
+- **6. Main Success Flow:**
+  1. `ACT-1` opens the section's row in the digest (`UC-026`).
+  2. The system shows what the words were, what they are now, and each version with who wrote it (`FR-053`).
+  3. `ACT-1` chooses **Keep** beside one of them (`FR-054`).
+  4. The system writes that version, shows it in the open editor, and no longer asks. The choice reaches the others with the next sync.
+- **7. Alternate and Exception Flows:**
+  - `3a.` *Both can stay:* **Keep both** puts the versions one after the other.
+  - `3b.` *Everyone made the same change:* There is one version and **Keep one**.
+  - `3c.` *One person removed the words:* **Remove** takes them out; **Keep** leaves the changed version.
+  - `3d.` *A "not" came or went beside another change:* The sentence as it is comes first, and **Keep** leaves it.
+  - `3e.` *`ACT-1` corrects the words in the editor instead:* The clash ends as well.
+  - `3f.` *`ACT-1` marks the changes reviewed without choosing:* The text stays as it is, and `ACT-1` is not asked again.
+  - `4a.` *Someone changed the words in the meantime:* Nothing is written; the system says so and shows the present state.
+  - `4b.` *Someone else kept the same version before the two computers synced:* The words may be there twice. The review asks once more, with one version and **Keep one**.
+- **8. Postconditions:** The words are those `ACT-1` chose, or nothing has changed.
+- **9. Related FR and NFR:** `FR-053`, `FR-054`, `FR-021`, `FR-028`; `NFR-006`, `NFR-007`, `NFR-008`, `NFR-012`
+- **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
+- **11. Acceptance Criteria:** `AC-071`, `AC-072`
+- **12. Notes and Assumptions:** `UC-021` covers how the text itself converges; that is unchanged. In `SilentMerge` the same text results and nobody is asked.

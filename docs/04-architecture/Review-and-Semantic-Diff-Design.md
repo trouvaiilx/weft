@@ -2,7 +2,7 @@
 title: Review and Semantic Diff Design
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-21
+updated: 2026-12-23
 tags:
   - weft
   - stage-3
@@ -28,6 +28,7 @@ related:
   - "[[Synchronization-Design]]"
   - "[[Identity-and-Attribution]]"
   - "[[ADR-0011-Live-Collaboration-over-iroh]]"
+  - "[[ADR-0013-Clashing-Edits]]"
 ---
 
 # Review and Semantic Diff Design
@@ -113,6 +114,7 @@ sequenceDiagram
 | `SemanticFacet::Rescued` | `T_after.anomalies` contains `ChildRescued` for `node_id` (not identically present in `T_before.anomalies`). | `{ deleted_parent_id, rescued_parent_id }` (`FR-023`, `AC-023`). |
 | `SemanticFacet::CycleResolved` | `T_after.anomalies` contains `CycleBroken` for `node_id` (not identically present in `T_before.anomalies`). | `{ broken_parent_id, reassigned_parent_id }` (`FR-022`, `AC-022`). |
 | `is_compound_or_conflict: bool` (`CompoundConflict`) | `true` iff `facets.len() > 1`, OR `contributors.len() > 1`, OR `facets` contains `Rescued` / `CycleResolved`, OR Automerge holds conflicting multi-values / LWW-overridden concurrent writes on `node_id` inside $\Delta$. | Highlights multi-operation / multi-author nodes without flattening (`FR-028`, `AC-028`). |
+| `clashes: Vec<TextClash>` | Words in the body that several people changed without having seen each other's change, and nobody has settled (§2.7). Empty for most entries. | `Needs a choice` in place of `Conflict`; each version with who wrote it and a button that keeps it (`FR-053`, `FR-054`). |
 
 ### 2.2 Detailed `compute_digest` Algorithm Pseudocode
 
@@ -253,6 +255,28 @@ The digest algorithm is unchanged; what changed is when it runs.
 - **Checkpoint notes:** a checkpoint is a document change (`checkpoints` record, [[ADR-0004-Rationale-Batch-Metadata-Schema]]), so it reaches collaborators like any edit, and §2.3 attaches its note to the entries it spans; a note added after the edits it covers updates those entries on the next recompute. The live engine also sends a `Checkpoint` activity so collaborators get a notice with the note at once.
 - **On-demand sync, receiving side:** an inbound session that changed a document emits `weft://sync-applied`, and the app reloads the workspace (tree and digest) if that document is open (`FR-045`), which removes the need to sync back to see a peer's changes.
 - **SilentMerge:** no digest is computed; live editing, carets and presence are the same as in `Review` (`FR-031`, `NFR-012`).
+
+### 2.7 Clashing Edits (`FR-053`, `FR-054`, `2026-12-23`)
+
+Automerge keeps every character everyone typed, so two changes to one word can merge into something nobody wrote. `compute_digest` finds those places after it has built the entries ([[ADR-0013-Clashing-Edits]]):
+
+1. **Quick exit:** when no change in $\Delta$ joins branches and the target has one head, nothing can have missed anything (`clash::can_exist`).
+2. **Meetings:** the changes to each section's text are ordered by who had seen what. Latest changes of different actors that had not seen each other, and that the document now holds together, form a meeting; its base is the last state all of them started from.
+3. **Comparison:** each side is compared with the base by element id and widened to whole words. Edits of different sides on the same words give one `TextClash` with its kind, the words before and now, and the versions, sorted by text so that every copy lists them alike.
+4. **What is left out:** clashes that were there at `last_seen_heads`, words changed again since by someone who had every version, and clashes with a `settled:<id>` field on the section ([[Data-Model]]).
+
+```rust
+pub struct TextClash {
+    pub id: String,                   // the same on every copy
+    pub kind: ClashKind,              // Same, Number, Punctuation, Wording, Removed, Meaning
+    pub before: String,
+    pub now: String,
+    pub versions: Vec<ClashVersion>,  // { text, contributors, is_own }
+    pub both: Option<String>,         // the text of "Keep both", where that makes sense
+}
+```
+
+`settle_clash` finds the clash again at the current heads, writes the chosen version over exactly its words through the ordinary body write, sets the `settled:` field, and commits. If the clash is no longer there it writes nothing and returns an error the review shows. To keep long live sessions quick, meetings whose changes lie in sentences far apart are skipped without reading their text.
 
 ---
 

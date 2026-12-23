@@ -2,7 +2,7 @@
 title: Weft System Design Specification
 status: approved
 created: 2026-12-09
-updated: 2026-12-21
+updated: 2026-12-23
 tags:
   - fyp
   - weft
@@ -69,6 +69,7 @@ To design, implement, and evaluate an offline-first synchronization layer that g
   - *Amendment (`2026-12-21`, user decision, Stage 6f):* real-time presence and cursors, and in-app activity notices for live documents, are no longer non-goals; see §5.7a. Threaded comments, push notifications (outside the app) and binary/media attachments remain out of scope.
 - **Pre-merge gated review (PR-style branch blocking):** Incoming changes are not held in a pre-merge staging queue requiring per-op accept/reject before convergence. (`[User decision]`)
 - **Automated selective per-change revert:** Reverting individual historical operations via compensating CRDT ops is excluded and documented as future work due to concurrent structural-op dependencies. (`[User decision]`)
+  - *Amendment (`2026-12-23`, user decision):* keeping one of several versions of the same words, where people changed them at once, is allowed; see §5.4a.
 - **Automated intention inference:** The system never claims to infer *why* an author made an edit unless the author explicitly supplied an optional rationale note. (`Confirmed` / `[User decision]`)
 
 ### 2.3 Anti-Goals (Failure Conditions)
@@ -162,6 +163,12 @@ Three architectural approaches were evaluated during brainstorming:
 - **Continuous auto-commit & optional rationale ("why") (`[User decision]`):** Local edits auto-commit continuously (debounced) to Automerge for immediate offline durability. Authors may optionally invoke **"Checkpoint / Add rationale note"** to attach a short rationale note to their recent un-noted edit batch (exact Automerge commit-grouping/metadata mechanism finalized in Stage 3 ADR). The review UI displays the note when present and explicitly indicates when no rationale note was provided—never fabricating intent.
 - **Navigation & inspection:** Clicking a change entry navigates to the affected node in the document tree (or displays preserved tombstoned metadata/context when the node was deleted).
 - **No selective revert:** Per-change revert is out of scope (`[User decision]`).
+
+### 5.4a Amendment: Clashing Edits (`[User decision]`, `2026-12-23`)
+- **Decision:** Words that several people changed without seeing each other's change are found after the merge, by rules on words, numbers and marks, and shown in the review digest with every version. The user keeps one of them, or both. Nothing is merged, repaired or decided by itself, and no language model is involved.
+- **Boundary:** a choice concerns only words that clash and is an ordinary edit by the person who chose. Per-change revert, a gate before the merge and guessing at intent stay out of scope.
+- **Study:** clashes are part of the review digest, so `SilentMerge` does not show them; text, storage and sync are the same in both modes.
+- **Records:** [[Scope-and-Boundaries]] §3.3, [[ADR-0013-Clashing-Edits]].
 
 ### 5.5 Identity & Attribution (`[Agent call]`)
 - Each local installation configures a user-chosen `display_name` paired with a local Automerge `ActorId`.

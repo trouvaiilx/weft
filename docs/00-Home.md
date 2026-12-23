@@ -82,6 +82,7 @@ related:
   - "[[Versioning]]"
   - "[[ADR-0011-Live-Collaboration-over-iroh]]"
   - "[[ADR-0012-Split-View-Panes]]"
+  - "[[ADR-0013-Clashing-Edits]]"
   - "[[2026-12-21-stage-6f-live-collaboration]]"
 ---
 
@@ -125,12 +126,12 @@ related:
 | Note | Purpose | Status |
 |---|---|---|
 | [[Requirements-Overview]] | Taxonomy, MoSCoW rules, release tiers (`MVP` vs. `Evaluation / Extended`), epistemic governance, and `Out of scope` exclusions | `Proposed` |
-| [[Functional-Requirements]] | 52 atomic testable functional requirements (`FR-001`..`FR-052`; 10 `Approved`, 42 `Proposed`; 27 `Must`, 21 `Should`, 4 `Could`; `FR-033`/`FR-034` added in Stage 6d, `FR-035`/`FR-036` in Stage 6e, `FR-037`..`FR-046` in Stage 6f, `FR-047`..`FR-052` with the interface overhaul) | `Proposed` |
+| [[Functional-Requirements]] | 54 atomic testable functional requirements (`FR-001`..`FR-054`; 10 `Approved`, 44 `Proposed`; 27 `Must`, 23 `Should`, 4 `Could`; `FR-033`/`FR-034` added in Stage 6d, `FR-035`/`FR-036` in Stage 6e, `FR-037`..`FR-046` in Stage 6f, `FR-047`..`FR-052` with the interface overhaul, `FR-053`/`FR-054` on `2026-12-23`) | `Proposed` |
 | [[Non-Functional-Requirements]] | 15 verifiable quality attributes (`NFR-001`..`NFR-015`; 4 `Approved`, 11 `Proposed`; 9 `Must`, 6 `Should`; `NFR-013`..`NFR-015` added in Stage 6f) | `Proposed` |
-| [[Acceptance-Criteria]] | 70 `Given / When / Then` observable pass/fail criteria (`AC-001`..`AC-070`) verifying `FR-001`..`FR-052` and `NFR-001`..`NFR-015` | `Proposed` |
-| [[Use-Case-Catalogue]] | 54 distinct actor-goal use cases (`UC-001`..`UC-054`; 5 `Approved`, 49 `Proposed`) across 9 domains with all 12 fields | `Proposed` |
-| [[Use-Case-Diagram]] | Obsidian Mermaid system-boundary diagram (`ACT-1`..`ACT-5`, `UC-001`..`UC-054`), `includes`/`extends` graph, and UML limitation note | `Proposed` |
-| [[Requirements-Traceability-Matrix]] | End-to-end `OBJ-1..7 -> ACT-1..5 -> UC-001..054 -> FR/NFR -> AC-001..070 -> ADR-0002..0012 -> TEST-001..074 -> Eval` matrix and Stage 0–5 audit (extended for Stages 6d, 6e and 6f) | `Proposed` |
+| [[Acceptance-Criteria]] | 72 `Given / When / Then` observable pass/fail criteria (`AC-001`..`AC-072`) verifying `FR-001`..`FR-054` and `NFR-001`..`NFR-015` | `Proposed` |
+| [[Use-Case-Catalogue]] | 55 distinct actor-goal use cases (`UC-001`..`UC-055`; 5 `Approved`, 50 `Proposed`) across 10 domains with all 12 fields | `Proposed` |
+| [[Use-Case-Diagram]] | Obsidian Mermaid system-boundary diagram (`ACT-1`..`ACT-5`, `UC-001`..`UC-055`), `includes`/`extends` graph, and UML limitation note | `Proposed` |
+| [[Requirements-Traceability-Matrix]] | End-to-end `OBJ-1..7 -> ACT-1..5 -> UC-001..055 -> FR/NFR -> AC-001..072 -> ADR-0002..0013 -> TEST-001..075 -> Eval` matrix and Stage 0–5 audit (extended for Stages 6d, 6e and 6f) | `Proposed` |
 
 ---
 
@@ -158,6 +159,7 @@ related:
 | [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] | Stage 6e: TipTap `3.35.3` on ProseMirror for the section body; native rich text as Automerge `0.12.0` marks and block markers in the same `Text`, written only once a body is first formatted; plain projection for find, excerpts and review; formatting changes reviewed as part of `edit`; links open in the system browser through the Tauri Opener plugin | `Proposed` |
 | [[ADR-0011-Live-Collaboration-over-iroh]] | Stage 6f: opt-in live documents over iroh `1.7.0` (LAN, hole-punched internet path or encrypted relay); invite codes with a per-connection room proof; full-mesh links running Automerge sync continuously with heads announcements; presence, carets that fade when idle, follow and notices; base-aware body writes; refresh after an inbound on-demand sync | `Proposed` |
 | [[ADR-0012-Split-View-Panes]] | Split view: a binary split tree as plain data, panes as flat positioned siblings so editors never remount, view state per pane and document state shared, the read-only `get_document_view` command, one digest width, layout kept per installation | `Proposed` |
+| [[ADR-0013-Clashing-Edits]] | Clashing edits: words several people changed at once are found from the history after the merge, shown with every version in the review digest, and settled only by a person; whole words in the live merge | `Proposed` |
 
 *(Empirical Stage 3c Throwaway Spike: `spikes/move-tree-spike/` — `cargo test` passed `5/5` including 256-case 3-replica `proptest`, with zero `clippy` warnings.)*
 
@@ -178,7 +180,7 @@ related:
 
 | Note | Purpose | Status |
 |---|---|---|
-| [[Test-Strategy]] | Five-tier verification pyramid, workspace quality gates, and complete `TEST-001`..`TEST-074` matrix covering 100% of `FR-001`..`FR-052`, `NFR-001`..`NFR-015`, and `AC-001`..`AC-070` | `Proposed` |
+| [[Test-Strategy]] | Five-tier verification pyramid, workspace quality gates, and complete `TEST-001`..`TEST-075` matrix covering 100% of `FR-001`..`FR-054`, `NFR-001`..`NFR-015`, and `AC-001`..`AC-072` | `Proposed` |
 | [[Correctness-Evaluation]] | `proptest 1.12.0` 10-action state-machine generators (`Add`..`InterruptedSync`, `RenameDocument` added in Stage 6d), symbolic shrinking, fixed-seed replay, 6 structural invariants, and diff/attribution oracles | `Proposed` |
 | [[Performance-Evaluation]] | `criterion 0.8.2` 3x3 graduated benchmark matrix (`50 / 500 / 2,000` nodes × `100 / 1,000 / 10,000` changes), Track A CPU vs. Track B LAN transport separation, isolated RSS/disk probes, and zero fabricated cutoffs | `Proposed` |
 | [[Diff-Accuracy-Evaluation]] | Authored ground-truth corpus (`Categories A–F`), multi-label `(NodeId, FacetLabel)` precision/recall/F1 matching rules, and explicit ambiguity taxonomy | `Proposed` |
@@ -192,7 +194,7 @@ related:
 | Note | Purpose | Status |
 |---|---|---|
 | [[Development-Log]] | Stage 6a (`weft-core` & `weft-eval`), Stage 6b (`weft-sync`), Stage 6c (`apps/desktop`), Stage 6d (document rename & local delete) and Stage 6e (rich section text, built on its branch) implementation history, commit mapping, and verified Rust/frontend/Impeccable gate outputs (`Cargo.lock` & `apps/desktop/pnpm-lock.yaml` pins) | `Active` |
-| [[Versioning]] | One version for the codebase (`0.2.0`): where it is written, who reads it, when it changes, and the format numbers that are separate from it | `Active` |
+| [[Versioning]] | One version for the codebase (`0.3.0`): where it is written, who reads it, when it changes, and the format numbers that are separate from it | `Active` |
 | [[Known-Limitations]] | Confirmed Stage 6a–6c implementation boundaries (`automerge 0.12.0` timestamps, `W_2000_*` snapshot lookup, `ASM-02` `ws://`, `ASM-05` mDNS fallback, `inbound:{ip}` keying, Windows-only desktop verification, and `window.__TAURI_INTERNALS__` preview fallback) and pending Stage 7 scope | `Active` |
 
 ---
@@ -229,8 +231,9 @@ related:
 - **Review Digest List, Checkpoint Confirmation & Pinned Documents (Completed, merged via PR #8, `bf4cb04`):** the review digest reads as a list of two-line rows that open in place, the drawer can be resized like the sidebar and collapses from its top-left button, `Checkpoint saved` pops in and fades after `2.6s`, and documents can be pinned into their own group at the top of the sidebar. All gates pass at `7a6ef26` (`103` Rust tests, `52` Vitest tests, Impeccable `[]`, 21st `check` `0`), recorded in [[Development-Log]] §8.4; `7a6ef26` is the new frozen Stage 6 code baseline.
 - **Stage 6e (Completed, merged via PR #9, `c0c76bf`; baseline `eea6e52`):** Rich section text (`FR-035`, `FR-036`, `WBS-5.7`, `M7a.2`), per [[2026-12-21-stage-6e-prosemirror-editor]] and [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]. By the user's dated decision of `2026-12-21`, the rich-text non-goal is amended ([[Scope-and-Boundaries]] §3.1): Phase A swaps the body `<textarea>` for a TipTap editor over the same plain text; Phase C stores formatting as Automerge marks and blocks, reviewed as part of `edit`. Each task is committed on the branch; nothing is pushed or merged until the user says so.
 - **Stage 6f (Merged via PR #10, `595fb17`; baseline `55b2468` with the visible Join button; two-computer check pending):** Live collaboration (`FR-037`..`FR-046`, `NFR-013`..`NFR-015`, `WBS-5.8`, `M7a.3`), per [[2026-12-21-stage-6f-live-collaboration]] and [[ADR-0011-Live-Collaboration-over-iroh]]. By the user's decisions of `2026-12-21`: iroh peer-to-peer, live opt-in per document with on-demand sync unchanged, invite codes for everyone, and carets, presence, follow, notices and connection details. The reported digest bug is fixed at its three root causes. Gates pass at `55b2468`, the frozen baseline, which adds a visible Join button for invite codes ([[Development-Log]] §8.7) to the merged `7669ccf`; the user's first test with another person (`2026-12-22`) led to fixes for leaving and returning live, replaced codes and an editor crash ([[Development-Log]] §8.8), which pass the gates, are committed, and wait to be recorded as the new baseline; the full manual two-computer check remains.
-- **Interface Overhaul and Split View (`2026-12-22`, on `ui-overhaul-split-view`, not merged):** one design system for type, colour, spacing and layers; a shell without a title bar, with a collapsible sidebar and Settings at its foot; every dialog, menu and panel refined onto it; and up to four independent panes (`FR-047`, `UC-052`, `AC-065`), per [[2026-12-22-ui-overhaul-split-view]] and [[ADR-0012-Split-View-Panes]], recorded in [[Development-Log]] §8.11. After trying it the user asked for nine changes, among them a home page, changes marked in the section, delete buttons that fill, full screen and a page of keyboard shortcuts (`FR-048`..`FR-052`, §8.12), and then for a plainer home page and About page and one version for the codebase, `0.2.0` (§8.13, [[Versioning]]). The frozen baseline is unchanged.
-- **Licence and Repository Files (`2026-12-23`, on `license-and-repo-files`, which continues `ui-overhaul-split-view`, not merged):** Weft is under the PolyForm Noncommercial License 1.0.0, by the user's decision; the bundled fonts keep the SIL Open Font License 1.1, listed in `THIRD-PARTY-NOTICES.md` and shown in the app. The repository gained contributing, conduct and security notes, issue and pull request forms, and checks that run on GitHub. Recorded in [[Development-Log]] §8.14 and [[Known-Limitations]] §21.
+- **Interface Overhaul and Split View (`2026-12-22`, merged via PR #13, `7532129`):** one design system for type, colour, spacing and layers; a shell without a title bar, with a collapsible sidebar and Settings at its foot; every dialog, menu and panel refined onto it; and up to four independent panes (`FR-047`, `UC-052`, `AC-065`), per [[2026-12-22-ui-overhaul-split-view]] and [[ADR-0012-Split-View-Panes]], recorded in [[Development-Log]] §8.11. After trying it the user asked for nine changes, among them a home page, changes marked in the section, delete buttons that fill, full screen and a page of keyboard shortcuts (`FR-048`..`FR-052`, §8.12), and then for a plainer home page and About page and one version for the codebase, `0.2.0` (§8.13, [[Versioning]]). The frozen baseline is unchanged.
+- **Licence and Repository Files (`2026-12-23`, merged via PR #13, `7532129`):** Weft is under the PolyForm Noncommercial License 1.0.0, by the user's decision; the bundled fonts keep the SIL Open Font License 1.1, listed in `THIRD-PARTY-NOTICES.md` and shown in the app. The repository gained contributing, conduct and security notes, issue and pull request forms, and checks that run on GitHub. Recorded in [[Development-Log]] §8.14 and [[Known-Limitations]] §21.
+- **Clashing Edits (`2026-12-23`, on `clashing-edits`, not merged):** the review digest finds words that several people changed at once, shows every version and lets the user keep one (`FR-053`, `FR-054`, `UC-055`), per [[ADR-0013-Clashing-Edits]] and the scope amendment in [[Scope-and-Boundaries]] §3.3; the live merge keeps words whole. The diff-accuracy corpus has `41` scenarios with Category I. Version `0.3.0`. Recorded in [[Development-Log]] §8.15 and [[Known-Limitations]] §22. The frozen baseline is unchanged until the user records a new one.
 - **Next Up:** The manual two-computer check of Stage 6f, on one LAN and across networks, is to be run and recorded. Further polish as the user directs. Stage 7 starts only after the user says everything is polished, with [[Evaluation-Results]] strictly `Pending Stage 7 Execution`.
 
 ### Stage 0 Exit-Criteria Checklist
