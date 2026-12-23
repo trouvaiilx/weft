@@ -469,6 +469,24 @@ On `ui-overhaul-split-view`, after §8.12. The user asked for smaller things aft
 
 **Baseline:** unchanged, `55b2468`.
 
+### 8.14 Licence and Repository Files (`2026-12-23`)
+
+On `license-and-repo-files`, which continues `ui-overhaul-split-view`. The repository was public without a licence, which let nobody use it; the user chose PolyForm Noncommercial.
+
+| Commit | Scope |
+|---|---|
+| `d8ced01` | **PolyForm Noncommercial License 1.0.0:** `LICENSE.md` is the official text, compared with the PolyForm project's own copy, behind a `Required Notice` for "The Weft Authors". Every package names it (`PolyForm-Noncommercial-1.0.0`). **Fonts:** `THIRD-PARTY-NOTICES.md` has each font's copyright, source and the SIL Open Font License 1.1. **In the app:** About links to Weft's licence and shows each font's. Both files go beside the program when it is built. |
+| `f6c9a24` | **Checks on GitHub** for pull requests and `main`, and the two racing tests of §8.13 made steady. |
+| `1e6cca9` | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` (Contributor Covenant 2.0), `SECURITY.md`, two issue forms and a pull request template. |
+
+**Where the fonts came from** was not written down when they were added. Their hashes match the files of Fontsource's packages (`5.3.2` for Inter, `5.3.1` for the others), so Weft ships them unchanged. That matters for OpenDyslexic, whose name is reserved: Weft must not change those files and keep the name.
+
+**Can the dependencies be used this way?** Yes. The `666` crates that any part of the workspace can use, on any system, and the `61` npm packages the app needs are under permissive licences, except five crates under the Mozilla Public License 2.0, which Tauri brings in and which are used unchanged.
+
+**Gates (`2026-12-23`, `Confirmed`):** at `f6c9a24`, `cargo fmt --all -- --check` exit `0`; `cargo clippy --workspace --all-targets --locked -- -D warnings` exit `0`; `cargo test --workspace --locked` exit `0`, `196` passed, `0` failed; `typecheck` exit `0`; every frontend test file `227` passed, `0` failed (`+1`); `vite build` exit `0`. The debug build puts `LICENSE.md` and `THIRD-PARTY-NOTICES.md` beside `weft-desktop.exe`, whose file properties name the copyright. No installer was built.
+
+**Baseline:** unchanged, `55b2468`.
+
 ---
 
 ## 9. Pending Work Beyond Stage 6d (Stage 7)
@@ -477,7 +495,7 @@ On `ui-overhaul-split-view`, after §8.12. The user asked for smaller things aft
 
 - **Live collaboration (Stage 6f, §8.6):** built before Stage 7 by user decision (`2026-12-21`) and committed as `7669ccf`, followed by the visible Join button `55b2468` (§8.7), the frozen baseline. The user's first test with another person led to the fixes in §8.8, the crash hazard found then is fixed in §8.9, and the same fault after a delete in §8.10; all three need a new recorded baseline. The manual two-computer check is still to be run in full.
 
-- **Interface overhaul and split view (§8.11 to §8.13):** on `ui-overhaul-split-view`, for the user to try and merge. The desktop window is still to be checked, on Windows and on macOS, and it needs a new recorded baseline.
+- **Interface overhaul and split view (§8.11 to §8.14):** on `ui-overhaul-split-view`, for the user to try and merge. The desktop window is still to be checked, on Windows and on macOS, and it needs a new recorded baseline.
 
 - **Document rename & delete:** moved ahead of Stage 7 by user decision (`2026-12-17`) and built as Stage 6d (§7), which re-recorded the frozen Stage 6 code baseline as `86b547b`. Stage 7 starts only after the user says everything is polished.
 
