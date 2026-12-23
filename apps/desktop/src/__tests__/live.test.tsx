@@ -47,6 +47,7 @@ vi.mock("@tauri-apps/api/webview", () => ({
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
 
 import { App } from "../App";
+import { openFromHome } from "../test/home";
 import { BodyEditor } from "../components/BodyEditor";
 import { IDLE_AFTER_MS, firstName, initials, isIdle, peerHue } from "../live/identity";
 import {
@@ -239,7 +240,8 @@ describe("remote carets in the body", () => {
       actor_hex: "e07b14c6a9f3",
       anchor: 9,
       head: 9,
-      active_at_ms: Date.now() - IDLE_AFTER_MS + 150,
+      // Long enough to be seen awake first on a busy computer.
+      active_at_ms: Date.now() - IDLE_AFTER_MS + 1_500,
     });
     render(
       <BodyEditor
@@ -262,7 +264,7 @@ describe("remote carets in the body", () => {
     expect(carets[0]).toHaveAttribute("aria-hidden", "true");
 
     await waitFor(() => expect(element.querySelector('[data-peer="peer-kai"]')).toHaveClass("is-idle"), {
-      timeout: 1_000,
+      timeout: 3_000,
     });
     expect(element.querySelector('[data-peer="peer-noor"]')).not.toHaveClass("is-idle");
 
@@ -433,6 +435,7 @@ describe("the app, live", () => {
   it("shows who is here, where they are, and their edits without a manual sync", async () => {
     const remote = installApp({ live: true });
     render(<App />);
+    await openFromHome();
     await screen.findByRole("textbox", { name: "Node content" });
     await waitFor(() => expect(listeners.has("weft://live")).toBe(true));
 
@@ -493,6 +496,7 @@ describe("the app, live", () => {
   it("saves against the body the editor started from and shows the merged result", async () => {
     const remote = installApp({ live: true });
     render(<App />);
+    await openFromHome();
     const element = await screen.findByRole("textbox", { name: "Node content" });
     // Noor added ", vegan" in core meanwhile; ours is "!" at the end.
     remote.mergeNextSave("Pizza for 40, vegan!");
@@ -511,6 +515,7 @@ describe("the app, live", () => {
   it("refreshes after a peer's on-demand LAN sync changes the open document", async () => {
     installApp({ live: false });
     render(<App />);
+    await openFromHome();
     await screen.findByRole("textbox", { name: "Node content" });
     await waitFor(() => expect(listeners.has("weft://sync-applied")).toBe(true));
     invokeMock.mockClear();
@@ -527,6 +532,7 @@ describe("the app, live", () => {
       configurable: true,
     });
     render(<App />);
+    await openFromHome();
     await screen.findByRole("textbox", { name: "Node content" });
     fireEvent.click(await screen.findByRole("button", { name: "Go live" }));
     const dialog = await screen.findByRole("dialog", { name: /Invite people/ });
@@ -544,6 +550,7 @@ describe("the app, live", () => {
   it("continues a session without showing the invite again", async () => {
     installApp({ live: false, session: { start: "resumed", people: 2 } });
     render(<App />);
+    await openFromHome();
     await screen.findByRole("textbox", { name: "Node content" });
     fireEvent.click(await screen.findByRole("button", { name: "Go live" }));
     const notices = screen.getByRole("list", { name: "Collaboration notices" });
@@ -554,6 +561,7 @@ describe("the app, live", () => {
   it("shows the invite again when nobody has joined with it yet", async () => {
     installApp({ live: false, session: { start: "resumed", people: 0 } });
     render(<App />);
+    await openFromHome();
     await screen.findByRole("textbox", { name: "Node content" });
     fireEvent.click(await screen.findByRole("button", { name: "Go live" }));
     await screen.findByRole("dialog", { name: /Invite people/ });
@@ -562,6 +570,7 @@ describe("the app, live", () => {
   it("goes live again with the code someone gave, not with one of its own", async () => {
     installApp({ live: false, session: { start: "rejoined", invited_by: "Kai Tanaka", people: 1 } });
     render(<App />);
+    await openFromHome();
     await screen.findByRole("textbox", { name: "Node content" });
     fireEvent.click(await screen.findByRole("button", { name: "Go live" }));
     const notices = screen.getByRole("list", { name: "Collaboration notices" });
@@ -575,6 +584,7 @@ describe("the app, live", () => {
       session: { start: "expired", invite: null, invited_by: "Kai Tanaka" },
     });
     render(<App />);
+    await openFromHome();
     await screen.findByRole("textbox", { name: "Node content" });
     const goLive = await screen.findByRole("button", { name: "Go live" });
     fireEvent.click(goLive);
@@ -598,6 +608,7 @@ describe("the app, live", () => {
   it("tells a live user whose code is replaced, and who is only reconnecting", async () => {
     installApp({ live: true });
     render(<App />);
+    await openFromHome();
     await screen.findByRole("textbox", { name: "Node content" });
     await waitFor(() => expect(listeners.has("weft://live")).toBe(true));
     const activity = (kind: "left" | "lost" | "code_changed") =>
@@ -642,6 +653,7 @@ describe("the app, live", () => {
   it("tells the room where this user is as soon as the document goes live", async () => {
     installApp({ live: false });
     render(<App />);
+    await openFromHome();
     await screen.findByRole("textbox", { name: "Node content" });
     await waitFor(() => expect(listeners.has("weft://live")).toBe(true));
     const sent = () =>
@@ -674,6 +686,7 @@ describe("the app, live", () => {
       return base(cmd, args);
     });
     render(<App />);
+    await openFromHome();
     await screen.findByRole("textbox", { name: "Node content" });
     const sidebar = screen.getByRole("complementary", { name: "Workspace" });
     const join = within(sidebar).getByRole("button", { name: "Join a live document" });

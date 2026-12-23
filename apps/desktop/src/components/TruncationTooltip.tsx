@@ -2,19 +2,24 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 /**
- * Full text for titles cut off with an ellipsis.
+ * The app's one tooltip: names for icon-only controls, and full text for titles
+ * that are cut off.
  *
- * Markup opts in with three attributes, so rows keep their own structure:
+ * A control opts in with `data-tooltip` (its name) and, when it has a shortcut,
+ * `data-tooltip-keys`. `data-tooltip-side="right"` puts it beside the control,
+ * as in the collapsed sidebar; the default is centred below.
+ *
+ * A title opts in with three attributes, so rows keep their own structure:
  * - `data-truncate` on the element that truncates (its text is what is shown,
  *   or `data-truncate-text` when the visible text is not the whole of it);
  * - `data-truncate-anchor` on the row the pill sits beside (defaults to the
  *   truncating element itself), with `data-truncate-placement="bottom"` for
- *   inline text such as the title bar and breadcrumb;
+ *   inline text such as the path in a pane header;
  * - `data-truncate-host` on whatever takes keyboard focus for that row, when it
  *   is not the truncating element (a tree item, a row button, a checkbox).
  *
- * The pill appears after a short delay on hover or keyboard focus, only when
- * the text really is cut off (`scrollWidth > clientWidth`). Once one is open,
+ * The pill appears after a short delay on hover or keyboard focus; for a title,
+ * only when the text really is cut off (`scrollWidth > clientWidth`). Once one is open,
  * moving to the next row shows the next at once. It can be hovered, and it
  * closes on a key (Escape keeps it away until the pointer or focus moves on),
  * scroll, a press, or when the pointer or focus moves on. It never shows over
@@ -22,8 +27,8 @@ import { createPortal } from "react-dom";
  * an expanded tree row is not a popup, so its titles still get the pill.
  * It enters from the side it opens on, even when the last pill opened on
  * another side.
- * The full title is already each row's accessible name, so the pill is a
- * visual aid and stays out of the accessibility tree.
+ * The control's `aria-label`, or the row's full title, is already its accessible
+ * name, so the pill is a visual aid and stays out of the accessibility tree.
  */
 
 const SHOW_DELAY_MS = 400;
@@ -39,17 +44,21 @@ type Side = "right" | "left" | "bottom" | "top";
 interface Target {
   text: HTMLElement;
   anchor: HTMLElement;
+  /** Names a control, so it shows whether or not any text is cut off. */
+  names?: boolean;
 }
 
 interface TipState {
   label: string;
+  keys: string | null;
   anchor: HTMLElement;
   placement: "right" | "bottom";
+  centred: boolean;
 }
 
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
 
-/** True when the element's text overflows its box (the ellipsis is showing). */
+/** True when the element's text overflows its box (its end has faded out). */
 export function isTextTruncated(el: HTMLElement): boolean {
   return el.scrollWidth - el.clientWidth > 1;
 }
@@ -60,10 +69,16 @@ function resolveText(text: HTMLElement | null): Target | null {
   return { text, anchor };
 }
 
+/** Whether there is anything to say: a control's name, or a title that is cut off. */
+function hasSomethingToShow(target: Target): boolean {
+  return target.names || isTextTruncated(target.text);
+}
+
 function targetFromPointer(node: EventTarget | null): Target | null {
   if (!(node instanceof Element)) return null;
-  const hit = node.closest<HTMLElement>("[data-truncate], [data-truncate-anchor]");
+  const hit = node.closest<HTMLElement>("[data-tooltip], [data-truncate], [data-truncate-anchor]");
   if (!hit) return null;
+  if (hit.dataset.tooltip) return { text: hit, anchor: hit, names: true };
   return resolveText(
     hit.matches("[data-truncate]") ? hit : hit.querySelector<HTMLElement>("[data-truncate]")
   );
@@ -71,6 +86,7 @@ function targetFromPointer(node: EventTarget | null): Target | null {
 
 function targetFromFocus(node: EventTarget | null): Target | null {
   if (!(node instanceof HTMLElement)) return null;
+  if (node.dataset.tooltip) return { text: node, anchor: node, names: true };
   if (node.matches("[data-truncate]")) return resolveText(node);
   if (!node.matches("[data-truncate-host]")) return null;
   return resolveText(
@@ -89,10 +105,11 @@ function isKeyboardFocus(el: HTMLElement): boolean {
 }
 
 function labelOf(text: HTMLElement): string {
-  return (text.dataset.truncateText || text.textContent || "").trim();
+  return (text.dataset.tooltip || text.dataset.truncateText || text.textContent || "").trim();
 }
 
 function placementOf(target: Target): "right" | "bottom" {
+  if (target.names) return target.text.dataset.tooltipSide === "right" ? "right" : "bottom";
   const value =
     target.text.dataset.truncatePlacement ?? target.anchor.dataset.truncatePlacement;
   return value === "bottom" ? "bottom" : "right";
@@ -102,7 +119,8 @@ function computePosition(
   anchor: DOMRect,
   width: number,
   height: number,
-  placement: "right" | "bottom"
+  placement: "right" | "bottom",
+  centred: boolean
 ): { left: number; top: number; side: Side } {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
@@ -121,11 +139,12 @@ function computePosition(
     }
   }
   const below = anchor.bottom + GAP / 2;
+  const left = clampX(centred ? anchor.left + anchor.width / 2 - width / 2 : anchor.left);
   if (below + height <= vh - VIEWPORT_MARGIN) {
-    return { left: clampX(anchor.left), top: below, side: "bottom" };
+    return { left, top: below, side: "bottom" };
   }
   return {
-    left: clampX(anchor.left),
+    left,
     top: Math.max(VIEWPORT_MARGIN, anchor.top - GAP / 2 - height),
     side: "top",
   };
@@ -145,7 +164,13 @@ export function TruncationTooltip() {
     const el = tipRef.current;
     if (!tip || !el) return;
     const rect = tip.anchor.getBoundingClientRect();
-    const next = computePosition(rect, el.offsetWidth, el.offsetHeight, tip.placement);
+    const next = computePosition(
+      rect,
+      el.offsetWidth,
+      el.offsetHeight,
+      tip.placement,
+      tip.centred
+    );
     // A closed pill rests offset towards its last side. Opening on a new side
     // would slide in from that old offset, so jump to the new side's resting
     // offset first (no transition, then a forced style flush).
@@ -194,13 +219,19 @@ export function TruncationTooltip() {
       const popupOpen =
         target.text.closest('[aria-haspopup]:not([aria-haspopup="false"])[aria-expanded="true"]') !==
         null;
-      if (popupOpen || !target.text.isConnected || !isTextTruncated(target.text)) {
+      if (popupOpen || !target.text.isConnected || !hasSomethingToShow(target)) {
         hide();
         return;
       }
       isOpen = true;
       openAfterMeasureRef.current = true;
-      setTip({ label: labelOf(target.text), anchor: target.anchor, placement: placementOf(target) });
+      setTip({
+        label: labelOf(target.text),
+        keys: (target.names && target.text.dataset.tooltipKeys) || null,
+        anchor: target.anchor,
+        placement: placementOf(target),
+        centred: target.names ?? false,
+      });
     };
 
     const consider = (target: Target | null) => {
@@ -221,7 +252,7 @@ export function TruncationTooltip() {
       }
       clearTimers();
       current = target;
-      if (!isTextTruncated(target.text)) {
+      if (!hasSomethingToShow(target)) {
         if (isOpen) hide();
         current = target;
         return;
@@ -317,6 +348,7 @@ export function TruncationTooltip() {
       style={position ? { left: position.left, top: position.top } : undefined}
     >
       {tip?.label}
+      {tip?.keys && <kbd className="truncation-tooltip-keys">{tip.keys}</kbd>}
     </div>,
     document.body
   );

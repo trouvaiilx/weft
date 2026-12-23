@@ -2,7 +2,7 @@
 title: Definition of Done
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-21
+updated: 2026-12-23
 tags:
   - weft
   - stage-4
@@ -63,6 +63,9 @@ No work package in [[Work-Breakdown-Structure]] or milestone in [[Milestones-and
 - [ ] **Offline-Safe Live Tests (`NFR-013`, Stage 6f):** Live collaboration tests run on loopback with relays disabled, so the test gate never needs internet access; cross-network behaviour is checked manually and recorded in [[Development-Log]].
 - [ ] **Crash-Safe Persistence (`NFR-004`, `AC-014`):** Atomic temp-write, `sync_all()`, Windows-safe rename retries, and strict flush order (`doc.automerge` before `sync_states/<peer>.bin`) verified against simulated mid-write faults.
 - [ ] **Git Hygiene:** Clean incremental commit with passing verification commands recorded; build artifacts excluded by `.gitignore`.
+- [ ] **Checks on GitHub:** `.github/workflows/checks.yml` passes on the pull request. It runs the Rust and frontend gates; what it cannot see (the desktop window, macOS, two computers) is still tried by hand and recorded.
+- [ ] **Others' work:** A new font, icon or library has a licence Weft can use, and fonts and icons are added to `THIRD-PARTY-NOTICES.md`.
+- [ ] **Version:** A pull request that changes the app raises the version once, as [[Versioning]] says, and adds to `CHANGELOG.md`.
 
 ---
 
@@ -92,4 +95,4 @@ No work package in [[Work-Breakdown-Structure]] or milestone in [[Milestones-and
 - [ ] **Graduated Performance (`NFR-005`):** All 9 points of the graduated benchmark matrix (`50 / 500 / 2,000` nodes × `100 / 1,000 / 10,000` changes) execute via `criterion` plus RSS and storage-size measurements on documented hardware/OS, with zero extrapolated numbers.
 - [ ] **Diff Accuracy (`NFR-006`):** Ground-truth corpus oracle evaluates precision, recall, and F1 across all five operations and compound/multi-author conflicts, logging raw confusion counts alongside aggregate scores.
 - [ ] **Usability Study (`NFR-012`, `ASM-04`):** Counterbalanced within-subjects comparison (`Review` vs. `SilentMerge`) completes under approved ethics protocol (`OQ-05`) with anonymized aggregate timing, accuracy, and participant feedback recorded honestly.
-- [ ] **Synthesis & Traceability Closure (`OBJ-7`):** [[Requirements-Traceability-Matrix]] links every `OBJ-1`..`OBJ-7`, `FR-001`..`FR-046`, and `NFR-001`..`NFR-015` to observed verification artifacts; design trade-offs and trust limitations (`ASM-02`) are documented in the BIT304 final report (`OQ-05` template).
+- [ ] **Synthesis & Traceability Closure (`OBJ-7`):** [[Requirements-Traceability-Matrix]] links every `OBJ-1`..`OBJ-7`, `FR-001`..`FR-052`, and `NFR-001`..`NFR-015` to observed verification artifacts; design trade-offs and trust limitations (`ASM-02`) are documented in the BIT304 final report (`OQ-05` template).

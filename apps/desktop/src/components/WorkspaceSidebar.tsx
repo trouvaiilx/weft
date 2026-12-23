@@ -2,18 +2,24 @@ import {
   useEffect,
   useRef,
   useState,
+  type ButtonHTMLAttributes,
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
+  ArrowLeft,
+  ArrowRight,
   ChevronsDownUp,
   ChevronsUpDown,
   FileInput,
   FileOutput,
   FilePlus2,
   FileText,
+  Files,
   ListPlus,
+  ListTree,
   MoreHorizontal,
   Network,
   PanelLeft,
@@ -22,33 +28,62 @@ import {
   PinOff,
   Plus,
   Radio,
+  Settings,
   Square,
+  SquarePen,
   Trash2,
   UserPlus,
   Users,
+  type LucideIcon,
 } from "lucide-react";
 import { getErrorMessage } from "../api/weftClient";
 import { splitPinnedDocuments } from "../pinnedDocuments";
+import {
+  BACK_SHORTCUT,
+  FORWARD_SHORTCUT,
+  IMPORT_SHORTCUT,
+  NEW_DOCUMENT_SHORTCUT,
+  SETTINGS_SHORTCUT,
+  SIDEBAR_SHORTCUT,
+} from "../shortcuts";
+import { useDragRegion } from "../useAppWindow";
 import type {
   DocumentId,
   DocumentSummary,
+  LocalProfile,
   NodeId,
   ProjectedTree,
   SemanticFacet,
   StudyMode,
 } from "../types/ipc";
 import {
+  ariaShortcut,
+  formatShortcut,
   isMacPlatform,
   menuPositionFromEvent,
   useContextMenu,
   type MenuEntry,
 } from "./ContextMenu";
 import { LiveDocMark } from "../live/LiveUi";
+import { initials, peerStyle } from "../live/identity";
 import { liveStore } from "../live/liveStore";
 import { DocumentTree } from "./DocumentTree";
+import type { PaneTarget } from "../panes/workspace";
 import { buildSectionMenu, type SectionMenuActions } from "./sectionMenu";
 
 interface WorkspaceSidebarProps {
+  /** Down to a rail of icons. */
+  collapsed: boolean;
+  onToggleCollapsed: () => void;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  onGoBack: () => void;
+  onGoForward: () => void;
+  localProfile: LocalProfile | null;
+  settingsOpen: boolean;
+  onToggleSettings: () => void;
+  /** Items for a right-click on the top row, which drags the window. */
+  getWindowMenu: () => MenuEntry[];
   documents: DocumentSummary[];
   /** Documents pinned to the top of the list, on this device. */
   pinnedDocIds: readonly DocumentId[];
@@ -56,12 +91,18 @@ interface WorkspaceSidebarProps {
   activeDocId: DocumentId | null;
   projectedTree: ProjectedTree | null;
   selectedNodeId: NodeId | null;
-  expandedNodeIds: Set<NodeId>;
+  expandedNodeIds: ReadonlySet<NodeId>;
   onToggleExpandNode: (nodeId: NodeId) => void;
   onSetExpandNode: (nodeId: NodeId, expanded: boolean) => void;
   onSelectNode: (nodeId: NodeId) => void;
-  onCreateDocument: (title: string) => Promise<void>;
-  onOpenDocument: (docId: DocumentId) => Promise<void>;
+  /** The home page is showing, which is where New document leads. */
+  atHome: boolean;
+  onNewDocument: () => void;
+  onOpenDocument: (docId: DocumentId) => void;
+  /** "Open in Split View" for a document, or a section of the open one. */
+  getSplitEntry: (target: PaneTarget) => MenuEntry;
+  /** A press on a row, which may become a drag into the editor area. */
+  onDragRow: (event: ReactPointerEvent<HTMLElement>, target: PaneTarget, title: string) => void;
   /** Saves a new document title; rejects with an `IpcError` the inline form shows. */
   onRenameDocument: (docId: DocumentId, title: string) => Promise<void>;
   /** Opens the delete confirmation; focus returns to `returnFocus` if it is cancelled. */
@@ -80,8 +121,32 @@ interface WorkspaceSidebarProps {
   sectionMenuActions: SectionMenuActions;
   studyMode: StudyMode;
   facetsByNodeId: Map<NodeId, SemanticFacet[]>;
-  localListenAddr: string;
-  mdnsEnabled: boolean;
+}
+
+/** A row of the sidebar's action list; in the collapsed rail, its icon with a tooltip. */
+function SidebarAction({
+  icon: Icon,
+  label,
+  collapsed,
+  ...button
+}: {
+  icon: LucideIcon;
+  label: string;
+  collapsed: boolean;
+} & ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      type="button"
+      className="sidebar-action"
+      aria-label={label}
+      data-tooltip={collapsed ? label : undefined}
+      data-tooltip-side="right"
+      {...button}
+    >
+      <Icon size={16} aria-hidden="true" />
+      <span className="cut-text sidebar-action-label">{label}</span>
+    </button>
+  );
 }
 
 function isMenuKey(event: ReactKeyboardEvent): boolean {
@@ -111,6 +176,16 @@ function isDeleteKey(event: ReactKeyboardEvent): boolean {
 }
 
 export function WorkspaceSidebar({
+  collapsed,
+  onToggleCollapsed,
+  canGoBack,
+  canGoForward,
+  onGoBack,
+  onGoForward,
+  localProfile,
+  settingsOpen,
+  onToggleSettings,
+  getWindowMenu,
   documents,
   pinnedDocIds,
   onTogglePin,
@@ -121,8 +196,11 @@ export function WorkspaceSidebar({
   onToggleExpandNode,
   onSetExpandNode,
   onSelectNode,
-  onCreateDocument,
+  atHome,
+  onNewDocument,
   onOpenDocument,
+  getSplitEntry,
+  onDragRow,
   onRenameDocument,
   onRequestDeleteDocument,
   onAddRootNode,
@@ -137,20 +215,13 @@ export function WorkspaceSidebar({
   sectionMenuActions,
   studyMode,
   facetsByNodeId,
-  localListenAddr,
-  mdnsEnabled,
 }: WorkspaceSidebarProps) {
   const { openMenu, openOwner } = useContextMenu();
-  const [creatingDoc, setCreatingDoc] = useState(false);
-  const [newDocTitle, setNewDocTitle] = useState("");
-  const [docFormError, setDocFormError] = useState<string | null>(null);
-  const [submittingDoc, setSubmittingDoc] = useState(false);
-
+  const dragRegion = useDragRegion();
   const [addingRoot, setAddingRoot] = useState(false);
   const [rootTitle, setRootTitle] = useState("");
   const [rootError, setRootError] = useState<string | null>(null);
   const [submittingRoot, setSubmittingRoot] = useState(false);
-  const newDocInputRef = useRef<HTMLInputElement>(null);
   const rootInputRef = useRef<HTMLInputElement>(null);
 
   const [renamingDocId, setRenamingDocId] = useState<DocumentId | null>(null);
@@ -176,13 +247,6 @@ export function WorkspaceSidebar({
     setRootError(null);
     setSubmittingRoot(false);
   }, [activeDocId]);
-
-  function startCreatingDoc() {
-    setCreatingDoc(true);
-    setDocFormError(null);
-    // The form may already be open; move focus back to it either way.
-    window.setTimeout(() => newDocInputRef.current?.focus(), 0);
-  }
 
   function startRenamingDoc(doc: DocumentSummary) {
     setRenamingDocId(doc.doc_id);
@@ -233,26 +297,6 @@ export function WorkspaceSidebar({
     window.setTimeout(() => rootInputRef.current?.focus(), 0);
   }
 
-  async function handleCreateDoc(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const trimmed = newDocTitle.trim();
-    if (!trimmed) {
-      setDocFormError("Document title cannot be blank.");
-      return;
-    }
-    setSubmittingDoc(true);
-    setDocFormError(null);
-    try {
-      await onCreateDocument(trimmed);
-      setNewDocTitle("");
-      setCreatingDoc(false);
-    } catch (err) {
-      setDocFormError(getErrorMessage(err, "Could not create document."));
-    } finally {
-      setSubmittingDoc(false);
-    }
-  }
-
   async function handleAddRoot(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmed = rootTitle.trim();
@@ -286,6 +330,8 @@ export function WorkspaceSidebar({
       });
     }
     entries.push(
+      getSplitEntry({ docId: doc.doc_id, nodeId: null }),
+      { kind: "separator", id: "sep-open" },
       {
         id: "pin",
         label: isPinned ? "Unpin" : "Pin to top",
@@ -357,12 +403,24 @@ export function WorkspaceSidebar({
   }
 
   const documentsMenu: MenuEntry[] = [
-    { id: "new", label: "New document", icon: FilePlus2, onSelect: startCreatingDoc },
-    { id: "import", label: "Import .weft…", icon: FileInput, onSelect: onImportWeft },
+    {
+      id: "new",
+      label: "New document",
+      icon: FilePlus2,
+      shortcut: NEW_DOCUMENT_SHORTCUT,
+      onSelect: onNewDocument,
+    },
+    {
+      id: "import",
+      label: "Import .weft…",
+      icon: FileInput,
+      shortcut: IMPORT_SHORTCUT,
+      onSelect: onImportWeft,
+    },
     { kind: "separator", id: "sep-live" },
     {
       id: "join-live",
-      label: "Join live document…",
+      label: "Join a live document…",
       icon: Users,
       disabled: !canGoLive,
       onSelect: onJoinLive,
@@ -414,6 +472,18 @@ export function WorkspaceSidebar({
   }
 
   const { pinnedDocs, otherDocs } = splitPinnedDocuments(documents, pinnedDocIds);
+
+  // The collapsed rail still switches documents, without opening the sidebar.
+  const railDocumentsMenu: MenuEntry[] =
+    documents.length === 0
+      ? documentsMenu
+      : [...pinnedDocs, ...otherDocs].map((doc) => ({
+          id: `open-${doc.doc_id}`,
+          label: doc.title,
+          checked: doc.doc_id === activeDocId,
+          radio: true,
+          onSelect: () => onOpenDocument(doc.doc_id),
+        }));
 
   function renderDocRow(doc: DocumentSummary) {
     const isActive = doc.doc_id === activeDocId;
@@ -509,6 +579,9 @@ export function WorkspaceSidebar({
           aria-current={isActive ? "true" : undefined}
           aria-keyshortcuts={isMacPlatform() ? "F2 Meta+Backspace" : "F2 Delete"}
           onClick={() => onOpenDocument(doc.doc_id)}
+          onPointerDown={(event) =>
+            onDragRow(event, { docId: doc.doc_id, nodeId: null }, doc.title)
+          }
           onContextMenu={(event) => {
             event.preventDefault();
             openDocumentMenu(doc, event.currentTarget, event);
@@ -537,7 +610,7 @@ export function WorkspaceSidebar({
             <span
               className="doc-badge doc-badge--unreviewed"
               data-review-badge="unreviewed"
-              title={`${unreviewedCount} unreviewed ${unreviewedCount === 1 ? "change" : "changes"}`}
+              data-tooltip={`${unreviewedCount} unreviewed ${unreviewedCount === 1 ? "change" : "changes"}`}
             >
               <span className="sr-only">Unreviewed · </span>
               {unreviewedCount}
@@ -552,7 +625,7 @@ export function WorkspaceSidebar({
           type="button"
           className="row-more"
           aria-label="Document options"
-          title="More"
+          data-tooltip="More"
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           onClick={(event) => openDocumentMenu(doc, event.currentTarget)}
@@ -564,44 +637,141 @@ export function WorkspaceSidebar({
   }
 
   return (
-    <aside id="workspace-sidebar" className="workspace-sidebar" aria-label="Workspace">
-      <section className="sidebar-section" aria-label="Documents">
-        <div className="sidebar-header">
-          <h2 className="sidebar-heading">Documents</h2>
-          <div className="sidebar-header-actions">
+    <aside
+      id="workspace-sidebar"
+      className="workspace-sidebar"
+      aria-label="Workspace"
+      data-collapsed={collapsed ? "true" : undefined}
+    >
+      <div
+        className="sidebar-top"
+        data-tauri-drag-region={dragRegion}
+        onContextMenu={(event) => {
+          if (event.target instanceof Element && event.target.closest("button")) return;
+          event.preventDefault();
+          openMenu({
+            label: "Window",
+            items: getWindowMenu(),
+            ...menuPositionFromEvent(event, event.currentTarget),
+          });
+        }}
+      >
+        <button
+          type="button"
+          className="icon-btn icon-btn--square"
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-keyshortcuts={ariaShortcut(SIDEBAR_SHORTCUT)}
+          data-tooltip={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          data-tooltip-keys={formatShortcut(SIDEBAR_SHORTCUT)}
+          data-tooltip-side={collapsed ? "right" : undefined}
+          onClick={onToggleCollapsed}
+        >
+          <PanelLeft size={16} aria-hidden="true" />
+        </button>
+        {!collapsed && (
+          <div className="sidebar-history" role="group" aria-label="History">
             <button
               type="button"
-              className="btn btn-ghost btn-sm sidebar-join-btn"
-              aria-label="Join a live document"
-              title="Join a live document with an invite code"
-              aria-haspopup="dialog"
-              disabled={!canGoLive}
-              onClick={onJoinLive}
+              className="icon-btn icon-btn--square"
+              aria-label="Back"
+              aria-keyshortcuts={ariaShortcut(BACK_SHORTCUT)}
+              data-tooltip="Back"
+              data-tooltip-keys={formatShortcut(BACK_SHORTCUT)}
+              disabled={!canGoBack}
+              onClick={onGoBack}
             >
-              Join
+              <ArrowLeft size={16} aria-hidden="true" />
             </button>
             <button
               type="button"
               className="icon-btn icon-btn--square"
-              aria-label="New document"
-              title="New document"
-              data-focus-anchor="new-document"
-              aria-expanded={creatingDoc}
-              onClick={() => {
-                if (creatingDoc) {
-                  setCreatingDoc(false);
-                } else {
-                  startCreatingDoc();
-                }
-              }}
+              aria-label="Forward"
+              aria-keyshortcuts={ariaShortcut(FORWARD_SHORTCUT)}
+              data-tooltip="Forward"
+              data-tooltip-keys={formatShortcut(FORWARD_SHORTCUT)}
+              disabled={!canGoForward}
+              onClick={onGoForward}
             >
-              <Plus size={16} aria-hidden="true" />
+              <ArrowRight size={16} aria-hidden="true" />
             </button>
+          </div>
+        )}
+      </div>
+
+      <div className="sidebar-actions" role="group" aria-label="Actions">
+        <SidebarAction
+          icon={SquarePen}
+          label="New document"
+          collapsed={collapsed}
+          data-focus-anchor="new-document"
+          data-tooltip-keys={collapsed ? formatShortcut(NEW_DOCUMENT_SHORTCUT) : undefined}
+          aria-keyshortcuts={ariaShortcut(NEW_DOCUMENT_SHORTCUT)}
+          aria-current={atHome ? "page" : undefined}
+          onClick={onNewDocument}
+        />
+        <SidebarAction
+          icon={Users}
+          label="Join a live document"
+          collapsed={collapsed}
+          aria-haspopup="dialog"
+          disabled={!canGoLive}
+          onClick={onJoinLive}
+        />
+        <SidebarAction
+          icon={Network}
+          label="LAN Sync"
+          collapsed={collapsed}
+          aria-haspopup="dialog"
+          onClick={onOpenLanSync}
+        />
+      </div>
+
+      {collapsed ? (
+        <div className="sidebar-actions sidebar-actions--rail" role="group" aria-label="Open">
+          <SidebarAction
+            icon={Files}
+            label="Documents"
+            collapsed
+            aria-haspopup="menu"
+            aria-expanded={openOwner === "rail-documents"}
+            onClick={(event) =>
+              openMenu({
+                label: "Documents",
+                items: railDocumentsMenu,
+                anchor: event.currentTarget,
+                owner: "rail-documents",
+                returnFocus: event.currentTarget,
+              })
+            }
+          />
+          <SidebarAction
+            icon={ListTree}
+            label="Outline"
+            collapsed
+            disabled={!activeDocId}
+            onClick={() => {
+              onToggleCollapsed();
+              window.setTimeout(
+                () =>
+                  document
+                    .querySelector<HTMLElement>("#workspace-sidebar [role='treeitem'][tabindex='0']")
+                    ?.focus(),
+                0
+              );
+            }}
+          />
+        </div>
+      ) : (
+        <>
+      <section className="sidebar-section" aria-label="Documents">
+        <div className="sidebar-header">
+          <h2 className="sidebar-heading cut-text">Documents</h2>
+          <div className="sidebar-header-actions">
             <button
               type="button"
               className="icon-btn icon-btn--square"
               aria-label="Documents menu"
-              title="More"
+              data-tooltip="More"
               aria-haspopup="menu"
               aria-expanded={openOwner === "documents-menu"}
               onClick={(event) =>
@@ -620,77 +790,12 @@ export function WorkspaceSidebar({
           </div>
         </div>
 
-        {creatingDoc && (
-          <form className="sidebar-inline-form" onSubmit={handleCreateDoc}>
-            <label htmlFor="new-doc-title-input" className="sr-only">
-              New document title
-            </label>
-            <input
-              ref={newDocInputRef}
-              id="new-doc-title-input"
-              type="text"
-              className="field-input field-input--compact"
-              placeholder="Document title"
-              value={newDocTitle}
-              onChange={(e) => {
-                setNewDocTitle(e.target.value);
-                if (docFormError) setDocFormError(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  e.stopPropagation();
-                  setCreatingDoc(false);
-                  setNewDocTitle("");
-                  setDocFormError(null);
-                }
-              }}
-              autoFocus
-              disabled={submittingDoc}
-            />
-            {docFormError && (
-              <span className="inline-feedback-err" role="alert">
-                {docFormError}
-              </span>
-            )}
-            <div className="sidebar-inline-form-actions">
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => {
-                  setCreatingDoc(false);
-                  setNewDocTitle("");
-                  setDocFormError(null);
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="btn btn-primary btn-sm"
-                disabled={submittingDoc}
-              >
-                Create
-              </button>
-            </div>
-          </form>
-        )}
-
         {documents.length === 0 ? (
           <div className="sidebar-empty">
             <p>No documents yet</p>
             <button type="button" className="btn btn-ghost btn-sm" onClick={onImportWeft}>
               <FileInput size={14} aria-hidden="true" />
               <span>Import .weft</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              aria-haspopup="dialog"
-              disabled={!canGoLive}
-              onClick={onJoinLive}
-            >
-              <Users size={14} aria-hidden="true" />
-              <span>Join live document</span>
             </button>
           </div>
         ) : (
@@ -720,13 +825,13 @@ export function WorkspaceSidebar({
 
       <section className="sidebar-section sidebar-section--tree" aria-label="Outline">
         <div className="sidebar-header">
-          <h2 className="sidebar-heading">Outline</h2>
+          <h2 className="sidebar-heading cut-text">Outline</h2>
           <div className="sidebar-header-actions">
             <button
               type="button"
               className="icon-btn icon-btn--square"
               aria-label="Add root"
-              title="Add top-level section"
+              data-tooltip="Add top-level section"
               aria-expanded={addingRoot}
               disabled={!activeDocId}
               onClick={() => {
@@ -743,7 +848,7 @@ export function WorkspaceSidebar({
               type="button"
               className="icon-btn icon-btn--square"
               aria-label="Outline menu"
-              title="More"
+              data-tooltip="More"
               aria-haspopup="menu"
               aria-expanded={openOwner === "outline-menu"}
               disabled={!activeDocId}
@@ -848,20 +953,46 @@ export function WorkspaceSidebar({
                   includeOpen: nodeId !== selectedNodeId,
                 })
               }
+              onDragNode={(event, nodeId) => {
+                if (!activeDocId) return;
+                const title = projectedTree.nodes[nodeId]?.title ?? "Section";
+                onDragRow(event, { docId: activeDocId, nodeId }, title);
+              }}
             />
           )}
         </div>
       </section>
 
+        </>
+      )}
+
       <footer className="sidebar-footer">
-        <span className="sidebar-footer-endpoint" title="This device's LAN listen endpoint">
-          <span className="status-dot" aria-hidden="true" />
-          <code className="mono-tabular">{localListenAddr}</code>
-        </span>
-        <span className="sidebar-footer-mode">
-          <Radio size={14} aria-hidden="true" />
-          <span>{mdnsEnabled ? "mDNS on" : "Manual LAN"}</span>
-        </span>
+        <button
+          type="button"
+          className="sidebar-profile"
+          data-settings-trigger="true"
+          aria-label={localProfile ? `${localProfile.display_name}, Settings` : "Settings"}
+          aria-haspopup="dialog"
+          aria-expanded={settingsOpen}
+          aria-keyshortcuts={ariaShortcut(SETTINGS_SHORTCUT)}
+          data-tooltip="Settings"
+          data-tooltip-keys={formatShortcut(SETTINGS_SHORTCUT)}
+          data-tooltip-side="right"
+          onClick={onToggleSettings}
+        >
+          {/* The hue collaborators see for this person, so it means something here too. */}
+          {localProfile && (
+            <span
+              className="live-avatar"
+              style={peerStyle(localProfile.actor_id_hex)}
+              aria-hidden="true"
+            >
+              {initials(localProfile.display_name)}
+            </span>
+          )}
+          <span className="sidebar-profile-name cut-text">{localProfile?.display_name ?? "Settings"}</span>
+          <Settings size={16} aria-hidden="true" className="sidebar-profile-gear" />
+        </button>
       </footer>
     </aside>
   );

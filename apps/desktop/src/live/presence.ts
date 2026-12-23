@@ -54,6 +54,11 @@ export const localPresence = {
     lastSent = "";
   },
 
+  /** Whether this is the document whose room hears about this user. */
+  isAt(document: DocumentId): boolean {
+    return docId === document;
+  },
+
   /** The selected section; clears any caret until an editor reports one. */
   selectSection(nodeId: NodeId | null): void {
     if (current.node_id === nodeId) return;

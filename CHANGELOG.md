@@ -1,0 +1,41 @@
+# Changelog
+
+What changed in Weft, for the people who use it. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/); [Versioning](docs/06-implementation/Versioning.md) says how they are chosen. How each change was built and checked is in the [Development Log](docs/06-implementation/Development-Log.md).
+
+## [0.2.0] - 2026-12-23
+
+Documents, `.weft` files, LAN Sync and live sessions work with 0.1.0.
+
+### Added
+
+- A home page to start from: name a document, choose a set of sections, import a `.weft` file, join a live document, or open a recent one.
+- Split view: up to four panes, each with its own document, section and review digest.
+- **Go to section** in the review digest marks what changed in the text, and the digest names each formatting change.
+- Full screen (`F11`), the next find match (`Ctrl+G`), a searchable page of keyboard shortcuts (`Ctrl+/`), and shortcuts for a new document, importing, moving between sections and adding one.
+- The app's version and licenses in **Settings → About**.
+- A license for Weft itself: [PolyForm Noncommercial 1.0.0](LICENSE.md).
+
+### Changed
+
+- A redesigned interface with a collapsible sidebar and no title bar. Settings open on Profile and say less.
+- Buttons that delete fill up first, and work only once they are full.
+- Opening a change in the review digest no longer moves the editor.
+- Cut-off text fades out instead of ending in dots.
+- The panes of the last session are offered on the home page instead of opening by themselves.
+
+### Removed
+
+- The browser's own shortcuts and developer tools in the app window.
+
+## [0.1.0] - 2026-12-22
+
+The first version, never tagged.
+
+### Added
+
+- Structured documents of nested sections, saved on this computer and usable offline.
+- Review: what changed since you last looked, who changed it, and why if they said so.
+- Section text with headings, lists, quotes, bold, italic, strikethrough, code and links.
+- LAN Sync on a local network, and `.weft` files to hand a document over.
+- Live editing with an invite code, on a local network or over the internet.
+- Themes, fonts and accessibility settings.

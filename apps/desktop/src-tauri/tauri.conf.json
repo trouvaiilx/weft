@@ -1,7 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Weft",
-  "version": "0.1.0",
   "identifier": "io.weft.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -21,7 +20,9 @@
         "center": true,
         "preventOverflow": true,
         "decorations": false,
-        "resizable": true
+        "resizable": true,
+        "browserAcceleratorKeys": false,
+        "devtools": false
       }
     ],
     "security": {
@@ -31,6 +32,12 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "copyright": "Copyright © 2026 The Weft Authors",
+    "shortDescription": "A local-first app for writing and reviewing structured documents together",
+    "resources": {
+      "../../../LICENSE.md": "LICENSE.md",
+      "../../../THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

@@ -2,11 +2,14 @@
 
 **Design and Evaluation of a Review-Oriented, Offline-First Synchronization Layer for Hierarchical Collaborative Documents Using Automerge in Rust**
 
-Weft is an offline-first, review-oriented synchronization layer built in Rust on top of the Automerge CRDT engine for tree-structured collaborative documents (`add`, `delete`, `rename`, `edit`, and `move`). Delivered as a cross-platform Tauri desktop application, it surfaces synchronized changes since each peer's `last-seen` checkpoint as attributed, reviewable semantic diffs rather than silently merged updates.
+Weft is a local-first desktop app for writing and reviewing structured documents together. Documents are saved on your computer and work offline. Sharing is up to you, one document at a time: LAN Sync on your local network, or live editing, which also works over the internet.
+
+Underneath is an offline-first, review-oriented synchronization layer built in Rust on the Automerge CRDT engine for tree-structured documents (`add`, `delete`, `rename`, `edit`, and `move`). It shows what changed since you last looked as attributed, reviewable semantic diffs instead of merging silently.
 
 ## Project Status
 
-- **Current Stage:** Stage 6 implementation is complete (the Rust crates and the desktop app, including document rename and local delete), followed by a UX polish pass and Stage 6e: section text with basic formatting (headings, lists, quotes, bold, italic, strikethrough, code and links that open in your browser on Ctrl+click), stored and synced as Automerge marks and reviewed as part of an edit. Stage 6f (not yet tried between two real computers) adds opt-in live collaboration over the local network and the internet: invite people with a code, see their cursors with first names, who is here and where, and their changes as they type; it also fixes a bug where a colleague's sync did not show up in your review drawer until you synced back. Stage 7, the evaluation, is next. See [docs/00-Home.md](docs/00-Home.md) for details.
+- **Current Stage:** Stage 6 implementation is complete (the Rust crates and the desktop app, including document rename and local delete), followed by a UX polish pass and Stage 6e: section text with basic formatting (headings, lists, quotes, bold, italic, strikethrough, code and links that open in your browser on Ctrl+click), stored and synced as Automerge marks and reviewed as part of an edit. Stage 6f (not yet tried between two real computers) adds opt-in live collaboration over the local network and the internet: invite people with a code, see their cursors with first names, who is here and where, and their changes as they type; it also fixes a bug where a colleague's sync did not show up in your review drawer until you synced back. The interface has since been overhauled, with a home page to start from and a split view for working in up to four sections or documents at once. Stage 7, the evaluation, is next. See [docs/00-Home.md](docs/00-Home.md) for details.
+- **Version:** `0.2.0` ([CHANGELOG.md](CHANGELOG.md)). It is written once, in the root `Cargo.toml`; [Versioning](docs/06-implementation/Versioning.md) says when it changes.
 - **Context:** BIT304 Final Year Project I (`E2400077`, `E2400067`, `E2400072`)
 
 ## Repository Layout
@@ -17,6 +20,7 @@ Weft is an offline-first, review-oriented synchronization layer built in Rust on
 - `apps/desktop`: the desktop app; a React + Vite frontend in `src/` and the Tauri v2 shell in `src-tauri/` (crate `weft-desktop`).
 - `docs/`: the Obsidian vault (requirements, architecture, plans, logs).
 - `samples/`: documents for trying the app.
+- `.github/`: the checks that run on every pull request, and the forms for issues and pull requests.
 
 ## Running the Desktop App
 
@@ -46,7 +50,7 @@ A debug build of `weft-desktop` loads its interface from the dev server, so star
 
 `pnpm tauri dev` does not work here: the Tauri CLI (`@tauri-apps/cli`) is not a project dependency, so there is no `tauri` command. The two commands above do the same job.
 
-**Browser-only preview:** with just the dev server running, open `http://localhost:1420` in a browser. Outside the native window the app runs on a built-in mock workspace with sample documents and no Rust backend, so nothing is saved. That is handy for UI work. Add `?expand=all` to the address to open every outline section.
+**Browser-only preview:** with just the dev server running, open `http://localhost:1420` in a browser. Outside the native window the app runs on a built-in mock workspace with sample documents and no Rust backend, so nothing is saved. That is handy for UI work, and it is where to use the browser's developer tools: the app window has them, and the webview's other shortcuts, turned off (`devtools` and `browserAcceleratorKeys` in `apps/desktop/src-tauri/tauri.conf.json`; set `devtools` to `true` locally if you need to inspect the native window). Add `?expand=all` to the address to open every outline section.
 
 **Where your data lives:** the app keeps its workspace in the per-user app data folder for `io.weft.desktop`: `%APPDATA%\io.weft.desktop\workspace` on Windows, `~/Library/Application Support/io.weft.desktop/workspace` on macOS and `~/.local/share/io.weft.desktop/workspace` on Linux.
 
@@ -55,8 +59,8 @@ A debug build of `weft-desktop` loads its interface from the dev server, so star
 `samples/campus-hackathon-plan.weft` is a made-up document for team testing. In its story, Avery drafted a hackathon plan; Noor and Daniel each edited a copy offline (both changed **3.1 Catering**) and then synced. Everyone who imports the file gets the same document, so you can sync it with each other afterwards.
 
 1. Each person runs the app and sets a display name when it asks on first launch.
-2. In the sidebar, choose **⋯** next to **Documents**, then **Import .weft…**, and pick the file. Then open **Campus Hackathon Plan**. The review drawer lists 6 changes since Avery's draft: the document rename, a Catering edit by both Noor and Daniel (flagged for a closer look), a section that was moved and renamed, a new section, a renamed section and a deleted one. Each section change carries its author's note. **Mark reviewed** clears them.
-3. Make edits, then sync. One person opens **LAN Sync** in the title bar and ticks the document under **Share from this device**; sharing lasts until that app closes. Everyone else opens **LAN Sync**, enters that person's IP address (from `ipconfig` on Windows) and the port shown at the bottom of their sidebar (`0.0.0.0:<port>`) under **Connect to a peer**, then chooses **Fetch catalog** and **Sync**. Windows may ask whether `weft-desktop` can use the network: allow it on private networks.
+2. On the home page, choose **Import .weft** (or press `Ctrl+O`) and pick the file. Then open **Campus Hackathon Plan**. The review drawer lists 6 changes since Avery's draft: the document rename, a Catering edit by both Noor and Daniel (flagged for a closer look), a section that was moved and renamed, a new section, a renamed section and a deleted one. Each section change carries its author's note. Open a change to read it; **Go to section** shows it marked in the text. **Mark reviewed** clears them.
+3. Make edits, then sync. One person opens **LAN Sync** in the sidebar and ticks the document under **Share from this device**; sharing lasts until that app closes. Everyone else opens **LAN Sync**, enters that person's IP address (from `ipconfig` on Windows) and the port shown in their own **LAN Sync** window (`0.0.0.0:<port>`) under **Connect to a peer**, then chooses **Fetch catalog** and **Sync**. Windows may ask whether `weft-desktop` can use the network: allow it on private networks.
 
 A document can't be imported twice on the same computer. To start over, delete it from the sidebar and import the file again.
 
@@ -64,12 +68,38 @@ A document can't be imported twice on the same computer. To start over, delete i
 
 Live collaboration is optional and per document; LAN Sync above keeps working as before.
 
-1. Open a document and choose **Go live** in the title bar (or **Go live…** in the document's menu). Copy the invite code and send it to the people you want to work with. Anyone with the code can join and edit, on the same network or elsewhere on the internet, until you choose **New invite…**.
-2. Each of them, on a Weft with live collaboration and a display name set, chooses **Join** next to **Documents** in the sidebar, pastes the code and chooses **Join**. Keep Weft open while they join: the code points to your computer. The document is copied to their computer and opens live.
-3. Everyone's changes appear as they type. Collaborators' cursors carry their first name and fade after a few seconds without activity; the outline shows where each person is; the people in the title bar open a panel with each person's connection (Local network, Direct or Relay), latency, and **Follow**. In Review mode the review drawer fills in on its own, including checkpoint notes.
+1. Open a document and choose **Go live** at the top of its pane (or **Go live…** in the document's menu). Copy the invite code and send it to the people you want to work with. Anyone with the code can join and edit, on the same network or elsewhere on the internet, until you choose **New invite…**.
+2. Each of them, on a Weft with live collaboration and a display name set, chooses **Join a live document** in the sidebar, pastes the code and chooses **Join**. Keep Weft open while they join: the code points to your computer. The document is copied to their computer and opens live.
+3. Everyone's changes appear as they type. Collaborators' cursors carry their first name and fade after a few seconds without activity; the outline shows where each person is; the people at the top of the pane open a panel with each person's connection (Local network, Direct or Relay), latency, and **Follow**. In Review mode the review drawer fills in on its own, including checkpoint notes.
 4. **Stop live** in that panel or the document's menu takes you out; the others stay live, and the document stays on your computer. **Go live** again continues where you left off: same code, and the same people reconnect on their own. No one needs to paste the code twice, unless someone chose **New invite…**, in which case Weft tells you the old code no longer works and who to ask.
 
 When two computers can't reach each other directly, the connection goes through a public relay run by n0, the makers of iroh. The relay forwards encrypted traffic and can't read your documents, but it sees your IP address. Keep a document off live if that matters. Windows may ask whether `weft-desktop` can use the network: allow it.
+
+### Working in several panes
+
+Drag a document or a section from the sidebar onto the left, right, top or bottom of the editor to open it beside what you are reading; drop it in the middle to open it there instead. **Open in Split View** in its right-click or **⋯** menu does the same. You can have up to four panes, side by side, stacked or both.
+
+- Each pane keeps its own document, section, place in the outline and review drawer. Two panes can show the same document; what you type in one appears in the other.
+- Drag the line between panes to resize them (double-click for equal sizes). Drag a pane by the dots at its left end to move it, or click them for its menu.
+- `Ctrl+\` splits right, `Ctrl+Shift+\` down, `Ctrl+1` to `Ctrl+4` go to a pane, `Ctrl+Shift+W` closes one and `Ctrl+Shift+T` brings it back. On macOS use `⌘`.
+
+The next time you open Weft, the home page offers to reopen them.
+
+### Keyboard shortcuts
+
+`Ctrl+/` lists every shortcut and lets you search them by name or by pressing the keys. The ones worth knowing first:
+
+| Keys | What they do |
+|---|---|
+| `Ctrl+N` | Home page, ready for a new document |
+| `Ctrl+O` | Import a `.weft` file |
+| `Ctrl+F`, then `Ctrl+G` | Find in the document, then the next match |
+| `Alt+↑`, `Alt+↓` | Previous and next section |
+| `Ctrl+Shift+Enter` | New section below |
+| `Ctrl+Shift+D` | Show or hide the review digest |
+| `F11` | Full screen |
+
+On macOS use `⌘` for `Ctrl`, `⌥⌘` for `Alt` with the arrows, and `⌃⌘F` for full screen.
 
 ## Checks
 
@@ -96,6 +126,18 @@ pnpm --dir apps/desktop test
 ```powershell
 pnpm --dir apps/desktop build
 ```
+
+The same checks run on GitHub for every pull request and on `main` (`.github/workflows/checks.yml`): the frontend on Linux, the Rust workspace on Windows.
+
+## License
+
+Weft is Copyright 2026 The Weft Authors, under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). You may use, change and share it for any noncommercial purpose, including study, teaching and research; whoever gets a copy from you must get the license and its `Required Notice` line too. Commercial use needs separate permission. Because of that limit, Weft is source-available rather than open source. What you write in Weft is yours; the license covers the app, not your documents.
+
+The bundled fonts keep their own license, the SIL Open Font License 1.1, which has no such limit: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), or **Settings → About** in the app.
+
+## Taking Part
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to report a fault or propose a change, [SECURITY.md](SECURITY.md) how to report a security problem, and the [Code of Conduct](CODE_OF_CONDUCT.md) how we treat each other.
 
 ## Key Documentation
 

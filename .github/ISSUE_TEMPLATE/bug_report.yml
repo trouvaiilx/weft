@@ -1,0 +1,42 @@
+name: Something is wrong
+description: Weft did something it should not, or did not do something it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please leave out invite codes and the text of private documents. Security problems go through the [Security tab](https://github.com/trouvaiilx/weft/security) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it happen?
+      placeholder: |
+        1. Open a document with two sections
+        2. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Settings → About, or the commit you built
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: [Windows, macOS, Linux, Browser preview]
+    validations:
+      required: true
+  - type: dropdown
+    id: sharing
+    attributes:
+      label: Was the document shared at the time?
+      options: ["No", With LAN Sync, Live]

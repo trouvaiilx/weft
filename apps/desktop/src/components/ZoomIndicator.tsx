@@ -56,7 +56,7 @@ interface ZoomIndicatorProps {
 }
 
 /**
- * The transient zoom pill under the title bar. It stays mounted and updates in
+ * The transient zoom pill under the top row. It stays mounted and updates in
  * place, so a run of steps reads as one steady pill: it eases in on the first
  * step, the number changes without a re-pop, and it eases out once zooming
  * stops. Page zoom scales everything, this pill included, so it counter-scales

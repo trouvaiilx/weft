@@ -8,16 +8,39 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::State;
 use weft_core::{
-    BodyBlock, CheckpointId, DiffDigest, DocumentId, DocumentSummary, LocalProfile, NodeId,
-    PeerAddress, ProjectedTree, SharedDocSummary, SyncSessionOutcome, WeftError, WeftService,
+    BodyBlock, CheckpointId, DiffDigest, DocumentId, DocumentSummary, FsLocalStore, LocalProfile,
+    NodeId, PeerAddress, ProjectedTree, SharedDocSummary, SyncSessionOutcome, WeftError,
+    WeftService,
 };
 use weft_sync::live::{ActivityKind, Invite, LiveStart, PeerPresence, PresenceUpdate, RoomStatus};
 use weft_sync::{format_endpoint, DiscoveredPeer, MdnsDiscovery};
 
 use crate::error::{live_error, parse_heads_hex, IpcError};
-use crate::state::{AppState, StudyMode, WorkspaceSnapshot};
+use crate::state::{AppState, DocumentView, StudyMode, WorkspaceSnapshot};
 
 static EXPORT_TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// A document's outline, unreviewed changes and checkpoint baseline, as one consistent read.
+fn document_view(
+    svc: &mut WeftService<FsLocalStore>,
+    doc_id: DocumentId,
+    review: bool,
+) -> Result<DocumentView, IpcError> {
+    // `project_tree(&self, ...)` reads live state without closing debounced transactions (`FR-011`).
+    let projected_tree = svc.project_tree(doc_id, None)?;
+    let checkpoint_baseline_heads = svc.checkpoint_baseline_heads(doc_id);
+    let review_digest = if review && !projected_tree.heads.is_empty() {
+        let committed_heads = parse_heads_hex(&projected_tree.heads)?;
+        Some(svc.compute_digest(doc_id, Some(&committed_heads))?)
+    } else {
+        None
+    };
+    Ok(DocumentView {
+        projected_tree,
+        review_digest,
+        checkpoint_baseline_heads,
+    })
+}
 
 /// Returns active `WorkspaceSnapshot` including `checkpoint_baseline_heads` and `study_mode`.
 pub fn get_workspace_snapshot_impl(state: &AppState) -> Result<WorkspaceSnapshot, IpcError> {
@@ -40,19 +63,13 @@ pub fn get_workspace_snapshot_impl(state: &AppState) -> Result<WorkspaceSnapshot
 
     let (projected_tree, review_digest, checkpoint_baseline_heads) = match active_doc_id {
         Some(doc_id) => {
-            // `project_tree(&self, ...)` reads live state without closing debounced transactions (`FR-011`).
-            let tree = svc.project_tree(doc_id, None)?;
-            let baseline = svc.checkpoint_baseline_heads(doc_id);
-            let digest = if study_mode == StudyMode::Review
-                && local_profile.is_some()
-                && !tree.heads.is_empty()
-            {
-                let committed_heads = parse_heads_hex(&tree.heads)?;
-                Some(svc.compute_digest(doc_id, Some(&committed_heads))?)
-            } else {
-                None
-            };
-            (Some(tree), digest, baseline)
+            let review = study_mode == StudyMode::Review && local_profile.is_some();
+            let view = document_view(&mut svc, doc_id, review)?;
+            (
+                Some(view.projected_tree),
+                view.review_digest,
+                view.checkpoint_baseline_heads,
+            )
         }
         None => (None, None, None),
     };
@@ -499,6 +516,21 @@ pub fn get_projected_tree_impl(
     Ok(svc.project_tree(doc_id, None)?)
 }
 
+/// What an editor pane shows of a document, whichever document was opened last (`FR-047`). Reading
+/// it opens nothing and commits nothing.
+pub fn get_document_view_impl(
+    state: &AppState,
+    doc_id: DocumentId,
+) -> Result<DocumentView, IpcError> {
+    let study_mode = *state
+        .study_mode
+        .lock()
+        .map_err(|_| IpcError::internal_lock("get_document_view_study_mode"))?;
+    let mut svc = state.service();
+    let review = study_mode == StudyMode::Review && svc.get_local_profile()?.is_some();
+    document_view(&mut svc, doc_id, review)
+}
+
 /// How a document went live, and its invite code.
 #[derive(Debug, Clone, Serialize)]
 pub struct LiveSession {
@@ -938,6 +970,14 @@ pub fn get_projected_tree(
     state: State<'_, AppState>,
 ) -> Result<ProjectedTree, IpcError> {
     get_projected_tree_impl(&state, doc_id)
+}
+
+#[tauri::command]
+pub fn get_document_view(
+    doc_id: DocumentId,
+    state: State<'_, AppState>,
+) -> Result<DocumentView, IpcError> {
+    get_document_view_impl(&state, doc_id)
 }
 
 #[tauri::command]

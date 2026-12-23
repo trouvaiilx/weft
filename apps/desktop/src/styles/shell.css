@@ -1,0 +1,964 @@
+/*
+ * The window's frame: sidebar, pane headers and window controls.
+ *
+ * There is no title bar. The sidebar's top row and each pane's header share one
+ * line (--header-height) and drag the window between them; the minimize,
+ * maximize and close buttons sit over its right end. On macOS the native
+ * traffic lights take the left end instead.
+ */
+.app-shell {
+  --window-controls: 138px;
+  --traffic-lights: 0px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--editor-bg);
+  color: var(--ink-primary);
+}
+
+.app-shell[data-platform="macos"] {
+  --window-controls: 0px;
+  --traffic-lights: 76px;
+}
+
+/* Filling the screen, the window has no buttons to leave room for. */
+.app-shell[data-full-screen] {
+  --window-controls: 0px;
+  --traffic-lights: 0px;
+}
+
+/*
+ * The sidebar is the user's width (PanelResizer.tsx), held back in a narrow
+ * window so the editor keeps at least 400px. `100%` resolves against the grid
+ * both here and in the resize handle's offset, so the two always agree.
+ */
+.workspace-grid {
+  --sidebar-col: min(var(--sidebar-width), max(200px, calc(100% - 400px)));
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: var(--sidebar-col) minmax(0, 1fr);
+}
+
+.workspace-grid[data-sidebar="collapsed"] {
+  --sidebar-col: var(--sidebar-rail);
+}
+
+/* Window controls (Windows and Linux) */
+.window-bar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: var(--z-window);
+}
+
+.window-controls {
+  display: flex;
+  align-items: stretch;
+  height: var(--header-height);
+}
+
+.window-control-btn {
+  width: 46px;
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.window-control-btn:hover {
+  background: var(--surface-hover);
+  color: var(--ink-primary);
+}
+
+.window-control-btn:active {
+  background: var(--surface-pressed);
+}
+
+.window-control-btn--close:hover,
+.window-control-btn--close:active {
+  background: var(--window-close-hover);
+  color: #ffffff;
+}
+
+.window-control-btn:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Sidebar */
+.workspace-sidebar {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--border-subtle);
+}
+
+.sidebar-top {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--header-height);
+  padding: 0 8px 0 max(10px, var(--traffic-lights));
+}
+
+.sidebar-history {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.sidebar-actions {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 8px 8px;
+}
+
+.sidebar-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: var(--control-lg);
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: var(--text-ui);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.sidebar-action svg {
+  flex-shrink: 0;
+  color: var(--ink-muted);
+  transition: color var(--transition-fast);
+}
+
+.sidebar-action-label {
+  min-width: 0;
+}
+
+.sidebar-action:hover:not(:disabled),
+.sidebar-action[aria-expanded="true"] {
+  background: var(--surface-hover);
+  color: var(--ink-primary);
+}
+
+.sidebar-action:hover:not(:disabled) svg,
+.sidebar-action[aria-expanded="true"] svg {
+  color: var(--ink-primary);
+}
+
+.sidebar-action:active:not(:disabled) {
+  background: var(--surface-pressed);
+}
+
+.sidebar-action:focus-visible {
+  outline-offset: -2px;
+}
+
+.sidebar-action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Where you are: New document, while the home page is showing. */
+.sidebar-action[aria-current="page"] {
+  background: var(--surface-selected);
+  color: var(--ink-primary);
+}
+
+.sidebar-action[aria-current="page"] svg {
+  color: var(--ink-primary);
+}
+
+/* Who you are and Settings: one row, one target. */
+.sidebar-footer {
+  flex-shrink: 0;
+  padding: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.sidebar-profile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  padding: 0 8px 0 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: var(--text-ui);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.sidebar-profile:hover,
+.sidebar-profile[aria-expanded="true"] {
+  background: var(--surface-hover);
+  color: var(--ink-primary);
+}
+
+.sidebar-profile:active {
+  background: var(--surface-pressed);
+}
+
+.sidebar-profile:focus-visible {
+  outline-offset: -2px;
+}
+
+.sidebar-profile .live-avatar {
+  box-shadow: none;
+}
+
+.sidebar-profile-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.sidebar-profile-gear {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--ink-muted);
+  transition: color var(--transition-fast);
+}
+
+.sidebar-profile:hover .sidebar-profile-gear {
+  color: var(--ink-primary);
+}
+
+/*
+ * Collapsed: a rail of the same buttons, icons only, each named by a tooltip.
+ * The width changes at once and what is new fades in, so the document beside it
+ * is laid out once rather than on every frame.
+ */
+.workspace-sidebar[data-collapsed="true"] {
+  align-items: center;
+}
+
+.workspace-sidebar[data-collapsed="true"] .sidebar-top {
+  justify-content: center;
+  padding: 0;
+}
+
+[data-platform="macos"] .workspace-sidebar[data-collapsed="true"] .sidebar-top {
+  align-items: flex-end;
+  height: calc(var(--header-height) + 32px);
+}
+
+.workspace-sidebar[data-collapsed="true"] .sidebar-action {
+  justify-content: center;
+  width: var(--control-lg);
+  padding: 0;
+}
+
+.workspace-sidebar[data-collapsed="true"] .sidebar-action-label,
+.workspace-sidebar[data-collapsed="true"] .sidebar-profile-name {
+  display: none;
+}
+
+.sidebar-actions--rail {
+  flex: 1;
+  padding-top: 8px;
+}
+
+.sidebar-actions--rail::before {
+  content: "";
+  height: 1px;
+  margin: 0 4px 8px;
+  background: var(--border-subtle);
+}
+
+.workspace-sidebar[data-collapsed="true"] .sidebar-footer {
+  border-top: none;
+}
+
+.workspace-sidebar[data-collapsed="true"] .sidebar-profile {
+  justify-content: center;
+  width: var(--control-lg);
+  height: var(--control-lg);
+  padding: 0;
+}
+
+.workspace-sidebar[data-collapsed="true"] .live-avatar + .sidebar-profile-name ~ .sidebar-profile-gear {
+  display: none;
+}
+
+.sidebar-section,
+.sidebar-actions--rail {
+  animation: weft-fade-in var(--dur-enter) var(--ease-out);
+}
+
+/* Panes */
+.pane-area {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+.pane {
+  container: pane / inline-size;
+  /* Its rectangle comes from the layout (PaneArea.tsx). */
+  position: absolute;
+  overflow: hidden;
+  outline: none;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--editor-bg);
+}
+
+.pane-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--header-height);
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+/* The window's own buttons lie over the ends of the top row. */
+.pane[data-edge-top][data-edge-right] .pane-header {
+  padding-right: calc(var(--window-controls) + 8px);
+}
+
+[data-platform="macos"] [data-sidebar="collapsed"] .pane[data-edge-top][data-edge-left] .pane-header {
+  padding-left: calc(var(--traffic-lights) - var(--sidebar-rail) + 12px);
+}
+
+/*
+ * The line between two panes. Its box is wide enough to grab; the hairline in
+ * the middle is what shows, and thickens when it can be dragged.
+ */
+.pane-divider {
+  position: absolute;
+  z-index: var(--z-handle);
+  touch-action: none;
+  outline: none;
+}
+
+.pane-divider[data-direction="row"] {
+  width: 9px;
+  margin-left: -4.5px;
+  cursor: col-resize;
+}
+
+.pane-divider[data-direction="column"] {
+  height: 9px;
+  margin-top: -4.5px;
+  cursor: row-resize;
+}
+
+.pane-divider::before,
+.pane-divider::after {
+  content: "";
+  position: absolute;
+  background: var(--border-strong);
+}
+
+.pane-divider::after {
+  background: transparent;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.pane-divider[data-direction="row"]::before {
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+}
+
+.pane-divider[data-direction="row"]::after {
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 3px;
+}
+
+.pane-divider[data-direction="column"]::before {
+  right: 0;
+  left: 0;
+  top: 4px;
+  height: 1px;
+}
+
+.pane-divider[data-direction="column"]::after {
+  right: 0;
+  left: 0;
+  top: 3px;
+  height: 3px;
+}
+
+.pane-divider:hover::after {
+  background: var(--border-selected);
+  transition-delay: 150ms;
+}
+
+.pane-divider[data-dragging="true"]::after {
+  background: var(--ink-muted);
+  transition-delay: 0ms;
+}
+
+.pane-divider:focus-visible::after {
+  background: var(--focus-ring);
+  transition-delay: 0ms;
+}
+
+:root[data-panel-resizing="column"],
+:root[data-panel-resizing="column"] * {
+  cursor: row-resize !important;
+}
+
+/* With several panes, the one in use has its name in full ink over an accent line. */
+.pane[data-split="true"]:not([data-focused="true"]) .pane-path-doc {
+  color: var(--ink-muted);
+}
+
+.pane[data-focused="true"] .pane-header {
+  border-bottom-color: var(--accent);
+}
+
+/* The grip at the start of a pane's header: drag to move, click for options. */
+.pane-grip {
+  margin-left: -8px;
+  color: var(--ink-muted);
+  cursor: grab;
+  touch-action: none;
+}
+
+/* Which pane a command went to, when it was open already. */
+.pane[data-flash]::after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  z-index: var(--z-overlay);
+  border: 1.5px solid var(--drop-edge);
+  border-radius: var(--radius-lg);
+  background: var(--drop-fill);
+  pointer-events: none;
+  animation: pane-flash 700ms var(--ease-out) forwards;
+}
+
+@keyframes pane-flash {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* Why a command did nothing, for a moment, where the zoom pill also appears. */
+.shell-note {
+  position: fixed;
+  top: calc(var(--header-height) + 12px);
+  left: 50%;
+  z-index: var(--z-notice);
+  max-width: min(480px, calc(100vw - 32px));
+  padding: 6px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-popover);
+  box-shadow: var(--shadow-popover);
+  color: var(--ink-primary);
+  font-size: var(--text-ui);
+  line-height: var(--leading-ui);
+  transform: translateX(-50%);
+  pointer-events: none;
+  animation: weft-fade-in var(--dur-menu) var(--ease-out);
+}
+
+.presence[data-presence="closing"] .shell-note {
+  animation: weft-fade-out var(--dur-exit) var(--ease-out) forwards;
+}
+
+/*
+ * Dragging a document, section or pane. The layer never takes the pointer; what
+ * moves in it is moved by usePaneDrag, one frame at a time.
+ */
+.drop-layer {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-overlay);
+  pointer-events: none;
+}
+
+.drop-hint {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.drop-hint-mark {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border: 1.5px dashed var(--border-selected);
+  border-radius: var(--radius-lg);
+  background: var(--editor-bg);
+  color: var(--ink-muted);
+  animation: weft-fade-in var(--dur-fast) var(--ease-out);
+}
+
+.drop-layer[data-target] .drop-hint {
+  opacity: 0;
+}
+
+.drop-indicator {
+  position: absolute;
+  border: 1.5px solid var(--drop-edge);
+  border-radius: var(--radius-lg);
+  background: var(--drop-fill);
+  opacity: 0;
+  contain: strict;
+  transition:
+    left 180ms var(--ease-out),
+    top 180ms var(--ease-out),
+    width 180ms var(--ease-out),
+    height 180ms var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
+}
+
+.drop-layer[data-target] .drop-indicator {
+  opacity: 1;
+}
+
+/* Beside the pointer: what is being dragged, and what letting go would do. */
+.drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--z-drag);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 280px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface-popover);
+  box-shadow: var(--shadow-popover);
+  color: var(--ink-primary);
+  font-size: var(--text-ui);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.drag-ghost > svg {
+  flex-shrink: 0;
+  color: var(--ink-muted);
+}
+
+.drag-ghost-label {
+  flex-shrink: 0;
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.drag-ghost-label:empty {
+  display: none;
+}
+
+/* Where it came from stays, emptied, so the list does not move. */
+.doc-list-item[data-drag-source],
+.doc-tree-row[data-drag-source] {
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: 1px dashed var(--border-selected);
+  outline-offset: -1px;
+}
+
+[data-drag-source]:is(.doc-list-item, .doc-tree-row) > * {
+  visibility: hidden;
+}
+
+.pane[data-drag-source] > * {
+  opacity: 0.4;
+}
+
+.pane[data-drag-source]::after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border: 1.5px dashed var(--border-selected);
+  border-radius: var(--radius-lg);
+  pointer-events: none;
+}
+
+:root[data-pane-dragging],
+:root[data-pane-dragging] * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
+:root[data-pane-dragging] .truncation-tooltip {
+  display: none;
+}
+
+/*
+ * Where you are. The document and the section keep their names longest; what
+ * lies between gives way first, then folds into an ellipsis.
+ */
+.pane-path {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  font-size: var(--text-ui);
+  color: var(--ink-muted);
+}
+
+.pane-path-doc {
+  flex: 0 1 auto;
+  min-width: 48px;
+  font-weight: 500;
+  color: var(--ink-primary);
+}
+
+.pane-path-step {
+  flex: 0 4 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+}
+
+.pane-path-step[data-current="true"] {
+  flex-shrink: 1;
+}
+
+.pane-path svg {
+  flex-shrink: 0;
+  margin: 0 2px;
+  color: var(--ink-faint);
+}
+
+.pane-path-more {
+  display: none;
+  align-items: center;
+  color: var(--ink-muted);
+}
+
+.pane-path-btn {
+  min-width: 0;
+  height: var(--control-sm);
+  padding: 0 4px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: var(--text-ui);
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.pane-path-btn > span {
+  display: block;
+}
+
+.pane-path-btn:hover {
+  background: var(--surface-hover);
+  color: var(--ink-primary);
+}
+
+.pane-path-btn:focus-visible {
+  outline-offset: -2px;
+}
+
+.pane-path-btn[aria-current="page"] {
+  color: var(--ink-secondary);
+}
+
+.pane-header-actions {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.header-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: var(--control-md);
+  height: var(--control-md);
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: var(--text-ui);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.header-btn svg {
+  color: var(--ink-muted);
+  transition: color var(--transition-fast);
+}
+
+.header-btn:hover:not(:disabled),
+.header-btn[aria-expanded="true"] {
+  color: var(--ink-primary);
+}
+
+.header-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.header-btn[aria-expanded="true"] {
+  background: var(--surface-selected);
+}
+
+.header-btn:hover:not(:disabled) svg,
+.header-btn[aria-expanded="true"] svg {
+  color: var(--ink-primary);
+}
+
+.header-btn:active:not(:disabled) {
+  background: var(--surface-pressed);
+}
+
+.header-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.count-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-full);
+  background: var(--surface-selected);
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: center;
+}
+
+.header-btn[aria-expanded="true"] .count-badge {
+  background: transparent;
+}
+
+/* Saved, saving, not saved: the shape says which, words join only for a failure. */
+.pane-save-slot {
+  display: inline-flex;
+}
+
+.editor-save-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px;
+}
+
+.editor-save-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--control-md);
+  font-size: var(--text-caption);
+  color: var(--ink-muted);
+}
+
+.editor-save-state[data-state="error"] {
+  color: var(--danger-ink);
+  font-weight: 500;
+}
+
+/* The editor, and the review digest beside it. */
+.pane-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  --digest-col: min(var(--drawer-width), max(280px, calc(100cqi - 400px)));
+}
+
+.pane-editor {
+  container: editor / inline-size;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.pane-editor > .node-editor {
+  flex: 1;
+}
+
+.pane-body .review-drawer {
+  flex-shrink: 0;
+  width: var(--digest-col);
+}
+
+.pane-body .panel-resizer--right {
+  right: calc(var(--digest-col) - 4px);
+}
+
+/* Too narrow to dock: the digest lies over the editor until it is put away. */
+.pane[data-compact="true"] .pane-body {
+  --digest-col: min(var(--drawer-width), calc(100% - 32px));
+}
+
+.pane[data-compact="true"] .review-drawer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: var(--z-overlay);
+  box-shadow: var(--shadow-popover);
+}
+
+.pane[data-compact="true"] .panel-resizer--right {
+  z-index: calc(var(--z-overlay) + 1);
+}
+
+/* Narrow panes keep icons and drop the words beside them. */
+@container pane (max-width: 560px) {
+  .pane-label {
+    display: none;
+  }
+
+  .pane-path-step:not([data-current="true"]) {
+    display: none;
+  }
+
+  .pane-path-more {
+    display: inline-flex;
+  }
+
+  .pane-header {
+    padding-left: 12px;
+  }
+}
+
+/* At its narrowest a header keeps where you are, the digest and closing. */
+@container pane (max-width: 420px) {
+  .pane-header {
+    gap: 4px;
+    padding-right: 4px;
+  }
+
+  .pane[data-split="true"] .live-go-btn {
+    display: none;
+  }
+
+  .editor-save-state:not([data-state="error"]) {
+    display: none;
+  }
+}
+
+/* The section's own controls answer to the editor, which a docked digest narrows. */
+@container editor (max-width: 620px) {
+  .editor-toolbar .pane-label {
+    display: none;
+  }
+
+  .editor-toolbar .btn-sm {
+    width: var(--control-md);
+    padding: 0;
+  }
+
+  .node-editor-inner {
+    padding-right: 24px;
+    padding-left: 24px;
+  }
+}
+
+@container editor (max-width: 480px) {
+  .node-editor-inner {
+    --text-display: 22px;
+  }
+
+  .editor-parent-control {
+    padding-left: 0;
+  }
+
+  .editor-parent-control > span:first-child {
+    display: none;
+  }
+
+  .editor-toolbar {
+    margin-left: 0;
+  }
+
+  .editor-toolbar .parent-picker {
+    max-width: 180px;
+  }
+
+  .node-editor-inner {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+}
+
+/* Something went wrong: over the work, not above it, so nothing jumps. */
+.workspace-alert {
+  position: absolute;
+  top: calc(var(--header-height) + 8px);
+  left: 50%;
+  z-index: var(--z-notice);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(560px, calc(100% - 32px));
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-md);
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  font-size: var(--text-ui);
+  box-shadow: var(--shadow-popover);
+  transform: translateX(-50%);
+  animation: weft-fade-in var(--dur-menu) var(--ease-out);
+}
+
+.workspace-alert-body {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.workspace-alert-body svg {
+  flex-shrink: 0;
+}
+
+.workspace-alert .icon-btn {
+  color: var(--danger-ink);
+}
+
+/* A control's name and, set apart, its shortcut. */
+.truncation-tooltip-keys {
+  margin-left: 8px;
+  font-family: var(--font-sans);
+  opacity: 0.7;
+}

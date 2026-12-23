@@ -10,7 +10,7 @@ use weft_core::{
 use weft_desktop::commands::{
     add_node_impl, add_rationale_checkpoint_impl, compute_digest_impl, create_document_impl,
     delete_document_impl, delete_node_subtree_impl, edit_node_body_blocks_impl,
-    edit_node_body_impl, export_weft_archive_impl, fetch_peer_catalog_impl,
+    edit_node_body_impl, export_weft_archive_impl, fetch_peer_catalog_impl, get_document_view_impl,
     get_workspace_snapshot_impl, import_weft_archive_impl, list_discovered_peers_impl,
     list_documents_impl, mark_reviewed_impl, move_node_impl, open_document_impl,
     rename_document_impl, rename_node_impl, reorder_node_impl, set_doc_shared_impl,
@@ -47,6 +47,66 @@ fn parse_listen_addr(addr: &str) -> PeerAddress {
         host: clean_host.to_string(),
         port: port_str.parse::<u16>().expect("valid port"),
     }
+}
+
+/// Split view (`FR-047`): each pane reads its own document, whichever was opened last.
+#[tokio::test]
+async fn document_view_reads_any_document_without_opening_or_committing() {
+    let dir = TempDir::new("weft-desktop-view");
+    let state = AppState::bootstrap(
+        dir.path().to_path_buf(),
+        PeerAddress {
+            host: "127.0.0.1".to_string(),
+            port: 0,
+        },
+    )
+    .await
+    .expect("bootstrap AppState");
+    set_local_profile_impl(&state, "Alice".into()).expect("set profile");
+
+    let left = create_document_impl(&state, "Left".into()).expect("create left");
+    let section = add_node_impl(&state, left, None, "Overview".into(), "Draft".into(), None)
+        .expect("add section");
+    let right = create_document_impl(&state, "Right".into()).expect("create right");
+    edit_node_body_impl(&state, left, section, "Still typing".into()).expect("edit left");
+
+    let view = get_document_view_impl(&state, left).expect("view of the document not open last");
+    assert_eq!(
+        view.projected_tree.nodes[&section].body, "Still typing",
+        "text not committed yet is in the view"
+    );
+    assert!(
+        view.projected_tree.has_uncommitted_ops,
+        "reading a view must not commit"
+    );
+    assert_eq!(
+        view.review_digest.expect("Review has a digest").doc_id,
+        left
+    );
+    assert!(view.checkpoint_baseline_heads.is_some());
+
+    let snapshot = get_workspace_snapshot_impl(&state).expect("snapshot");
+    assert_eq!(
+        snapshot.active_doc_id,
+        Some(right),
+        "reading a view must not open the document"
+    );
+
+    // The open document reads the same either way.
+    let same = get_document_view_impl(&state, right).expect("view of the open document");
+    assert_eq!(
+        same.projected_tree.heads,
+        snapshot.projected_tree.expect("tree").heads
+    );
+
+    // The control condition has no digest to leak (`FR-031`).
+    set_study_mode_impl(&state, StudyMode::SilentMerge).expect("SilentMerge");
+    let silent = get_document_view_impl(&state, left).expect("view in SilentMerge");
+    assert!(silent.review_digest.is_none());
+
+    let missing =
+        get_document_view_impl(&state, DocumentId(Uuid::new_v4())).expect_err("unknown document");
+    assert_eq!(missing.code, "DocumentNotFound");
 }
 
 #[tokio::test]

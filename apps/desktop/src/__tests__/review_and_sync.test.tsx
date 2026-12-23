@@ -59,6 +59,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 
 import { plainBlocks, projectWrite } from "../richText";
 import { App } from "../App";
+import { openFromHome } from "../test/home";
 import { previewMock, resetPreviewMock } from "../api/previewMock";
 import { ReviewDigestPanel } from "../components/ReviewDigestPanel";
 import { PEER_REFRESH_MS } from "../components/LanSyncModal";
@@ -504,6 +505,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
   it("mounts ReviewDigestPanel ONLY in Review mode and hides it plus badges/provenance in SilentMerge", async () => {
     const fixture = buildRichReviewAndSyncFixture({ studyMode: "Review" });
     const { container } = render(<App />);
+    await openFromHome();
 
     const digestPanel = await screen.findByRole("complementary", {
       name: /review digest/i,
@@ -572,6 +574,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
   it("renders segmented provenance rails, all SemanticFacets, compound/conflict badge, Move trails, Edit excerpts, honest attribution, rationales, and facet filters", async () => {
     const fixture = buildRichReviewAndSyncFixture({ studyMode: "Review" });
     render(<App />);
+    await openFromHome();
 
     const digestPanel = await screen.findByRole("complementary", {
       name: /review digest/i,
@@ -664,11 +667,11 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
     });
     for (const label of ["All", "Add", "Edit", "Rename", "Move", "Delete", "Conflict"]) {
       expect(
-        within(filterGroup).getByRole("button", { name: new RegExp(`^${label}$`, "i") })
+        within(filterGroup).getByRole("button", { name: new RegExp(`^${label}\\b`, "i") })
       ).toBeInTheDocument();
     }
 
-    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Add$/i }));
+    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Add\b/i }));
     expect(
       within(digestPanel).getByRole("button", { name: /attribution guarantee/i })
     ).toBeInTheDocument();
@@ -676,7 +679,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
       within(digestPanel).queryByRole("button", { name: /snapshot frontier/i })
     ).not.toBeInTheDocument();
 
-    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Edit$/i }));
+    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Edit\b/i }));
     expect(
       within(digestPanel).getByRole("button", { name: /transport protocol v2/i })
     ).toBeInTheDocument();
@@ -684,7 +687,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
       within(digestPanel).queryByRole("button", { name: /attribution guarantee/i })
     ).not.toBeInTheDocument();
 
-    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Rename$/i }));
+    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Rename\b/i }));
     expect(
       within(digestPanel).getByRole("button", { name: /transport protocol v2/i })
     ).toBeInTheDocument();
@@ -692,10 +695,10 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
       within(digestPanel).queryByRole("button", { name: /deprecated relay spec/i })
     ).not.toBeInTheDocument();
 
-    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Move$/i }));
+    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Move\b/i }));
     await waitFor(() => {
       expect(
-        within(filterGroup).getByRole("button", { name: /^Move$/i })
+        within(filterGroup).getByRole("button", { name: /^Move\b/i })
       ).toHaveAttribute("aria-pressed", "true");
     });
     expect(
@@ -708,7 +711,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
       within(digestPanel).queryByRole("button", { name: /transport protocol v2/i })
     ).not.toBeInTheDocument();
 
-    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Delete$/i }));
+    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Delete\b/i }));
     expect(
       within(digestPanel).getByRole("button", { name: /deprecated relay spec/i })
     ).toBeInTheDocument();
@@ -716,7 +719,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
       within(digestPanel).queryByRole("button", { name: /snapshot frontier/i })
     ).not.toBeInTheDocument();
 
-    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Conflict$/i }));
+    fireEvent.click(within(filterGroup).getByRole("button", { name: /^Conflict\b/i }));
     expect(
       within(digestPanel).getByRole("button", { name: /transport protocol v2/i })
     ).toBeInTheDocument();
@@ -736,17 +739,21 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
     ).toBeInTheDocument();
   });
 
-  it("puts the collapse button beside the title, opens every row at once, and moves between rows with the arrow keys", async () => {
+  it("titles the digest, opens every row at once, and moves between rows with the arrow keys", async () => {
     buildRichReviewAndSyncFixture({ studyMode: "Review" });
     render(<App />);
+    await openFromHome();
     const digestPanel = await screen.findByRole("complementary", { name: /review digest/i });
 
-    // Header: collapse first, then the title; refresh at the far end.
+    // Header: the title, then the digest's own actions. Its switch is in the pane header.
     const header = digestPanel.querySelector(".review-drawer-header") as HTMLElement;
-    const collapse = within(header).getByRole("button", { name: /collapse review digest/i });
-    const title = within(header).getByRole("heading", { name: /review digest/i });
-    expect(header.firstElementChild).toBe(collapse);
-    expect(collapse.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(header.firstElementChild).toBe(
+      within(header).getByRole("heading", { name: /review digest/i })
+    );
+    expect(within(header).getByRole("button", { name: /refresh digest/i })).toBeInTheDocument();
+    const toggle = screen.getByRole("button", { name: /collapse review digest/i });
+    expect(toggle).toHaveAttribute("aria-controls", digestPanel.id);
+    expect(digestPanel).not.toContainElement(toggle);
 
     // Rows start closed.
     const list = within(digestPanel).getByRole("list", { name: /unreviewed changes/i });
@@ -788,14 +795,23 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
       divergedTreeHeads: true,
     });
     const { container } = render(<App />);
+    await openFromHome();
 
     const digestPanel = await screen.findByRole("complementary", {
       name: /review digest/i,
     });
 
-    // Clicking a live node jumps editor selection and expands ancestor in tree
+    // Opening a row shows its details and leaves the editor where it is.
+    const titleBefore = screen.getByLabelText<HTMLInputElement>(/node title/i).value;
+    expect(titleBefore).not.toBe("Attribution Guarantee");
+    const liveRow = within(digestPanel).getByRole("button", { name: /attribution guarantee/i });
+    fireEvent.click(liveRow);
+    expect(liveRow).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByLabelText(/node title/i)).toHaveValue(titleBefore);
+
+    // Its button jumps editor selection and expands ancestor in tree
     fireEvent.click(
-      within(digestPanel).getByRole("button", { name: /attribution guarantee/i })
+      within(liveRow.closest("li") as HTMLElement).getByRole("button", { name: /go to section/i })
     );
     await waitFor(() => {
       expect(screen.getByLabelText(/node title/i)).toHaveValue("Attribution Guarantee");
@@ -864,6 +880,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
     const fixture = buildRichReviewAndSyncFixture({ studyMode: "Review" });
     const baseImpl = invokeMock.getMockImplementation()!;
     render(<App />);
+    await openFromHome();
 
     await screen.findByRole("complementary", { name: /review digest/i });
 
@@ -1002,6 +1019,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
       return baseImpl(cmd, args);
     });
     render(<App />);
+    await openFromHome();
     await screen.findByRole("complementary", { name: /review digest/i });
     fireEvent.click(screen.getByRole("button", { name: /lan sync/i }));
     const lanDialog = await screen.findByRole("dialog", { name: /lan sync/i });
@@ -1135,9 +1153,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
         docId="doc-a"
         digest={digestA}
         tree={null}
-        collapsed={false}
-        onToggleCollapsed={() => {}}
-        onSelectNode={() => {}}
+        onGoToSection={() => {}}
         onInspectTombstone={() => {}}
         onMarkReviewed={onMark}
       />
@@ -1150,9 +1166,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
         docId="doc-b"
         digest={digestB}
         tree={null}
-        collapsed={false}
-        onToggleCollapsed={() => {}}
-        onSelectNode={() => {}}
+        onGoToSection={() => {}}
         onInspectTombstone={() => {}}
         onMarkReviewed={onMark}
       />
@@ -1187,7 +1201,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
           new_heads: returnEmptyHeads ? [] : ["newhash01"],
         } satisfies SyncSessionOutcome;
       }
-      if (cmd === "open_document") {
+      if (cmd === "open_document" && holdOpen) {
         return new Promise<void>((res) => {
           resolveOpenDoc = res;
         });
@@ -1195,8 +1209,11 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
       return baseImpl(cmd, args);
     });
 
+    let holdOpen = false;
     const appRender = render(<App />);
     void rerender;
+    await openFromHome();
+    holdOpen = true;
     await screen.findByRole("complementary", { name: /review digest/i });
     fireEvent.click(screen.getByRole("button", { name: /lan sync/i }));
     const lanDialog = await screen.findByRole("dialog", { name: /lan sync/i });
@@ -1283,9 +1300,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
         docId="doc-f"
         digest={digest}
         tree={null}
-        collapsed={false}
-        onToggleCollapsed={() => {}}
-        onSelectNode={() => {}}
+        onGoToSection={() => {}}
         onInspectTombstone={() => {}}
         onMarkReviewed={async () => {}}
       />
@@ -1306,7 +1321,13 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
     expect(within(both).getByText("Old words.")).toBeInTheDocument();
     expect(within(both).getByText("New words.")).toBeInTheDocument();
 
-    // Still one of the five categories: the Edit filter shows both rows.
-    expect(screen.getAllByText("Edited").length).toBeGreaterThanOrEqual(2);
+    // Still one of the five categories, and the row says which of the two changed.
+    expect(screen.getByRole("button", { name: /styled only/i })).toHaveTextContent("Formatted");
+    expect(screen.getByRole("button", { name: /styled and edited/i })).toHaveTextContent(
+      "Edited, formatted"
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^edit\b/i }));
+    expect(screen.getByRole("button", { name: /styled only/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /styled and edited/i })).toBeInTheDocument();
   });
 });

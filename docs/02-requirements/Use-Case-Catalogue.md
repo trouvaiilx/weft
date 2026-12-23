@@ -25,17 +25,18 @@ related:
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
   - "[[ADR-0011-Live-Collaboration-over-iroh]]"
+  - "[[ADR-0012-Split-View-Panes]]"
 ---
 
 # Use-Case Catalogue
 
 > **Status:** `Proposed` (Five purely core authoring/CRDT-convergence use cases—`UC-004`..`UC-007` and `UC-021`—reflect `Approved` [[Project-Charter]] mandates and `[User decision]` rules with zero `Proposed` dependencies; all remaining use cases carry `Proposed` status because they rely on `Proposed` requirements, `Proposed` system actors `ACT-3`/`ACT-4`, or unresolved Stage 3–7 open questions `OQ-01`..`OQ-08` per [[Requirements-Overview]] §6.)
 
-This catalogue defines **51 distinct, non-duplicative actor-goal use cases (`UC-001`..`UC-051`)** aligned with [[Stakeholders-and-Actors]] (`ACT-1`..`ACT-5`), [[Functional-Requirements]] (`FR-001`..`FR-046`), [[Non-Functional-Requirements]] (`NFR-001`..`NFR-015`), and [[Acceptance-Criteria]] (`AC-001`..`AC-064`). Domain 6 (`UC-037`..`UC-039`) was added in Stage 6d (`2026-12-17`), Domain 7 (`UC-040`..`UC-042`) in Stage 6e (`2026-12-21`) and Domain 8 (`UC-043`..`UC-051`) in Stage 6f (`2026-12-21`). Visual system-boundary grouping appears in [[Use-Case-Diagram]], and forward traceability is compiled in [[Requirements-Traceability-Matrix]].
+This catalogue defines **54 distinct, non-duplicative actor-goal use cases (`UC-001`..`UC-054`)** aligned with [[Stakeholders-and-Actors]] (`ACT-1`..`ACT-5`), [[Functional-Requirements]] (`FR-001`..`FR-052`), [[Non-Functional-Requirements]] (`NFR-001`..`NFR-015`), and [[Acceptance-Criteria]] (`AC-001`..`AC-070`). Domain 6 (`UC-037`..`UC-039`) was added in Stage 6d (`2026-12-17`), Domain 7 (`UC-040`..`UC-042`) in Stage 6e (`2026-12-21`) Domain 8 (`UC-043`..`UC-051`) in Stage 6f (`2026-12-21`) and Domain 9 (`UC-052`..`UC-054`) with the interface overhaul (`2026-12-22`). Visual system-boundary grouping appears in [[Use-Case-Diagram]], and forward traceability is compiled in [[Requirements-Traceability-Matrix]].
 
 ---
 
-## Use-Case Index (`UC-001`..`UC-051`)
+## Use-Case Index (`UC-001`..`UC-054`)
 
 | Domain | ID Range | Count | Focus & Primary Actors |
 |---|---|---|---|
@@ -47,6 +48,7 @@ This catalogue defines **51 distinct, non-duplicative actor-goal use cases (`UC-
 | **6. Document Lifecycle Maintenance** | `UC-037`..`UC-039` | 3 | Attributed document rename, reviewing a peer's document rename, and local-only document delete (`ACT-1`..`ACT-4`) |
 | **7. Rich Section Text** | `UC-040`..`UC-042` | 3 | Formatting a section body, adding and opening links, and reviewing a peer's formatting change (`ACT-1`..`ACT-3`) |
 | **8. Live Collaboration** | `UC-043`..`UC-051` | 9 | Going live and inviting, joining, real-time co-editing, carets and outline presence, following, connection details, activity and checkpoint notices, stop/re-invite/resume, and seeing a peer's on-demand sync (`ACT-1`..`ACT-4`) |
+| **9. Workspace** | `UC-052`..`UC-054` | 3 | Working in several panes at once: splitting, moving, resizing, closing and restoring; starting from the home page; working by keyboard and looking shortcuts up (`ACT-1`, `ACT-3`) |
 
 ---
 
@@ -57,14 +59,14 @@ This catalogue defines **51 distinct, non-duplicative actor-goal use cases (`UC-
 - **1. ID and Name:** `UC-001` — Create a new local hierarchical document
 - **2. Goal and Description:** Allow `ACT-1` to initialize a brand-new local hierarchical document backed by an isolated Automerge container and virtual root namespace without network access.
 - **3. Primary and Supporting Actors:** Primary: `ACT-1` (Local Document User); Supporting: `ACT-3` (Local Persistence Subsystem)
-- **4. Trigger:** `ACT-1` selects the "New Document" action in the Weft workspace and supplies a workspace document name.
+- **4. Trigger:** `ACT-1` gives a new document a name on the home page (`UC-053`), where Weft starts and where "New document" leads (`2026-12-22`).
 - **5. Preconditions:** The Weft application is running with an accessible local workspace storage directory managed by `ACT-3`.
 - **6. Main Success Flow:**
   1. `ACT-1` invokes document creation and provides a non-empty document name.
   2. `weft-core` allocates a unique `DocumentId` isolated from any existing documents in the workspace.
   3. `weft-core` initializes an empty Automerge document with a flat `nodes` map, an `actors` directory, and a virtual root namespace (`parent_id = None`).
   4. `ACT-3` writes the new document entry into local storage without opening any network socket.
-  5. The desktop UI opens the empty document tree ready for node authoring (`UC-004`).
+  5. The desktop UI opens the document, with the sections `ACT-1` chose to start with or none, ready for node authoring (`UC-004`).
 - **7. Alternate and Exception Flows:**
   - `7a.` *Blank or whitespace-only name:* The system rejects creation with a validation prompt requiring a valid document name and creates no workspace artifacts.
   - `7b.` *Existing workspace documents present (`FR-004`):* `ACT-3` isolates the new `DocumentId` container so existing documents' heads, sync states, and `last_seen_heads` remain unaffected.
@@ -680,19 +682,21 @@ This catalogue defines **51 distinct, non-duplicative actor-goal use cases (`UC-
 - **1. ID and Name:** `UC-030` — Navigate from a digest entry to the affected node or tombstoned context
 - **2. Goal and Description:** Allow `ACT-1` to click any change entry in the review digest to jump directly to that node inside the live tree editor, or open a preserved read-only inspection view when the target node has been tombstoned.
 - **3. Primary and Supporting Actors:** Primary: `ACT-1` (Local Document User); Supporting: None
-- **4. Trigger:** `ACT-1` selects or clicks "Jump to node" / "Inspect deleted node" on a digest card (`UC-025`).
+- **4. Trigger:** `ACT-1` chooses **Go to section** or **Inspect deleted section** in an opened digest entry or its menu (`UC-025`). Opening the entry alone only shows its details (`2026-12-22`).
 - **5. Preconditions:** A review digest entry exists targeting a `NodeId` present in the document's live or tombstoned `nodes` map.
 - **6. Main Success Flow:**
-  1. `ACT-1` clicks a digest entry referencing a live node (`deleted = false`).
+  1. `ACT-1` chooses **Go to section** on an entry referencing a live node (`deleted = false`).
   2. The desktop UI automatically expands any collapsed ancestor branches along the node's current path (`FR-029`).
-  3. The tree focuses and scrolls to the node and opens its `title` and `body` in the editor pane alongside highlighted change context.
+  3. The tree focuses and scrolls to the node and opens its `title` and `body` in the editor pane, with new text, changed formatting, places where text was removed, a new title and a new parent marked, and a key to the marks at the foot of the pane (`FR-048`).
+  4. `ACT-1` hides the marks with `Esc` or the key's button; writing, leaving the section or marking the changes reviewed also puts them away.
 - **7. Alternate and Exception Flows:**
   - `7a.` *Target node is tombstoned (`deleted = true`):* Because deleted nodes are omitted from the live tree (`FR-008`), clicking the entry opens a dedicated read-only tombstone inspection view displaying preserved pre-deletion `title`, `body`, prior ancestor path, and deletion attribution without failing on missing live tree state.
   - `7b.` *Live node moved since `last_seen_heads`:* Navigation expands and focuses the node at its current projected path while keeping the old-vs-new path comparison visible (`UC-027`).
+  - `7c.` *The section changed again since the digest was computed:* Its text is shown without marks, since they would be in the wrong places.
 - **8. Postconditions:** `ACT-1` lands directly on the affected live node or inspects the preserved pre-deletion state of a tombstoned node.
-- **9. Related FR and NFR:** `FR-029`; `NFR-003`
+- **9. Related FR and NFR:** `FR-029`, `FR-048`; `NFR-003`, `NFR-008`
 - **10. Priority and Release:** `Must` (`MVP`) | Status: `Proposed` (`FR-029` depends on `FR-027` and `OQ-08`)
-- **11. Acceptance Criteria:** `AC-029`, `AC-035`
+- **11. Acceptance Criteria:** `AC-029`, `AC-035`, `AC-066`
 - **12. Notes and Assumptions:** Preserves reviewability of deletions without forcing awkward ghost nodes into the main editing tree ([[2026-12-09-weft-design]] §5.6).
 
 ### UC-031: Mark reviewed changes to advance local `last-seen` to the reviewed snapshot
@@ -881,13 +885,13 @@ This catalogue defines **51 distinct, non-duplicative actor-goal use cases (`UC-
 - **4. Trigger:** `ACT-1` chooses `Delete…` on a document row (right-click or `⋯` menu) or presses `Delete` on a focused document row.
 - **5. Preconditions:** The document exists locally.
 - **6. Main Success Flow:**
-  1. A confirmation dialog names the document and states that it is removed from this computer only, peers keep their copies, and it can't be undone; it offers "Export .weft first…".
-  2. `ACT-1` confirms.
+  1. A confirmation dialog names the document and states that it is removed from this computer only, peers keep their copies, and it can't be undone; it offers "Export to .weft".
+  2. `ACT-1` rests on the confirming button until it is full, one second, and presses it (`2026-12-22`).
   3. `weft-core` stops sharing the document in the LAN session (`ACT-4` refuses later inbound requests for it), commits any pending edits, and `ACT-3` removes `doc.automerge`, `last_seen.json` and every `sync_states/*.bin` through an atomic directory rename followed by removal.
-  4. The document leaves the list; if it was open, the next document in the list opens, or the empty state shows when none remain.
+  4. The document leaves the list; if it was open, the next document in the list opens, or the home page shows when none remain.
 - **7. Alternate and Exception Flows:**
   - `7a.` *Export first:* `ACT-1` exports a `.weft` backup (`UC-033`), then confirms or cancels.
-  - `7b.` *Cancel or `Escape`:* Nothing changes; focus returns to the row.
+  - `7b.` *Cancel or `Escape`, or a press before the button is full:* Nothing changes; after cancelling, focus returns to the row.
   - `7c.` *Storage error before the rename:* An error is shown and the document stays fully present.
   - `7d.` *Later sync from a peer that still shares it:* Choosing Sync on it in the peer's catalog re-downloads it as a fresh join (`UC-019`). The peer may be behind; the document still syncs with everyone afterwards (`2026-12-22`).
 - **8. Postconditions:** No file of the document remains in the local workspace; collaborators are unaffected.
@@ -952,16 +956,16 @@ This catalogue defines **51 distinct, non-duplicative actor-goal use cases (`UC-
 - **5. Preconditions:** `ACT-1` has a `last_seen_heads` frontier from before the change; `StudyMode` is `Review`.
 - **6. Main Success Flow:**
   1. The section has an `edit` entry attributed to the peer, labelled "Formatting changed" (`FR-036`).
-  2. The card shows plain-text excerpts (identical when only formatting changed), the author, and the rationale note or `"No rationale note provided"`.
-  3. `ACT-1` jumps to the section (`UC-030`) to see the formatting, then chooses "Mark reviewed" (`UC-031`).
+  2. The card shows plain-text excerpts (identical when only formatting changed), each formatting change in words with the text it applies to, the author, and the rationale note or `"No rationale note provided"`.
+  3. `ACT-1` goes to the section (`UC-030`), where the reformatted text is marked, then chooses "Mark reviewed" (`UC-031`).
 - **7. Alternate and Exception Flows:**
   - `7a.` *Text and formatting changed:* One `edit` entry shows the text excerpts and the "Formatting changed" label.
   - `7b.` *Only new formatted text was typed, or formatted text was deleted:* A plain `edit` entry without the label.
   - `7c.` *Only `ACT-1` formatted it:* No entry (`FR-025`). *`SilentMerge`:* no review panel (`UC-035`).
 - **8. Postconditions:** The formatting change has been surfaced with honest attribution within the existing five categories.
-- **9. Related FR and NFR:** `FR-036`, `FR-025`, `FR-027`, `FR-028`, `FR-030`; `NFR-006`, `NFR-007`
+- **9. Related FR and NFR:** `FR-036`, `FR-048`, `FR-025`, `FR-027`, `FR-028`, `FR-030`; `NFR-006`, `NFR-007`
 - **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
-- **11. Acceptance Criteria:** `AC-051`
+- **11. Acceptance Criteria:** `AC-051`, `AC-066`
 - **12. Notes and Assumptions:** Detection rule and its blind spot (type changes of empty blocks) are in [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §5.
 
 ---
@@ -1152,3 +1156,79 @@ This catalogue defines **51 distinct, non-duplicative actor-goal use cases (`UC-
 - **10. Priority and Release:** `Must` (`MVP`) | Status: `Proposed`
 - **11. Acceptance Criteria:** `AC-060`
 - **12. Notes and Assumptions:** Applies whether or not the document is live.
+
+---
+
+## Domain 9: Workspace (`UC-052`..`UC-054`)
+
+### UC-052: Work in several panes at once
+
+- **1. ID and Name:** `UC-052` — Work in several panes at once
+- **2. Goal and Description:** Allow `ACT-1` to see and edit up to four sections, of one or several documents, side by side, each with its own place and review digest.
+- **3. Primary and Supporting Actors:** Primary: `ACT-1`; Supporting: `ACT-3`
+- **4. Trigger:** `ACT-1` drags a document or section onto a pane, chooses **Open in Split View** or **Split right** / **Split down**, or presses `Ctrl+\`.
+- **5. Preconditions:** A document is open.
+- **6. Main Success Flow:**
+  1. While dragging, the system marks where a pane can go and outlines exactly where the new one will be (`FR-047`).
+  2. On release the pane opens there, showing the item, and is ready to type in.
+  3. `ACT-1` works in any pane; the sidebar's outline follows the pane in use, and an edit shows in every pane on that document.
+  4. `ACT-1` resizes, moves or closes panes; the others keep their text, caret and scroll position.
+  5. At the next start the home page offers the same panes, and brings them back when asked (`ACT-3`, `UC-053`).
+- **7. Alternate and Exception Flows:**
+  - `2a.` *Dropped in the middle of a pane:* The item opens in that pane instead of a new one.
+  - `2b.` *Dropped elsewhere, or `Esc`:* Nothing changes.
+  - `2c.` *Four panes are open, or there is no room:* The system does not split and says why.
+  - `2d.` *Chosen from the menu while another pane shows it:* That pane becomes the active one.
+  - `5a.` *A document was deleted meanwhile:* Its panes are left out.
+- **8. Postconditions:** No document changed because of the layout.
+- **9. Related FR and NFR:** `FR-047`, `FR-003`, `FR-025`, `FR-031`; `NFR-008`, `NFR-012`
+- **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
+- **11. Acceptance Criteria:** `AC-065`
+- **12. Notes and Assumptions:** The layout belongs to this installation and is never shared with peers.
+
+### UC-053: Start from the home page
+
+- **1. ID and Name:** `UC-053` — Start from the home page
+- **2. Goal and Description:** Allow `ACT-1` to begin, on starting Weft or at any time, with a new document, one of the documents used last, one from someone else, or the panes of the last session.
+- **3. Primary and Supporting Actors:** Primary: `ACT-1`; Supporting: `ACT-3`
+- **4. Trigger:** Weft starts, or `ACT-1` chooses **New document** or presses `Ctrl+N`.
+- **5. Preconditions:** None.
+- **6. Main Success Flow:**
+  1. The page opens in the pane in use and greets `ACT-1` by name, in words that fit the time of day (`FR-052`).
+  2. `ACT-1` types a name, optionally chooses what the document starts with (blank, meeting notes, a project plan or a report), and creates it (`UC-001`).
+  3. The document opens in that pane, with those sections.
+- **7. Alternate and Exception Flows:**
+  - `2a.` *A recent document:* `ACT-1` chooses it from the list, newest first (`UC-002`).
+  - `2b.` *A file or an invite:* **Import .weft** (`UC-034`) or **Join a live document** (`UC-044`).
+  - `2c.` *The last session had several panes:* **Reopen last split view** brings them back. The offer ends once a document is opened.
+  - `2d.` *No name:* Nothing is created and the page says what is missing.
+  - `2e.` *`ACT-1` changes their mind:* **Back** returns to the section they came from.
+- **8. Postconditions:** A document is open, or nothing has changed.
+- **9. Related FR and NFR:** `FR-052`, `FR-001`, `FR-002`, `FR-047`; `NFR-003`, `NFR-012`
+- **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
+- **11. Acceptance Criteria:** `AC-070`
+- **12. Notes and Assumptions:** When a document was last open is kept on this computer as ids and times, without titles, and is never shared with peers.
+
+### UC-054: Work by keyboard and look a shortcut up
+
+- **1. ID and Name:** `UC-054` — Work by keyboard and look a shortcut up
+- **2. Goal and Description:** Allow `ACT-1` to move through a document, search on, fill the screen and add sections without the mouse, and to find out which keys do what.
+- **3. Primary and Supporting Actors:** Primary: `ACT-1`; Supporting: None
+- **4. Trigger:** `ACT-1` presses a shortcut, or `Ctrl+/` to look one up.
+- **5. Preconditions:** For moving, finding and adding: a document is open.
+- **6. Main Success Flow:**
+  1. `Ctrl+/` opens the Keyboard shortcuts page of Settings (`FR-051`).
+  2. `ACT-1` types what they want to do, or presses the keyboard button and then the keys in question.
+  3. The page shows the matching shortcuts, one cap per key, without running them.
+  4. Back in the document, `Alt+↓` and `Alt+↑` go through the sections, `Ctrl+G` to the next match of the last search, `Ctrl+Shift+Enter` adds a section below, and `F11` fills the screen (`FR-049`).
+- **7. Alternate and Exception Flows:**
+  - `2a.` *Nothing matches:* The page says so.
+  - `4a.` *First or last section:* The system stays there and says so.
+  - `4b.` *Nothing was searched for yet:* `Ctrl+G` opens the find bar.
+  - `4c.` *A dialog is open:* Shortcuts of the workspace behind it do not act; `F11` does.
+  - `4d.` *A shortcut that belongs to browsers, such as `Ctrl+J`:* Nothing happens (`FR-050`).
+- **8. Postconditions:** Looking a shortcut up changed nothing.
+- **9. Related FR and NFR:** `FR-049`, `FR-050`, `FR-051`, `FR-003`, `FR-005`
+- **10. Priority and Release:** `Could` (`MVP`) | Status: `Proposed`
+- **11. Acceptance Criteria:** `AC-067`, `AC-068`, `AC-069`
+- **12. Notes and Assumptions:** Shortcuts are fixed; they cannot be changed by the user.
