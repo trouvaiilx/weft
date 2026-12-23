@@ -2,7 +2,7 @@
 title: Weft Vault Home
 status: Confirmed
 created: 2026-12-09
-updated: 2026-12-22
+updated: 2026-12-23
 tags:
   - weft
   - home
@@ -79,6 +79,7 @@ related:
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
   - "[[Development-Log]]"
   - "[[Known-Limitations]]"
+  - "[[Versioning]]"
   - "[[ADR-0011-Live-Collaboration-over-iroh]]"
   - "[[ADR-0012-Split-View-Panes]]"
   - "[[2026-12-21-stage-6f-live-collaboration]]"
@@ -191,6 +192,7 @@ related:
 | Note | Purpose | Status |
 |---|---|---|
 | [[Development-Log]] | Stage 6a (`weft-core` & `weft-eval`), Stage 6b (`weft-sync`), Stage 6c (`apps/desktop`), Stage 6d (document rename & local delete) and Stage 6e (rich section text, built on its branch) implementation history, commit mapping, and verified Rust/frontend/Impeccable gate outputs (`Cargo.lock` & `apps/desktop/pnpm-lock.yaml` pins) | `Active` |
+| [[Versioning]] | One version for the codebase (`0.2.0`): where it is written, who reads it, when it changes, and the format numbers that are separate from it | `Active` |
 | [[Known-Limitations]] | Confirmed Stage 6a–6c implementation boundaries (`automerge 0.12.0` timestamps, `W_2000_*` snapshot lookup, `ASM-02` `ws://`, `ASM-05` mDNS fallback, `inbound:{ip}` keying, Windows-only desktop verification, and `window.__TAURI_INTERNALS__` preview fallback) and pending Stage 7 scope | `Active` |
 
 ---
@@ -227,7 +229,7 @@ related:
 - **Review Digest List, Checkpoint Confirmation & Pinned Documents (Completed, merged via PR #8, `bf4cb04`):** the review digest reads as a list of two-line rows that open in place, the drawer can be resized like the sidebar and collapses from its top-left button, `Checkpoint saved` pops in and fades after `2.6s`, and documents can be pinned into their own group at the top of the sidebar. All gates pass at `7a6ef26` (`103` Rust tests, `52` Vitest tests, Impeccable `[]`, 21st `check` `0`), recorded in [[Development-Log]] §8.4; `7a6ef26` is the new frozen Stage 6 code baseline.
 - **Stage 6e (Completed, merged via PR #9, `c0c76bf`; baseline `eea6e52`):** Rich section text (`FR-035`, `FR-036`, `WBS-5.7`, `M7a.2`), per [[2026-12-21-stage-6e-prosemirror-editor]] and [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]. By the user's dated decision of `2026-12-21`, the rich-text non-goal is amended ([[Scope-and-Boundaries]] §3.1): Phase A swaps the body `<textarea>` for a TipTap editor over the same plain text; Phase C stores formatting as Automerge marks and blocks, reviewed as part of `edit`. Each task is committed on the branch; nothing is pushed or merged until the user says so.
 - **Stage 6f (Merged via PR #10, `595fb17`; baseline `55b2468` with the visible Join button; two-computer check pending):** Live collaboration (`FR-037`..`FR-046`, `NFR-013`..`NFR-015`, `WBS-5.8`, `M7a.3`), per [[2026-12-21-stage-6f-live-collaboration]] and [[ADR-0011-Live-Collaboration-over-iroh]]. By the user's decisions of `2026-12-21`: iroh peer-to-peer, live opt-in per document with on-demand sync unchanged, invite codes for everyone, and carets, presence, follow, notices and connection details. The reported digest bug is fixed at its three root causes. Gates pass at `55b2468`, the frozen baseline, which adds a visible Join button for invite codes ([[Development-Log]] §8.7) to the merged `7669ccf`; the user's first test with another person (`2026-12-22`) led to fixes for leaving and returning live, replaced codes and an editor crash ([[Development-Log]] §8.8), which pass the gates, are committed, and wait to be recorded as the new baseline; the full manual two-computer check remains.
-- **Interface Overhaul and Split View (`2026-12-22`, on `ui-overhaul-split-view`, not merged):** one design system for type, colour, spacing and layers; a shell without a title bar, with a collapsible sidebar and Settings at its foot; every dialog, menu and panel refined onto it; and up to four independent panes (`FR-047`, `UC-052`, `AC-065`), per [[2026-12-22-ui-overhaul-split-view]] and [[ADR-0012-Split-View-Panes]], recorded in [[Development-Log]] §8.11. After trying it the user asked for nine changes, among them a home page, changes marked in the section, delete buttons that fill, full screen and a page of keyboard shortcuts (`FR-048`..`FR-052`, §8.12). The frozen baseline is unchanged.
+- **Interface Overhaul and Split View (`2026-12-22`, on `ui-overhaul-split-view`, not merged):** one design system for type, colour, spacing and layers; a shell without a title bar, with a collapsible sidebar and Settings at its foot; every dialog, menu and panel refined onto it; and up to four independent panes (`FR-047`, `UC-052`, `AC-065`), per [[2026-12-22-ui-overhaul-split-view]] and [[ADR-0012-Split-View-Panes]], recorded in [[Development-Log]] §8.11. After trying it the user asked for nine changes, among them a home page, changes marked in the section, delete buttons that fill, full screen and a page of keyboard shortcuts (`FR-048`..`FR-052`, §8.12), and then for a plainer home page and About page and one version for the codebase, `0.2.0` (§8.13, [[Versioning]]). The frozen baseline is unchanged.
 - **Next Up:** The manual two-computer check of Stage 6f, on one LAN and across networks, is to be run and recorded. Further polish as the user directs. Stage 7 starts only after the user says everything is polished, with [[Evaluation-Results]] strictly `Pending Stage 7 Execution`.
 
 ### Stage 0 Exit-Criteria Checklist
