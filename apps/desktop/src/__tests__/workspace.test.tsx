@@ -1923,7 +1923,7 @@ describe("Weft Desktop 3-pane authoring shell", () => {
     fireEvent.click(within(archRow).getByRole("button", { name: /document options/i }));
     fireEvent.click(await screen.findByRole("menuitem", { name: /delete/i }));
     dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: /export \.weft first/i }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Export to .weft" }));
     expect(await within(dialog).findByRole("status")).toHaveTextContent("Saved a .weft copy.");
     expect(invokeMock).toHaveBeenCalledWith("export_weft_archive", {
       docId: fixture.doc1,

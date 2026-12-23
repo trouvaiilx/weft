@@ -3658,7 +3658,8 @@ kbd {
   background: var(--surface-sunken);
   color: var(--ink-primary);
   font-size: var(--text-ui);
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+  caret-color: var(--ink-primary);
+  transition: border-color var(--transition-fast);
 }
 
 .settings-search input::placeholder {
@@ -3667,8 +3668,7 @@ kbd {
 
 .settings-search input:focus {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-tint);
+  border-color: var(--ink-muted);
 }
 
 .settings-search input::-webkit-search-cancel-button {

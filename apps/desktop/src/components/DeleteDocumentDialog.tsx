@@ -141,7 +141,7 @@ export function DeleteDocumentDialog({
             onClick={() => void handleExport()}
           >
             <FileOutput size={14} aria-hidden="true" />
-            <span>{busy === "export" ? "Exporting…" : "Export .weft first…"}</span>
+            <span>{busy === "export" ? "Exporting…" : "Export to .weft"}</span>
           </button>
         </div>
 
