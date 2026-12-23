@@ -2,9 +2,9 @@
 //!
 //! Automerge keeps every character everyone typed, which is right for changes in different
 //! places and can be wrong for the same word: `10` made `15` here and `20` there merges to
-//! `25`. This module finds those places after the merge, from the history alone. Nothing about
-//! a clash is stored, so every computer with the same document sees the same ones, and a clash
-//! is over once someone who had every version changes the words again.
+//! `25`. This module finds those places after the merge, from the history alone, so every
+//! computer with the same document sees the same ones. A clash is over once someone who had
+//! every version changes the words again, or settles it.
 //!
 //! It never decides which version is right. Only a person's choice writes to the document: if
 //! computers settled clashes by themselves, two of them would write the same words twice.
@@ -15,17 +15,24 @@ mod history;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
+use automerge::transaction::Transactable;
 use automerge::{AutoCommit, Change, ChangeHash, ObjId};
 
 use crate::attribution::ActorDirectory;
-use crate::body_merge::Unit;
-use crate::diff::{body_obj_at, ObjIndex, TextOps};
+use crate::body_merge::{from_units, Unit};
+use crate::diff::{body_obj_at, node_obj_at, ObjIndex, TextOps};
 use crate::error::WeftError;
-use crate::rich_text::BodyElements;
-use crate::types::{BlockType, ClashKind, ClashVersion, InlineMarks, NodeId, TextClash};
+use crate::projection::{crdt_err, get_field};
+use crate::rich_text::{normalize_blocks, read_body, write_blocks, BodyElements};
+use crate::types::{
+    BlockType, ClashChoice, ClashKind, ClashVersion, InlineMarks, NodeId, TextClash,
+};
 
 use compare::{compare, Found, Text};
 use history::{meetings, Meeting};
+
+/// Starts the name of a section's field that says someone settled a clash.
+pub(crate) const SETTLED_PREFIX: &str = "settled:";
 
 /// A clash that nobody has settled yet.
 pub(crate) struct Clash {
@@ -38,6 +45,7 @@ pub(crate) struct Clash {
     pub range: Range<usize>,
 }
 
+#[derive(Clone)]
 struct Version {
     text: String,
     units: Vec<Unit>,
@@ -45,6 +53,10 @@ struct Version {
 }
 
 impl Clash {
+    fn settled_key(&self) -> String {
+        format!("{SETTLED_PREFIX}{}", self.id)
+    }
+
     /// The clash as the review shows it.
     pub(crate) fn describe(&self, actors: &ActorDirectory, own: &HashSet<String>) -> TextClash {
         TextClash {
@@ -134,6 +146,7 @@ pub(crate) fn find(
         if let Some(reviewed) = &reviewed {
             places.learn(&now, reviewed);
         }
+        let node_obj = node_obj_at(doc, node_id, target)?;
         let mut clashes: Vec<Clash> = Vec::new();
         for meeting in &section.meetings {
             let Some(base) = places.base_if_close(doc, &body_obj, meeting, &section.ops, &now)?
@@ -148,11 +161,83 @@ pub(crate) fn find(
         });
         // One place is asked about once, however many times its changes met.
         clashes.dedup_by(|b, a| b.range.start < a.range.end || b.range == a.range);
+        if let Some(node_obj) = node_obj {
+            let mut open = Vec::with_capacity(clashes.len());
+            for clash in clashes {
+                if get_field(doc, &node_obj, &clash.settled_key(), Some(target))?.is_none() {
+                    open.push(clash);
+                }
+            }
+            clashes = open;
+        }
         if !clashes.is_empty() {
             found.insert(node_id, clashes);
         }
     }
     Ok(found)
+}
+
+/// Makes the words of a clash what the user chose (`FR-054`).
+///
+/// A note on the section says that this clash is over. The words alone cannot always say so: the
+/// choice may be to leave them as they are, and writing them again would double them if two
+/// people did it at once.
+pub(crate) fn settle(
+    doc: &mut AutoCommit,
+    from: &[ChangeHash],
+    target: &[ChangeHash],
+    node_id: NodeId,
+    id: &str,
+    choice: ClashChoice,
+) -> Result<(), WeftError> {
+    let index = ObjIndex::from_snapshots(doc, from, target)?;
+    let clash = find(doc, from, target, &index, Some(node_id))?
+        .remove(&node_id)
+        .and_then(|clashes| clashes.into_iter().find(|clash| clash.id == id))
+        .ok_or_else(|| {
+            WeftError::InvalidOperation("these words have changed since the review opened".into())
+        })?;
+    let chosen = match (choice, clash.kind) {
+        (ClashChoice::Version(index), _) => clash.versions.get(index).map(|v| v.units.clone()),
+        (ClashChoice::Both, ClashKind::Wording) => Some(clash.joined()),
+        (ClashChoice::Both, ClashKind::Meaning) => None,
+        (ClashChoice::Both, _) => {
+            return Err(WeftError::InvalidOperation(
+                "these versions cannot both be kept".into(),
+            ))
+        }
+    };
+    let missing = || WeftError::NodeNotFound(node_id);
+    let body_obj = body_obj_at(doc, node_id, target)?.ok_or_else(missing)?;
+    let current = read_body(doc, &body_obj, None)?;
+    let text = Text::read(doc, &body_obj, target)?.ok_or_else(missing)?;
+
+    let keep = matches!(
+        (choice, clash.kind),
+        (ClashChoice::Both, ClashKind::Meaning)
+    );
+    if !keep {
+        let chosen = chosen.ok_or_else(|| {
+            WeftError::InvalidOperation("there is no such version of these words".into())
+        })?;
+        let mut body = Vec::with_capacity(text.len());
+        // A plain body has no marker before its first paragraph.
+        if text.len() > 0 && text.body.elements[0].block.is_none() {
+            body.push(Unit::Header {
+                block_type: BlockType::Paragraph,
+                level: None,
+                parents: Vec::new(),
+            });
+        }
+        body.extend(units(&text.body, 0..clash.range.start));
+        body.extend(chosen);
+        body.extend(units(&text.body, clash.range.end..text.len()));
+        let blocks = normalize_blocks(&from_units(body))?;
+        write_blocks(doc, &body_obj, &current, &blocks)?;
+    }
+    let node_obj = node_obj_at(doc, node_id, target)?.ok_or_else(missing)?;
+    doc.put(&node_obj, clash.settled_key(), true)
+        .map_err(crdt_err)
 }
 
 /// Which sentence of the present text each character is in, or was between before it was removed.
@@ -291,17 +376,18 @@ fn unsettled(
         let Some(range) = same_place(&merged, range, now) else {
             continue;
         };
-        let versions: Vec<Version> = clash
+        let mut versions: Vec<Version> = clash
             .versions
             .iter()
             .map(|version| read_version(version, base, &sides, meeting))
             .collect();
+        versions.sort_by(|a, b| a.text.cmp(&b.text));
         let now_text = now.text(range.clone());
         if clash.kind == ClashKind::Same && now_text.trim() == versions[0].text.trim() {
             continue;
         }
         clashes.push(Clash {
-            id: clash_id(meeting, &clash.base),
+            id: clash_id(clash.kind, now, &range, &versions),
             kind: clash.kind,
             before: base.text(clash.base.clone()),
             now: now_text,
@@ -312,13 +398,29 @@ fn unsettled(
     Ok(clashes)
 }
 
-fn clash_id(meeting: &Meeting, base: &Range<usize>) -> String {
-    let sides: Vec<String> = meeting
-        .sides
-        .iter()
-        .map(|side| side.to_string().chars().take(16).collect())
-        .collect();
-    format!("{}:{}-{}", sides.join("."), base.start, base.end)
+/// Names a clash by its characters and its versions, so it keeps its name while people work
+/// elsewhere, and loses it as soon as there is something else to choose from.
+fn clash_id(kind: ClashKind, now: &Text, range: &Range<usize>, versions: &[Version]) -> String {
+    let mut name = format!("{kind:?}");
+    let place = if range.is_empty() {
+        range.start.saturating_sub(1)..(range.end + 1).min(now.len())
+    } else {
+        range.clone()
+    };
+    for index in place {
+        if let ObjId::Id(counter, actor, _) = now.id(index) {
+            name.push_str(&format!(" {counter}@{actor}"));
+        }
+    }
+    for version in versions {
+        name.push('\0');
+        name.push_str(&version.text);
+    }
+    // FNV-1a: the same on every computer and in every version of Weft.
+    let hash = name.bytes().fold(0xcbf2_9ce4_8422_2325, |hash: u64, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{hash:016x}")
 }
 
 /// Where Automerge put the words of a clash.

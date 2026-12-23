@@ -34,9 +34,9 @@ pub use traits::{
 };
 pub use types::{
     BlockFormat, BlockFormatChange, BlockType, BodyBlock, ChangeKind, ChangedRange, CheckpointId,
-    CheckpointRecord, ClashKind, ClashVersion, ContributorInfo, DiffDigest, DiffEntry, DocumentId,
-    DocumentRenameEntry, DocumentSummary, ExcerptCut, FormatChange, InlineMarks, InlineSpan,
-    LocalProfile, LocalUserId, NodeId, ParentKind, PeerAddress, ProjectedNode, ProjectedTree,
-    ProjectionAnomaly, RationaleStatus, ReviewState, SemanticFacet, SharedDocSummary,
-    SyncSessionOutcome, TextClash, TombstoneRecord,
+    CheckpointRecord, ClashChoice, ClashKind, ClashVersion, ContributorInfo, DiffDigest, DiffEntry,
+    DocumentId, DocumentRenameEntry, DocumentSummary, ExcerptCut, FormatChange, InlineMarks,
+    InlineSpan, LocalProfile, LocalUserId, NodeId, ParentKind, PeerAddress, ProjectedNode,
+    ProjectedTree, ProjectionAnomaly, RationaleStatus, ReviewState, SemanticFacet,
+    SharedDocSummary, SyncSessionOutcome, TextClash, TombstoneRecord,
 };

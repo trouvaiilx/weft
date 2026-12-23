@@ -2,7 +2,10 @@
 
 use automerge::sync::State;
 use automerge::ActorId;
-use weft_core::{ClashKind, DocumentId, NodeId, TextClash, WeftDocument};
+use weft_core::rich_text::plain_blocks;
+use weft_core::{ClashChoice, ClashKind, DocumentId, NodeId, TextClash, WeftDocument, WeftError};
+
+mod common;
 
 /// Two or more copies of one document with a single section, each owned by its own person.
 struct Copies {
@@ -79,6 +82,20 @@ impl Copies {
         self.docs[who].project_tree(None).expect("tree").nodes[&self.node]
             .body
             .clone()
+    }
+
+    /// Settles the only clash `who` sees.
+    fn settle(&mut self, who: usize, choice: ClashChoice) -> Result<(), WeftError> {
+        let clashes = self.clashes(who);
+        assert_eq!(clashes.len(), 1, "{clashes:#?}");
+        self.settle_id(who, &clashes[0].id, choice)
+    }
+
+    fn settle_id(&mut self, who: usize, id: &str, choice: ClashChoice) -> Result<(), WeftError> {
+        let start = self.start.clone();
+        self.docs[who].settle_clash(&start, self.node, id, choice)?;
+        self.docs[who].flush_commit().expect("commit");
+        Ok(())
     }
 
     fn clashes(&mut self, who: usize) -> Vec<TextClash> {
@@ -466,4 +483,274 @@ fn many_small_changes_on_each_side_are_one_version_each() {
     let clashes = copies.clashes(0);
     assert_eq!(clashes.len(), 1, "{clashes:#?}");
     assert_eq!(versions(&clashes[0]), ["15", "20"]);
+}
+
+/// Which version of the only clash has this text.
+fn version(clashes: &[TextClash], text: &str) -> ClashChoice {
+    let at = clashes[0]
+        .versions
+        .iter()
+        .position(|v| v.text.trim() == text);
+    ClashChoice::Version(at.expect("version"))
+}
+
+#[test]
+fn choosing_a_version_gives_that_text_to_everyone() {
+    for (base, a, b) in [
+        ("Order 10 chairs.", "Order 15 chairs.", "Order 20 chairs."),
+        (
+            "We meet on Friday.",
+            "We meet on Monday.",
+            "We meet on Tuesday.",
+        ),
+        ("We are ready", "We are ready.", "We are ready!"),
+        ("Bring water.", "Bring cold water.", "Bring clean water."),
+        (
+            "Keep this. Parking is free. End.",
+            "Keep this. End.",
+            "Keep this. Parking is free after 6pm. End.",
+        ),
+        (
+            "The venue is confirmed.",
+            "The venue is not confirmed.",
+            "The venue is confirmed and paid.",
+        ),
+        (
+            "One\nOrder 10\nThree",
+            "One\nOrder 15\nThree",
+            "One\nOrder 20\nThree",
+        ),
+        ("\nOrder 10", "\nOrder 15", "\nOrder 20"),
+    ] {
+        for chosen in 0..2 {
+            let mut copies = copies(base, 2);
+            copies.write(0, a);
+            copies.write(1, b);
+            copies.meet();
+            let clashes = copies.clashes(0);
+            // The version that Avery (0) or Noor (1) wrote.
+            let at = clashes[0]
+                .versions
+                .iter()
+                .position(|v| v.is_own == (chosen == 0))
+                .expect("version");
+            copies.settle(0, ClashChoice::Version(at)).expect("settle");
+            copies.meet();
+            for who in 0..2 {
+                assert_eq!(copies.body(who), [a, b][chosen], "{base}");
+                assert!(copies.clashes(who).is_empty(), "{base}");
+            }
+        }
+    }
+}
+
+#[test]
+fn keeping_one_of_the_same_change_removes_the_double() {
+    for (base, change) in [
+        ("The recieve step.", "The receive step."),
+        ("Bring water.", "Bring cold water."),
+        ("We are ready", "We are ready."),
+    ] {
+        let mut copies = copies(base, 2);
+        copies.write(0, change);
+        copies.write(1, change);
+        copies.meet();
+        // Both fix it before hearing from each other, and it is still fixed only once.
+        for who in 0..2 {
+            copies.settle(who, ClashChoice::Version(0)).expect("settle");
+            assert_eq!(copies.body(who), change);
+        }
+        copies.meet();
+        for who in 0..2 {
+            assert_eq!(copies.body(who), change);
+            assert!(copies.clashes(who).is_empty());
+        }
+    }
+}
+
+#[test]
+fn both_versions_can_be_kept() {
+    let mut copies = copies("We meet on Friday.", 2);
+    copies.write(0, "We meet on Monday.");
+    copies.write(1, "We meet on Tuesday.");
+    copies.meet();
+    copies.settle(1, ClashChoice::Both).expect("settle");
+    copies.meet();
+    for who in 0..2 {
+        assert_eq!(copies.body(who), "We meet on Monday Tuesday.");
+        assert!(copies.clashes(who).is_empty());
+    }
+}
+
+#[test]
+fn a_sentence_that_is_right_as_it_is_stays_untouched() {
+    let mut copies = copies("The venue is confirmed.", 2);
+    copies.write(0, "The venue is not confirmed.");
+    copies.write(1, "The venue is confirmed and paid.");
+    copies.meet();
+    // Both say so before hearing from each other.
+    for who in 0..2 {
+        copies.settle(who, ClashChoice::Both).expect("settle");
+    }
+    let reviewed = copies.docs[0].heads();
+    copies.meet();
+    for who in 0..2 {
+        assert_eq!(copies.body(who), "The venue is not confirmed and paid.");
+        assert!(copies.clashes(who).is_empty());
+    }
+    // Saying so is nothing to review.
+    let heads = copies.docs[0].heads();
+    let digest = copies.docs[0]
+        .compute_digest(&reviewed, &heads, &[actor(0)])
+        .expect("digest");
+    assert!(digest.entries.is_empty(), "{digest:#?}");
+}
+
+#[test]
+fn two_people_choosing_differently_is_a_new_clash() {
+    let mut copies = copies("Order 10 chairs.", 2);
+    copies.write(0, "Order 15 chairs.");
+    copies.write(1, "Order 20 chairs.");
+    copies.meet();
+    let clashes = copies.clashes(0);
+    copies.settle(0, version(&clashes, "15")).expect("settle");
+    copies.settle(1, version(&clashes, "20")).expect("settle");
+    copies.meet();
+    for who in 0..2 {
+        let clashes = copies.clashes(who);
+        assert_eq!(clashes.len(), 1);
+        assert_eq!(versions(&clashes[0]), ["15", "20"]);
+    }
+    copies.settle(0, version(&clashes, "15")).expect("settle");
+    copies.meet();
+    assert_eq!(copies.body(1), "Order 15 chairs.");
+    assert!(copies.clashes(1).is_empty());
+}
+
+#[test]
+fn a_clash_keeps_its_name_while_people_work_elsewhere() {
+    let mut copies = copies("Order 10 chairs. Lunch is at noon.", 2);
+    copies.write(0, "Order 15 chairs. Lunch is at noon.");
+    copies.write(1, "Order 20 chairs. Lunch is at noon.");
+    copies.meet();
+    let clashes = copies.clashes(0);
+    let (id, choice) = (clashes[0].id.clone(), version(&clashes, "20"));
+
+    copies.write(1, "Order 25 chairs. Lunch is served at noon.");
+    copies.meet();
+    copies.settle_id(0, &id, choice).expect("settle");
+    copies.meet();
+    assert_eq!(copies.body(1), "Order 20 chairs. Lunch is served at noon.");
+
+    // Settled, it is gone, and nothing is written.
+    let before = copies.docs[0].heads();
+    let again = copies.settle_id(0, &id, choice);
+    assert!(matches!(again, Err(WeftError::InvalidOperation(_))));
+    assert_eq!(copies.docs[0].heads(), before);
+}
+
+#[test]
+fn a_choice_that_is_not_there_changes_nothing() {
+    let mut copies = copies("Order 10 chairs.", 2);
+    copies.write(0, "Order 15 chairs.");
+    copies.write(1, "Order 20 chairs.");
+    copies.meet();
+    for choice in [ClashChoice::Version(2), ClashChoice::Both] {
+        let result = copies.settle(0, choice);
+        assert!(matches!(result, Err(WeftError::InvalidOperation(_))));
+    }
+    assert_eq!(copies.body(0), "Order 25 chairs.");
+}
+
+#[test]
+fn a_formatted_section_keeps_its_formatting() {
+    let mut blocks = plain_blocks("Title\nOrder 10 chairs today.");
+    blocks[0].block_type = weft_core::BlockType::Heading;
+    blocks[0].level = Some(2);
+    let mut bold = blocks[1].spans[0].clone();
+    bold.text = "today".into();
+    bold.marks.bold = true;
+    let mut end = blocks[1].spans[0].clone();
+    end.text = ".".into();
+    blocks[1].spans[0].text = "Order 10 chairs ".into();
+    blocks[1].spans.extend([bold, end]);
+
+    let mut copies = copies("", 2);
+    let node = copies.node;
+    let write = |copies: &mut Copies, who: usize, number: &str| {
+        let mut blocks = blocks.clone();
+        blocks[1].spans[0].text = format!("Order {number} chairs ");
+        copies.docs[who]
+            .edit_node_body_blocks(node, &blocks)
+            .expect("edit");
+        copies.docs[who].flush_commit().expect("commit");
+        blocks
+    };
+    write(&mut copies, 0, "10");
+    copies.meet();
+    copies.start = copies.docs[0].heads();
+    write(&mut copies, 0, "15");
+    let chosen = write(&mut copies, 1, "20");
+    copies.meet();
+    let clashes = copies.clashes(0);
+    assert_eq!(versions(&clashes[0]), ["15", "20"]);
+    copies.settle(0, version(&clashes, "20")).expect("settle");
+    copies.meet();
+    for doc in &copies.docs {
+        let tree = doc.project_tree(None).expect("tree");
+        assert_eq!(tree.nodes[&node].body_blocks.as_ref(), Some(&chosen));
+    }
+}
+
+#[test]
+fn a_settled_clash_survives_a_restart_and_reaches_the_other_computer() {
+    let (avery, noor) = (
+        common::Computer::new("Avery"),
+        common::Computer::new("Noor"),
+    );
+    let (mut a, mut b) = (avery.start(), noor.start());
+    let doc_id = a.create_document("Plan").expect("create");
+    let node = a
+        .add_node(
+            doc_id,
+            None,
+            "Notes".into(),
+            "Order 10 chairs.".into(),
+            None,
+        )
+        .expect("node");
+    common::join(doc_id, &mut a, &mut b);
+    for svc in [&mut a, &mut b] {
+        let heads = svc
+            .compute_digest(doc_id, None)
+            .expect("digest")
+            .target_heads;
+        let heads: Vec<_> = heads.iter().map(|h| h.parse().expect("hash")).collect();
+        svc.mark_reviewed(doc_id, &heads).expect("reviewed");
+    }
+
+    a.edit_node_body(doc_id, node, "Order 15 chairs.")
+        .expect("a");
+    b.edit_node_body(doc_id, node, "Order 20 chairs.")
+        .expect("b");
+    a.flush_document(doc_id).expect("save a");
+    b.flush_document(doc_id).expect("save b");
+    common::sync(doc_id, &mut a, &mut b).expect("sync");
+    assert_eq!(common::body_of(&a, doc_id, node), "Order 25 chairs.");
+
+    let digest = a.compute_digest(doc_id, None).expect("digest");
+    let clashes = &digest.entries[0].clashes;
+    a.settle_clash(doc_id, node, &clashes[0].id, version(clashes, "20"))
+        .expect("settle");
+    a.flush_document(doc_id).expect("save");
+    drop(a);
+    let mut a = avery.start();
+    a.open_document(doc_id).expect("open");
+    assert_eq!(common::body_of(&a, doc_id, node), "Order 20 chairs.");
+    common::sync(doc_id, &mut a, &mut b).expect("sync");
+    assert_eq!(common::body_of(&b, doc_id, node), "Order 20 chairs.");
+    for svc in [&mut a, &mut b] {
+        let digest = svc.compute_digest(doc_id, None).expect("digest");
+        assert!(digest.entries.iter().all(|entry| entry.clashes.is_empty()));
+    }
 }

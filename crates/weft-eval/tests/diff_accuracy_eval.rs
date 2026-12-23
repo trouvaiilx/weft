@@ -4,11 +4,12 @@ use weft_eval::diff_accuracy::{
     run_diff_accuracy_corpus, AmbiguityCategory, AuxOracleKind, FacetLabel, ScenarioCategory,
 };
 
-const EXPECTED_SCENARIO_IDS: [&str; 33] = [
+const EXPECTED_SCENARIO_IDS: [&str; 41] = [
     "SC-A01", "SC-A02", "SC-A03", "SC-A04", "SC-A05", "SC-A06", "SC-B01", "SC-B02", "SC-B03",
     "SC-B04", "SC-C01", "SC-C02", "SC-C03", "SC-C04", "SC-C05", "SC-D01", "SC-D02", "SC-E01",
     "SC-E02", "SC-E03", "SC-F01", "SC-F02", "SC-F03", "SC-F04", "SC-G01", "SC-G02", "SC-G03",
-    "SC-G04", "SC-H01", "SC-H02", "SC-H03", "SC-H04", "SC-H05",
+    "SC-G04", "SC-H01", "SC-H02", "SC-H03", "SC-H04", "SC-H05", "SC-I01", "SC-I02", "SC-I03",
+    "SC-I04", "SC-I05", "SC-I06", "SC-I07", "SC-I08",
 ];
 
 #[test]
@@ -19,7 +20,7 @@ fn ground_truth_corpus_f1_and_auxiliary_oracles_meet_targets() {
     let observed_ids: Vec<&str> = report.scenarios.iter().map(|s| s.id.as_str()).collect();
     assert_eq!(
         observed_ids, EXPECTED_SCENARIO_IDS,
-        "corpus must execute all 33 ground-truth scenarios SC-A01..SC-H05"
+        "corpus must execute all 41 ground-truth scenarios SC-A01..SC-I08"
     );
 
     // Every scenario must evaluate at least one ground-truth or predicted label pair.
@@ -143,26 +144,28 @@ fn ground_truth_corpus_f1_and_auxiliary_oracles_meet_targets() {
             "{id} must be tagged with {amb:?}"
         );
     }
-    // Category H (Stage 6e): formatting changes are `edit`, scored exactly, flag checked.
-    let category_h: Vec<_> = report
-        .scenarios
-        .iter()
-        .filter(|s| s.category == ScenarioCategory::H)
-        .collect();
-    assert_eq!(category_h.len(), 5);
-    for s in &category_h {
-        assert_eq!(
-            (s.tp, s.fp, s.fn_count),
-            (s.ground_truth_pairs, 0, 0),
-            "Category H scenario {} must detect its edits exactly",
-            s.id
-        );
-        assert_eq!(
-            (s.conflict_fp, s.conflict_fn),
-            (0, 0),
-            "{} conflict flag",
-            s.id
-        );
+    // Category H (Stage 6e) and I (clashing edits) are `edit`, scored exactly, flag checked.
+    for (category, count) in [(ScenarioCategory::H, 5), (ScenarioCategory::I, 8)] {
+        let scenarios: Vec<_> = report
+            .scenarios
+            .iter()
+            .filter(|s| s.category == category)
+            .collect();
+        assert_eq!(scenarios.len(), count, "{category:?}");
+        for s in &scenarios {
+            assert_eq!(
+                (s.tp, s.fp, s.fn_count),
+                (s.ground_truth_pairs, 0, 0),
+                "scenario {} must detect its edits exactly",
+                s.id
+            );
+            assert_eq!(
+                (s.conflict_fp, s.conflict_fn),
+                (0, 0),
+                "{} conflict flag",
+                s.id
+            );
+        }
     }
 
     assert_eq!(
@@ -196,6 +199,7 @@ fn ground_truth_corpus_f1_and_auxiliary_oracles_meet_targets() {
         AuxOracleKind::TombstoneContext,
         AuxOracleKind::DagBoundaryIsolation,
         AuxOracleKind::FormattingChanged,
+        AuxOracleKind::Clashes,
     ] {
         assert!(
             covered_aux_kinds.contains(&required_kind),
