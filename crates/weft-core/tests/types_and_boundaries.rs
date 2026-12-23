@@ -5,12 +5,12 @@ use automerge::ChangeHash;
 use uuid::Uuid;
 use weft_core::{
     BlockFormat, BlockFormatChange, BlockType, BoxFuture, ChangeKind, ChangedRange, CheckpointId,
-    CheckpointRecord, ContributorInfo, DefaultRngJitter, DiffDigest, DiffEntry, DocumentId,
-    DocumentRenameEntry, DocumentSummary, ExcerptCut, FormatChange, InMemoryStore, InlineMarks,
-    JitterSource, LocalProfile, LocalStore, LocalUserId, NodeId, ParentKind, PeerAddress,
-    ProjectedNode, ProjectedTree, ProjectionAnomaly, RationaleStatus, ReviewState, SemanticFacet,
-    SharedDocSummary, SyncRoundHandler, SyncSessionOutcome, SyncTransport, TombstoneRecord,
-    WeftError,
+    CheckpointRecord, ClashKind, ClashVersion, ContributorInfo, DefaultRngJitter, DiffDigest,
+    DiffEntry, DocumentId, DocumentRenameEntry, DocumentSummary, ExcerptCut, FormatChange,
+    InMemoryStore, InlineMarks, JitterSource, LocalProfile, LocalStore, LocalUserId, NodeId,
+    ParentKind, PeerAddress, ProjectedNode, ProjectedTree, ProjectionAnomaly, RationaleStatus,
+    ReviewState, SemanticFacet, SharedDocSummary, SyncRoundHandler, SyncSessionOutcome,
+    SyncTransport, TextClash, TombstoneRecord, WeftError,
 };
 
 fn roundtrip_json<T>(value: &T) -> T
@@ -266,6 +266,18 @@ fn projected_tree_and_diff_digest_serde_roundtrip() {
             contributors: vec![contributor.clone()],
             is_compound_or_conflict: true,
             rationales: vec![provided, not_provided],
+            clashes: vec![TextClash {
+                id: "a.b:0-1".to_string(),
+                kind: ClashKind::Number,
+                before: "10".to_string(),
+                now: "25".to_string(),
+                versions: vec![ClashVersion {
+                    text: "15".to_string(),
+                    contributors: vec![contributor.clone()],
+                    is_own: true,
+                }],
+                both: None,
+            }],
         }],
         document_rename: Some(DocumentRenameEntry {
             old_title: "Plan".to_string(),

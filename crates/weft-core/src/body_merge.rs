@@ -18,7 +18,7 @@
 use crate::types::{BlockType, BodyBlock, InlineMarks, InlineSpan, ParentKind};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Unit {
+pub(crate) enum Unit {
     Header {
         block_type: BlockType,
         level: Option<u8>,
@@ -49,7 +49,7 @@ fn to_units(blocks: &[BodyBlock]) -> Vec<Unit> {
     units
 }
 
-fn from_units(units: Vec<Unit>) -> Vec<BodyBlock> {
+pub(crate) fn from_units(units: Vec<Unit>) -> Vec<BodyBlock> {
     let mut blocks: Vec<BodyBlock> = Vec::new();
     for unit in units {
         match unit {
