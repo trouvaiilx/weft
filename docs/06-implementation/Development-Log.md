@@ -2,7 +2,7 @@
 title: Stage 6 Implementation Development Log
 status: Active
 created: 2026-12-10
-updated: 2026-12-22
+updated: 2026-12-23
 tags:
   - weft
   - stage-6
@@ -43,6 +43,7 @@ related:
   - "[[Diff-Accuracy-Evaluation]]"
   - "[[Performance-Evaluation]]"
   - "[[Evaluation-Results]]"
+  - "[[Versioning]]"
   - "[[Milestones-and-Roadmap]]"
   - "[[ADR-0011-Live-Collaboration-over-iroh]]"
   - "[[2026-12-21-stage-6f-live-collaboration]]"
@@ -394,11 +395,107 @@ On `stage-6f-live-collaboration`, after `6e4dfd4` (§8.9), in the working tree. 
 
 ---
 
+### 8.11 Interface Overhaul and Split View (`2026-12-22`)
+
+On `ui-overhaul-split-view`, cut from `main` at `60e5d90`; one commit per phase, not pushed. The user asked for the interface to be redesigned throughout and for a split view, planned first ([[2026-12-22-ui-overhaul-split-view]]) and then built. Decisions about panes are in [[ADR-0012-Split-View-Panes]]; the look and behaviour are in `DESIGN.md`.
+
+| Commit | Scope |
+|---|---|
+| `cd7c2fb` | Audit and plan. |
+| `5282902` | **Design system:** one scale each for type, spacing, controls, corners, layers and motion in `tokens.css`; contrast raised where it fell under 4.5:1; stylesheet moved onto the tokens. |
+| `552ddc8` | **Shell:** no title bar; the sidebar's top row and the pane header drag the window. The sidebar collapses to a rail, has Back and Forward, and keeps only the user's name and Settings at its foot. `tauri.macos.conf.json` keeps the native macOS controls. |
+| `0e43f4c` | **Components:** editor, review digest, dialogs, menus, find bar and live controls refined onto the system. |
+| `6ca2622` | **Split view:** `src/panes/`, the read-only `get_document_view` command, live refresh for every document on screen, panes kept between launches. |
+| `3eeb96f` | **Dragging** documents, sections and panes, and **Open in Split View**. |
+| `5044e53` | Regression tests for what panes share with the rest of the app. |
+| `21ba33a` | Findings of the final review, below. |
+
+**Final review.** Reading the branch as a whole, and using it zoomed and with reduced motion, found faults the tests had not: a refused shortcut was only read out, not shown; a pane that became narrow squeezed its text for a moment before its digest gave way; reduced motion gave every property a `1ms` transition, so sizes read right after a change were the old ones (this rule was older than the overhaul); closing the other panes left someone followed in a pane that was gone; and reopening a pane ignored the minimum size. All are fixed; each except the reduced motion rule, which jsdom cannot run, has a test. What can be done to panes moved out of `App.tsx` into `panes/usePaneCommands.ts`.
+
+**Measured in the browser preview** (four panes, development build): 120 pointer moves of a drag made 51 DOM changes and no long task; a keystroke took a median `0.8 ms` and changed nothing in a pane on another document. These are checks against regressions, not evaluation results (`NFR-005`).
+
+**Gates (`2026-12-22`, `Confirmed`):** at `21ba33a`, `pnpm --dir apps/desktop typecheck` exit `0`; every test file, run as four parallel groups, `16` files, `170` passed, `0` failed (`+56`); `vite build` exit `0` (`index-*.css` `94.93 kB`, `index-*.js` `514.63 kB`, `editor-*.js` `428.12 kB`; Vite notes that one chunk is over `500 kB`); `cargo fmt --all -- --check` exit `0`. At `6ca2622`, the last commit with a Rust change, `cargo clippy --workspace --all-targets -- -D warnings` exit `0` and `cargo test --workspace --locked` `192` passed, `0` failed (`+1`). Not run: the desktop window itself, on any system (everything above used the browser preview and the tests); macOS and Linux; `core_benchmarks`; Impeccable `detect`.
+
+**Baseline:** unchanged, `55b2468`, until a new one is recorded on the user's word.
+
+---
+
+### 8.12 Home Page, Change Marks and Keys (`2026-12-22`)
+
+On `ui-overhaul-split-view`, after §8.11, not pushed. The user tried the overhaul and asked for nine changes; each is a commit of its own where it could be, checked on exactly what was staged.
+
+| Commit | Scope |
+|---|---|
+| `883d178` | **Cut-off text fades** instead of ending in dots. One CSS rule with a scroll timeline, so nothing is measured; `useCutOff` for the title field. |
+| `8508cc8` | **Home page** (`FR-052`): where Weft starts and where New document leads. Greeting by the clock, name and starting sections, Import, Join, the last split view, recent documents. New document is marked as current only while it shows. |
+| `51da097` | **Core** (`FR-036`, `FR-048`): each formatting change, where the body changed, and which ends of an excerpt were cut. New fields only, all optional when read. |
+| `a0b7930` | Cut-off text keeps fading after a pane has settled into place. |
+| `df997c6` | **Digest:** opening a row moves nothing in the editor; Go to section marks the changes where they are, with a key; formatting changes are listed in words. |
+| `00511c9` | **Delete buttons fill** for a second before a press counts, and empty when left (`FR-034`, `FR-008`). |
+| `e689d5d` | **Window keys** (`FR-049`, `FR-050`): `F11`, find next with `Ctrl+G`, and none of the browser's shortcuts or developer tools in the app window. |
+| `a3839a2` | **Settings** opens on Profile, first in its list, and says less. **Keyboard shortcuts** has a page to search, by words or by pressing keys, and there are five new ones (`FR-051`). |
+
+**Decided on the way.**
+
+- *Filling is not deleting.* "Hover the delete button" could mean that a full button deletes by itself. It does not: a press is still needed, so resting the pointer there by accident is harmless.
+- *The panes of the last session are offered, not restored.* The user asked for the app to start on the home page; the split view is one click away there until a document is opened ([[ADR-0012-Split-View-Panes]] §7).
+- *Shortcuts are fixed.* The user's reference picture had a pencil on each row and a "Changed" group. Weft has nothing to change them with, so both were left out.
+- *Developer tools are off in `cargo run` too.* The browser preview has them (`README.md`).
+
+**Faults found while building.** A find match in a section that remembered another scroll position was selected but not scrolled to. A pane that settled into place ended the fade of its cut-off title, since that fade is an animation. The new `Ctrl+Shift+Enter` did nothing from inside the text, where the editor claims every `Enter`; only trying it in the preview showed this, and the test now starts there.
+
+**Tried in the browser preview** in both themes, with one and two panes, at the smallest window size, with reduced motion, and in `SilentMerge`, which shows no digest, count or mark.
+
+**Digest cost.** Two pairs of runs of the digest benchmark before and after `51da097` gave `390.5` against `349.3 ms` and `352.7` against `378.8 ms`: no difference beyond the noise between runs. This is a check against regressions, not an evaluation result (`NFR-005`).
+
+**Gates (`2026-12-22`, `Confirmed`):** at `a3839a2`, `cargo fmt --all -- --check` exit `0`; `cargo clippy --workspace --all-targets --locked -- -D warnings` exit `0`; `cargo test --workspace --locked` exit `0`, `196` passed, `0` failed (`+4`); `typecheck` exit `0`; every frontend test file, run as three parallel groups, `223` passed, `0` failed (`+53`); `vite build` exit `0` (`index-*.css` `103.19 kB`, `index-*.js` `541.34 kB`, `editor-*.js` `428.12 kB`; one chunk over `500 kB`, as before). Not run: the desktop window itself, on any system, which `F11` and the blocked shortcuts depend on most; macOS and Linux; the full `core_benchmarks`; Impeccable `detect`.
+
+**Baseline:** unchanged, `55b2468`, until a new one is recorded on the user's word.
+
+### 8.13 Create, About and One Version (`2026-12-23`)
+
+On `ui-overhaul-split-view`, after §8.12. The user asked for smaller things after trying the home page.
+
+| Commit | Scope |
+|---|---|
+| `266726c` | **The home page's button says `Create`.** An arrow in a circle read as sending a message to a chatbot. **No teal on fields that open focused:** the name field there and the search fields in Settings (Keyboard shortcuts included) only darken their edge; other fields keep the halo. **The delete dialog's button** says `Export to .weft`. |
+| `cb9ae80` | **One version for the codebase,** in the root `Cargo.toml`, now `0.2.0` ([[Versioning]]); it used to be written in six places. `CHANGELOG.md` says what each version brought. **About** describes a local-first app and shows the running app's version. |
+
+**Is Weft local-first, offline or hybrid?** Local-first, which already covers working offline: the document on this computer is the original, editing never waits for a network, and LAN Sync and live editing carry copies between computers when the user chooses to share. "Hybrid" was left out. It usually means an app built with web technology, or one whose documents live partly in a cloud; the second is not true of Weft. The project's formal title keeps "Offline-First", as approved ([[Project-Outline-Reference]]).
+
+**Found while checking.** Two frontend tests failed once while the Rust checks ran beside them, and pass on a quiet computer. Both were races in the tests, not faults in the app: one read a pin from storage before it was saved, the other gave a caret `150 ms` before it counts as idle.
+
+**Gates (`2026-12-23`, `Confirmed`):** at `cb9ae80`, `cargo fmt --all -- --check` exit `0`; `cargo clippy --workspace --all-targets --locked -- -D warnings` exit `0`; `cargo test --workspace --locked` exit `0`, `196` passed, `0` failed; `typecheck` exit `0`; every frontend test file `226` passed, `0` failed (`+3`); `vite build` exit `0`. The debug build of `weft-desktop.exe` reports file and product version `0.2.0`. Tried in the browser preview in both themes; not run: the desktop window.
+
+**Baseline:** unchanged, `55b2468`.
+
+### 8.14 Licence and Repository Files (`2026-12-23`)
+
+On `license-and-repo-files`, which continues `ui-overhaul-split-view`. The repository was public without a licence, which let nobody use it; the user chose PolyForm Noncommercial.
+
+| Commit | Scope |
+|---|---|
+| `d8ced01` | **PolyForm Noncommercial License 1.0.0:** `LICENSE.md` is the official text, compared with the PolyForm project's own copy, behind a `Required Notice` for "The Weft Authors". Every package names it (`PolyForm-Noncommercial-1.0.0`). **Fonts:** `THIRD-PARTY-NOTICES.md` has each font's copyright, source and the SIL Open Font License 1.1. **In the app:** About links to Weft's licence and shows each font's. Both files go beside the program when it is built. |
+| `f6c9a24` | **Checks on GitHub** for pull requests and `main`, and the two racing tests of §8.13 made steady. |
+| `1e6cca9` | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` (Contributor Covenant 2.0), `SECURITY.md`, two issue forms and a pull request template. |
+
+**Where the fonts came from** was not written down when they were added. Their hashes match the files of Fontsource's packages (`5.3.2` for Inter, `5.3.1` for the others), so Weft ships them unchanged. That matters for OpenDyslexic, whose name is reserved: Weft must not change those files and keep the name.
+
+**Can the dependencies be used this way?** Yes. The `666` crates that any part of the workspace can use, on any system, and the `61` npm packages the app needs are under permissive licences, except five crates under the Mozilla Public License 2.0, which Tauri brings in and which are used unchanged.
+
+**Gates (`2026-12-23`, `Confirmed`):** at `f6c9a24`, `cargo fmt --all -- --check` exit `0`; `cargo clippy --workspace --all-targets --locked -- -D warnings` exit `0`; `cargo test --workspace --locked` exit `0`, `196` passed, `0` failed; `typecheck` exit `0`; every frontend test file `227` passed, `0` failed (`+1`); `vite build` exit `0`. The debug build puts `LICENSE.md` and `THIRD-PARTY-NOTICES.md` beside `weft-desktop.exe`, whose file properties name the copyright. No installer was built.
+
+**Baseline:** unchanged, `55b2468`.
+
+---
+
 ## 9. Pending Work Beyond Stage 6d (Stage 7)
 
 - **Reproducibility anchor:** every Stage 7 artefact must record that it was produced from the frozen Stage 6 code baseline `55b2468` (§8.7, the visible Join button; it replaced Stage 6f live collaboration's `7669ccf` (§8.6), which replaced Stage 6e rich section text's `eea6e52` (§8.5), which replaced the review digest list, checkpoint confirmation and pinned documents' `7a6ef26` (§8.4), which replaced the truncation tooltip fixes' `e5eb6a0`, which replaced the UX polish pass's `dc63a67`, which replaced Stage 6d's `86b547b`, which replaced `d65bdc2`); a code change after the freeze requires a new recorded baseline.
 
 - **Live collaboration (Stage 6f, §8.6):** built before Stage 7 by user decision (`2026-12-21`) and committed as `7669ccf`, followed by the visible Join button `55b2468` (§8.7), the frozen baseline. The user's first test with another person led to the fixes in §8.8, the crash hazard found then is fixed in §8.9, and the same fault after a delete in §8.10; all three need a new recorded baseline. The manual two-computer check is still to be run in full.
+
+- **Interface overhaul and split view (§8.11 to §8.14):** on `ui-overhaul-split-view`, for the user to try and merge. The desktop window is still to be checked, on Windows and on macOS, and it needs a new recorded baseline.
 
 - **Document rename & delete:** moved ahead of Stage 7 by user decision (`2026-12-17`) and built as Stage 6d (§7), which re-recorded the frozen Stage 6 code baseline as `86b547b`. Stage 7 starts only after the user says everything is polished.
 

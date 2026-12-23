@@ -20,7 +20,10 @@ use automerge::{AutoCommit, ChangeHash, ObjId, ReadDoc, ScalarValue, Value};
 
 use crate::error::WeftError;
 use crate::projection::{crdt_err, normalize_line_endings};
-use crate::types::{BlockType, BodyBlock, InlineMarks, InlineSpan, ParentKind};
+use crate::types::{
+    BlockFormat, BlockFormatChange, BlockType, BodyBlock, ChangeKind, ChangedRange, FormatChange,
+    InlineMarks, InlineSpan, ParentKind,
+};
 
 /// The character Automerge stores in a `Text` where a block marker sits.
 pub const BLOCK_PLACEHOLDER: char = '\u{fffc}';
@@ -28,6 +31,8 @@ pub const BLOCK_PLACEHOLDER: char = '\u{fffc}';
 pub const MAX_PARENTS: usize = 6;
 /// Longest link target accepted, in characters.
 pub const MAX_LINK_CHARS: usize = 2048;
+/// Longest excerpt of the text a formatting change applies to, in characters.
+const MAX_FORMAT_EXCERPT_CHARS: usize = 80;
 
 const MARK_BOLD: &str = "bold";
 const MARK_ITALIC: &str = "italic";
@@ -226,25 +231,51 @@ pub(crate) fn write_blocks(
 /// How a character is shown: its block's type, level and parents, and its marks. A `\n` in a
 /// plain body separates paragraphs, so it differs from a `\n` line break inside a rich block.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CharFormat {
-    block_type: BlockType,
-    level: Option<u8>,
-    parents: Vec<ParentKind>,
+struct CharFormat {
+    block: BlockFormat,
     marks: InlineMarks,
     paragraph_break: bool,
 }
 
-/// The format of every character of a body at `heads`, keyed by the character's Automerge
-/// element id, so the same character can be found at other heads (`ADR-0010` §5).
+/// One element of a body's `Text` in order: a block marker, or some text.
+struct BodyElement {
+    id: ObjId,
+    /// `None` for a block marker.
+    text: Option<ElementText>,
+    /// Where it ends in the plain projection, in UTF-16 code units.
+    end: u32,
+}
+
+struct ElementText {
+    text: String,
+    /// Index into the interned formats.
+    format: usize,
+    start: u32,
+}
+
+impl ElementText {
+    /// A line end has nothing to show, so it is never reported as changed text.
+    fn is_line_end(&self) -> bool {
+        self.text.chars().all(|c| c == '\n' || c == '\r')
+    }
+}
+
+/// A body's elements, and the formats they point into.
+struct BodyElements {
+    elements: Vec<BodyElement>,
+    formats: Vec<CharFormat>,
+}
+
+/// Every element of a body at `heads` in order, with the format of its characters, so the
+/// same character can be found at other heads by its element id (`ADR-0010` §5).
 ///
-/// Formats are interned: the map points into the returned list. `None` when the elements
-/// could not be lined up with the spans, which a well-formed body never causes.
-#[allow(clippy::type_complexity)]
-pub(crate) fn char_formats(
+/// `None` when the elements could not be lined up with the spans, which a well-formed body
+/// never causes.
+fn body_elements(
     doc: &AutoCommit,
     body_obj: &ObjId,
     heads: &[ChangeHash],
-) -> Result<Option<(HashMap<ObjId, usize>, Vec<CharFormat>)>, WeftError> {
+) -> Result<Option<BodyElements>, WeftError> {
     enum Token {
         Block,
         Char(char, usize),
@@ -272,9 +303,11 @@ pub(crate) fn char_formats(
             }
             Span::Text { text, marks } => {
                 let format = CharFormat {
-                    block_type: block.block_type,
-                    level: block.level,
-                    parents: block.parents.clone(),
+                    block: BlockFormat {
+                        block_type: block.block_type,
+                        level: block.level,
+                        parents: block.parents.clone(),
+                    },
                     marks: marks_from_set(marks.as_deref()),
                     paragraph_break: false,
                 };
@@ -298,14 +331,24 @@ pub(crate) fn char_formats(
 
     // Walk the elements in order: block markers are objects; mark boundaries read as the
     // strings `markBegin` and `markEnd` and are skipped; every other string is text.
-    let mut by_id = HashMap::new();
-    let mut next = tokens.iter();
+    let mut elements = Vec::with_capacity(tokens.len());
+    let mut at: u32 = 0;
+    let mut block_open = false;
+    let mut next = tokens.iter().peekable();
     for (value, id) in doc.values_at(body_obj, heads) {
         match value {
             Value::Object(_) => {
                 if !matches!(next.next(), Some(Token::Block)) {
                     return Ok(None);
                 }
+                // The plain projection joins blocks with a line end.
+                at += u32::from(block_open);
+                block_open = true;
+                elements.push(BodyElement {
+                    id,
+                    text: None,
+                    end: at,
+                });
             }
             Value::Scalar(scalar) => {
                 let ScalarValue::Str(text) = scalar.as_ref() else {
@@ -314,6 +357,7 @@ pub(crate) fn char_formats(
                 if text.as_str() == "markBegin" || text.as_str() == "markEnd" {
                     continue;
                 }
+                let start = at;
                 let mut first = None;
                 for c in text.chars() {
                     match next.next() {
@@ -322,9 +366,21 @@ pub(crate) fn char_formats(
                         }
                         _ => return Ok(None),
                     }
+                    // The projection reads `\r\n` as `\n`.
+                    let folded = c == '\r' && matches!(next.peek(), Some(Token::Char('\n', _)));
+                    at += if folded { 0 } else { c.len_utf16() as u32 };
                 }
-                if let Some(index) = first {
-                    by_id.insert(id, index);
+                if let Some(format) = first {
+                    block_open = true;
+                    elements.push(BodyElement {
+                        id,
+                        text: Some(ElementText {
+                            text: text.to_string(),
+                            format,
+                            start,
+                        }),
+                        end: at,
+                    });
                 }
             }
         }
@@ -332,28 +388,269 @@ pub(crate) fn char_formats(
     if next.next().is_some() {
         return Ok(None);
     }
-    Ok(Some((by_id, formats)))
+    Ok(Some(BodyElements { elements, formats }))
 }
 
-/// True when some character present at both `before` and `after` is shown differently: other
-/// marks, or another block type, level or nesting (`FR-036`). Text added or removed alone is
-/// not a formatting change, nor is a block with no characters changing type.
-pub(crate) fn formatting_changed(
+/// What happened to a body between two states of it.
+#[derive(Debug, Default)]
+pub(crate) struct BodyChanges {
+    /// True when some character present at both is shown differently: other marks, or
+    /// another block type, level or nesting (`FR-036`). Text added or removed alone is not a
+    /// formatting change, nor is a block with no characters changing type.
+    pub formatting_changed: bool,
+    /// Those formatting changes, in the order of the text.
+    pub format_changes: Vec<FormatChange>,
+    /// Where the later body differs, for showing it in the text.
+    pub ranges: Vec<ChangedRange>,
+}
+
+/// Compares a body at two heads by the identity of its characters, not by their text:
+/// retyping the same word is a change, and moving past a concurrent edit is not. `None` when
+/// the elements could not be lined up with the spans.
+pub(crate) fn compare_bodies(
     doc: &AutoCommit,
     body_before: (&ObjId, &[ChangeHash]),
     body_after: (&ObjId, &[ChangeHash]),
-) -> Result<Option<bool>, WeftError> {
-    let (Some((before_ids, before_formats)), Some((after_ids, after_formats))) = (
-        char_formats(doc, body_before.0, body_before.1)?,
-        char_formats(doc, body_after.0, body_after.1)?,
+) -> Result<Option<BodyChanges>, WeftError> {
+    let (Some(before), Some(after)) = (
+        body_elements(doc, body_before.0, body_before.1)?,
+        body_elements(doc, body_after.0, body_after.1)?,
     ) else {
         return Ok(None);
     };
-    Ok(Some(after_ids.iter().any(|(id, &after)| {
-        before_ids
-            .get(id)
-            .is_some_and(|&before| before_formats[before] != after_formats[after])
-    })))
+    let before_format: HashMap<&ObjId, &CharFormat> = before
+        .elements
+        .iter()
+        .filter_map(|element| {
+            let text = element.text.as_ref()?;
+            Some((&element.id, &before.formats[text.format]))
+        })
+        .collect();
+
+    let mut formatting_changed = false;
+    // Kept apart, so a heading with one word made bold as well is two changes, not three.
+    let mut block_changes = FormatRuns::default();
+    let mut mark_changes = FormatRuns::default();
+    let mut ranges = Ranges::default();
+    for element in &after.elements {
+        let Some(ElementText {
+            text,
+            format,
+            start,
+        }) = &element.text
+        else {
+            ranges.pass("\n");
+            block_changes.end_block();
+            mark_changes.end_block();
+            continue;
+        };
+        let now = &after.formats[*format];
+        let was = before_format.get(&element.id).copied();
+        formatting_changed |= was.is_some_and(|was| was != now);
+        if element.text.as_ref().is_some_and(ElementText::is_line_end) {
+            ranges.pass(text);
+            block_changes.end_block();
+            mark_changes.end_block();
+            continue;
+        }
+        let Some(was) = was else {
+            ranges.push(ChangeKind::Text, *start, element.end);
+            block_changes.inserted(text);
+            mark_changes.inserted(text);
+            continue;
+        };
+        let block = FormatDelta::of_block(was, now);
+        let marks = FormatDelta::of_marks(was, now);
+        if block.is_some() || marks.is_some() {
+            ranges.push(ChangeKind::Format, *start, element.end);
+        } else {
+            ranges.pass(text);
+        }
+        block_changes.kept(block, *start, text);
+        mark_changes.kept(marks, *start, text);
+    }
+
+    Ok(Some(BodyChanges {
+        formatting_changed,
+        format_changes: in_text_order(block_changes, mark_changes),
+        ranges: ranges.finish(&removals(&before.elements, &after.elements)),
+    }))
+}
+
+/// Where text was removed, as offsets in the later body: after the last thing before it
+/// that is still there.
+fn removals(before: &[BodyElement], after: &[BodyElement]) -> Vec<u32> {
+    let kept: HashMap<&ObjId, u32> = after.iter().map(|e| (&e.id, e.end)).collect();
+    let mut removed = Vec::new();
+    let mut at = 0;
+    for element in before {
+        match (kept.get(&element.id), &element.text) {
+            (Some(&end), _) => at = end,
+            (None, Some(text)) if !text.is_line_end() && removed.last() != Some(&at) => {
+                removed.push(at);
+            }
+            (None, _) => {}
+        }
+    }
+    removed
+}
+
+/// Changed text as ranges, in order.
+#[derive(Default)]
+struct Ranges {
+    ranges: Vec<ChangedRange>,
+    /// Unchanged text since the last range ended a word, so the next one stands alone.
+    apart: bool,
+}
+
+impl Ranges {
+    /// A replaced word shares letters with the old one by chance, so changes within one
+    /// word are one range.
+    fn push(&mut self, kind: ChangeKind, start: u32, end: u32) {
+        match self.ranges.last_mut() {
+            Some(last) if last.kind == kind && (last.end == start || !self.apart) => {
+                last.end = end;
+            }
+            _ => self.ranges.push(ChangedRange { start, end, kind }),
+        }
+        self.apart = false;
+    }
+
+    fn pass(&mut self, text: &str) {
+        self.apart |= text.chars().any(char::is_whitespace);
+    }
+
+    /// Adds the places where text was removed. One with new text beside it was replaced,
+    /// and the new text says so.
+    fn finish(mut self, removals: &[u32]) -> Vec<ChangedRange> {
+        for &at in removals {
+            let replaced = self
+                .ranges
+                .iter()
+                .any(|r| r.kind == ChangeKind::Text && r.start <= at && at <= r.end);
+            if !replaced {
+                self.ranges.push(ChangedRange {
+                    start: at,
+                    end: at,
+                    kind: ChangeKind::Removed,
+                });
+            }
+        }
+        self.ranges.sort_by_key(|r| (r.start, r.end));
+        self.ranges
+    }
+}
+
+/// How one character's format changed: its block, or its marks.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct FormatDelta {
+    added: InlineMarks,
+    removed: InlineMarks,
+    block: Option<BlockFormatChange>,
+}
+
+impl FormatDelta {
+    fn of_block(was: &CharFormat, now: &CharFormat) -> Option<Self> {
+        (was.block != now.block).then(|| Self {
+            block: Some(BlockFormatChange {
+                from: was.block.clone(),
+                to: now.block.clone(),
+            }),
+            ..Self::default()
+        })
+    }
+
+    fn of_marks(was: &CharFormat, now: &CharFormat) -> Option<Self> {
+        let gained = |a: &InlineMarks, b: &InlineMarks| InlineMarks {
+            bold: b.bold && !a.bold,
+            italic: b.italic && !a.italic,
+            strike: b.strike && !a.strike,
+            code: b.code && !a.code,
+            link: b.link.clone().filter(|_| a.link != b.link),
+        };
+        (was.marks != now.marks).then(|| Self {
+            added: gained(&was.marks, &now.marks),
+            removed: gained(&now.marks, &was.marks),
+            block: None,
+        })
+    }
+}
+
+/// Text whose format changed the same way throughout.
+struct FormatRun {
+    delta: FormatDelta,
+    start: u32,
+    text: String,
+}
+
+/// Runs of text whose format changed, in order.
+#[derive(Default)]
+struct FormatRuns {
+    runs: Vec<FormatRun>,
+    /// New text since the last run, which joins it only if the run goes on after.
+    inserted: String,
+    /// The last run can go on: nothing unchanged came after it.
+    open: bool,
+}
+
+impl FormatRuns {
+    /// Text that was there before, with how its format changed, if it did.
+    fn kept(&mut self, delta: Option<FormatDelta>, start: u32, text: &str) {
+        let Some(delta) = delta else {
+            self.open = false;
+            return;
+        };
+        match self.runs.last_mut() {
+            Some(run) if self.open && run.delta == delta => {
+                run.text.push_str(&self.inserted);
+                run.text.push_str(text);
+            }
+            _ => self.runs.push(FormatRun {
+                delta,
+                start,
+                text: text.to_string(),
+            }),
+        }
+        self.inserted.clear();
+        self.open = true;
+    }
+
+    fn inserted(&mut self, text: &str) {
+        self.inserted.push_str(text);
+    }
+
+    /// Blocks changed alike one after another are one change.
+    fn end_block(&mut self) {
+        self.inserted.push('\n');
+    }
+}
+
+/// Every formatting change by where it starts, a block before what is in it.
+fn in_text_order(blocks: FormatRuns, marks: FormatRuns) -> Vec<FormatChange> {
+    let mut runs = blocks.runs;
+    runs.extend(marks.runs);
+    runs.sort_by_key(|run| run.start);
+    runs.into_iter()
+        .filter(|run| !run.text.trim().is_empty())
+        .map(|FormatRun { delta, text, .. }| {
+            let (text, cut) = first_chars(text.trim(), MAX_FORMAT_EXCERPT_CHARS);
+            FormatChange {
+                text: text.to_string(),
+                cut,
+                added: delta.added,
+                removed: delta.removed,
+                block: delta.block,
+            }
+        })
+        .collect()
+}
+
+/// The first `max_chars` characters, and whether there were more.
+pub(crate) fn first_chars(text: &str, max_chars: usize) -> (&str, bool) {
+    match text.char_indices().nth(max_chars) {
+        Some((end, _)) => (&text[..end], true),
+        None => (text, false),
+    }
 }
 
 fn update_config() -> UpdateSpansConfig {

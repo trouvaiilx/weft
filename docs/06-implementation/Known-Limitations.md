@@ -2,7 +2,7 @@
 title: Known Limitations and Implementation Nuances
 status: Active
 created: 2026-12-10
-updated: 2026-12-22
+updated: 2026-12-23
 tags:
   - weft
   - stage-6
@@ -34,6 +34,7 @@ related:
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
   - "[[2026-12-21-stage-6e-prosemirror-editor]]"
   - "[[ADR-0011-Live-Collaboration-over-iroh]]"
+  - "[[ADR-0012-Split-View-Panes]]"
 ---
 
 # Known Limitations and Implementation Nuances
@@ -161,8 +162,9 @@ related:
 ## 16. Desktop Display Preferences & Bundled Fonts (`Confirmed`)
 
 - **Per-installation, UI-only preferences:** Theme (`weft.themePreference`) and display preferences (`weft.displayPreferences`: interface font, document font, document text size, zoom, motion, contrast, relaxed spacing, row-action visibility) live in the WebView's `localStorage` for the installation. They are never written to the workspace, documents or sync state, never travel over LAN, and do not affect `Review`/`SilentMerge` behaviour or any Stage 7 measurement. `index.html` applies them before first paint; zoom is applied once the WebView API is available (Tauri `Webview::setZoom`, capability `core:webview:allow-set-webview-zoom`; CSS `zoom` on `#root` in the browser preview only).
-- **Bundled fonts are Latin subsets:** Inter, Literata, Atkinson Hyperlegible Next and OpenDyslexic ship as self-hosted Latin-subset WOFF2 files under `apps/desktop/public/fonts/` with their SIL OFL 1.1 licences. Text in other scripts falls back to the platform system font within the same stack. They are served from the app bundle, never a CDN, so `NFR-003` (offline availability) still holds; the default interface font remains the platform system font.
+- **Bundled fonts are Latin subsets:** Inter, Literata, Atkinson Hyperlegible Next and OpenDyslexic ship as self-hosted Latin-subset WOFF2 files under `apps/desktop/public/fonts/` with their SIL OFL 1.1 licences, which **Settings → About** shows and `THIRD-PARTY-NOTICES.md` repeats. The files are Fontsource's, unchanged (compared by hash on `2026-12-23`). Text in other scripts falls back to the platform system font within the same stack. They are served from the app bundle, never a CDN, so `NFR-003` (offline availability) still holds; the default interface font remains the platform system font.
 - **Panel widths and pinned documents are per installation too:** the sidebar and review digest widths (`weft.sidebarWidth`, `weft.drawerWidth`) and pinned documents (`weft.pinnedDocuments`, a list of document ids) follow the same rule: `localStorage` only, never in a `.weft` export or over LAN, so a document opened on another computer is not pinned there. A pin is dropped when the document is deleted in this app; ids of documents that are gone otherwise stay in the list harmlessly and are never shown.
+- **The pane layout is per installation too:** open panes, their documents, sections, expanded rows and digests (`weft.panes`), and whether the sidebar is collapsed (`weft.sidebarCollapsed`), follow the same rule.
 - **Droplet theme transition depends on View Transitions:** WebView2 (Chromium) supports it; a WebView without `document.startViewTransition` (older WebKitGTK/WKWebView) switches the theme instantly, as does reduced motion.
 
 ---
@@ -195,3 +197,32 @@ related:
 - **A replaced code is only noticed when the inviter can be reached:** a guest who goes live again while the person who gave the code is off live waits, live with no one else, and is told once that person is back (they are tried every 30 s).
 - **Coming back relies on last known addresses:** going live again dials the addresses people had last. If both computers changed networks meanwhile and no relay can be reached, a current code from anyone in the session (**Invite…**) connects them again.
 - **Automerge's internal self-check is off in development builds:** Automerge `0.12.0` checks its cursor lookup against a slower one when debug assertions are on, and the check itself fails for carets on deleted trailing text. `Cargo.toml` turns debug assertions off for that crate only; release builds never had them ([[ADR-0011-Live-Collaboration-over-iroh]] §8).
+
+## 19. Split View (`2026-12-22 — Built, Not Tried on macOS`)
+
+- **Four panes at most, none under `280×200px`:** in the smallest window (`960×620`) four fit two by two, but not in a row. A refused split says why ([[ADR-0012-Split-View-Panes]]).
+- **Panes share one window:** a pane cannot be moved to a second window or monitor.
+- **Two panes on one section both write:** an edit made in one reaches the other as an outside change, with its caret kept in place, as a collaborator's would. Undo belongs to the pane where the text was typed.
+- **Reopening is per session:** `Ctrl+Shift+T` brings back panes closed since Weft started, not from an earlier run.
+- **Dragging needs a mouse or pen:** touch scrolls the outline instead; the menus and shortcuts do everything dragging does.
+- **The last session's panes are offered once:** opening a document from the home page first replaces them (`2026-12-22`).
+- **Not seen on macOS or Linux:** the window configuration for native macOS controls (`tauri.macos.conf.json`) and the native window on both systems are written but untested (`TEST-041`).
+
+## 20. Home Page, Change Marks and Keys (`2026-12-22 — Built, Not Tried in the Desktop Window`)
+
+- **Full screen and blocked shortcuts were tried in the browser preview only:** the preview has its own window, so `F11` and the webview settings `browserAcceleratorKeys` and `devtools` still need a look in the real one.
+- **On macOS and Linux some browser shortcuts may remain:** `browserAcceleratorKeys` exists on Windows only. Elsewhere the page itself keeps the known ones from acting, which cannot stop a key the webview handles before the page sees it.
+- **No developer tools in the app window,** debug builds included. The browser preview has them, or set `devtools` to `true` locally (`README.md`).
+- **Shortcuts cannot be changed.** The Keyboard shortcuts page looks them up only.
+- **Marks belong to the digest they came from:** if the section changes after the digest was computed, its text is shown without marks until the digest is refreshed.
+- **An empty block that changes kind is not listed or marked:** it has no character to compare (§17).
+- **Recent documents are per computer:** they start empty with this version, are kept as ids and times in this app's own storage, and list documents never opened here last, without a time.
+- **Fading needs scroll timelines:** WebView2 has them. A webview without them, such as an older WebKit on macOS or Linux, shows an ellipsis instead.
+
+## 21. Licence and Repository (`2026-12-23`)
+
+- **The notices of the libraries are not collected yet:** `THIRD-PARTY-NOTICES.md` has the fonts in full and names the libraries Weft uses directly. An installer contains several hundred more, and most of their licences ask for their text to come along. That list has to be generated (for example with `cargo-about`) before the first installer is given to anyone. No installer has been made so far.
+- **Noncommercial means source-available, not open source:** some places that only take open-source projects will not take Weft.
+- **The licence speaks for all authors:** the notice names "The Weft Authors", the three members of the team ([[Project-Charter]]). All of them, and the institution if its rules ask for it, need to agree to it.
+- **The checks on GitHub cover Windows for the desktop app and Linux for the frontend only.** macOS, and the app on Linux, are still untested (`TEST-041`).
+- **Private security reports need a switch:** GitHub's private vulnerability reporting is off for the repository; until the owner turns it on, `SECURITY.md` asks for an issue without details.

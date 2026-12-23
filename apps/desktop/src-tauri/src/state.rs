@@ -45,6 +45,16 @@ pub struct WorkspaceSnapshot {
     pub mdns_enabled: bool,
 }
 
+/// One open document as an editor pane shows it. With split view several documents are on screen
+/// at once, while [`WorkspaceSnapshot`] carries only the one opened last (`ADR-0012`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DocumentView {
+    pub projected_tree: ProjectedTree,
+    /// `None` in `SilentMerge`, before a profile exists, and for a document with no history yet.
+    pub review_digest: Option<DiffDigest>,
+    pub checkpoint_baseline_heads: Option<Vec<String>>,
+}
+
 struct PendingDebounce {
     generation: u64,
     handle: JoinHandle<()>,

@@ -5,6 +5,7 @@ import {
   useState,
   type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 import { ChevronRight, MoreHorizontal } from "lucide-react";
 import { OutlinePeers } from "../live/LiveUi";
@@ -22,7 +23,7 @@ interface DocumentTreeProps {
   docId?: DocumentId | null;
   tree: ProjectedTree;
   selectedNodeId: NodeId | null;
-  expandedIds: Set<NodeId>;
+  expandedIds: ReadonlySet<NodeId>;
   onToggleExpand: (nodeId: NodeId) => void;
   onSetExpanded: (nodeId: NodeId, expanded: boolean) => void;
   onSelectNode: (nodeId: NodeId) => void;
@@ -30,6 +31,8 @@ interface DocumentTreeProps {
   facetsByNodeId: Map<NodeId, SemanticFacet[]>;
   /** Items for the row's right-click and ⋯ menu. */
   getNodeMenu?: (nodeId: NodeId) => MenuEntry[];
+  /** A press on a row, which may become a drag into the editor area. */
+  onDragNode?: (event: ReactPointerEvent<HTMLElement>, nodeId: NodeId) => void;
 }
 
 export interface FacetSegmentMeta {
@@ -102,6 +105,7 @@ export function DocumentTree({
   studyMode,
   facetsByNodeId,
   getNodeMenu,
+  onDragNode,
 }: DocumentTreeProps) {
   const itemRefs = useRef<Map<NodeId, HTMLLIElement>>(new Map());
   const [focusedNodeId, setFocusedNodeId] = useState<NodeId | null>(null);
@@ -192,7 +196,8 @@ export function DocumentTree({
 
   function handleKeyDown(event: KeyboardEvent<HTMLLIElement>, nodeId: NodeId) {
     const node = tree.nodes[nodeId];
-    if (!node) return;
+    // Alt with an arrow goes back, forward or to the next section, from here too.
+    if (!node || event.altKey) return;
 
     const currentIdx = visibleNodeIds.indexOf(nodeId);
 
@@ -349,6 +354,10 @@ export function DocumentTree({
           <div
             className="doc-tree-row"
             data-truncate-anchor=""
+            onPointerDown={(e) => {
+              if (e.target instanceof Element && e.target.closest("button")) return;
+              onDragNode?.(e, nodeId);
+            }}
             onContextMenu={(e) => {
               if (!getNodeMenu) return;
               e.preventDefault();
@@ -368,7 +377,7 @@ export function DocumentTree({
                       ? `Contains changes: ${segments.map((s) => s.label).join(", ")}`
                       : `Changed: ${segments.map((s) => s.label).join(", ")}`
                   }
-                  title={
+                  data-tooltip={
                     isDescendantRollup
                       ? `Contains unreviewed child changes: ${segments.map((s) => s.label).join(", ")}`
                       : segments.map((s) => s.label).join(", ")
@@ -422,7 +431,7 @@ export function DocumentTree({
                 className="row-more tree-row-more"
                 tabIndex={-1}
                 aria-label="Section options"
-                title="More"
+                data-tooltip="More"
                 aria-haspopup="menu"
                 aria-expanded={openOwner === `node:${nodeId}`}
                 onClick={(e) => {

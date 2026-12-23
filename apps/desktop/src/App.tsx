@@ -9,42 +9,97 @@ import {
 import { flushSync } from "react-dom";
 import { AlertCircle, X } from "lucide-react";
 import { isTauriRuntime, weftClient } from "./api/weftClient";
-import { ContextMenuProvider } from "./components/ContextMenu";
+import { blockBrowserShortcuts } from "./browserKeys";
+import { ContextMenuProvider, isMacPlatform } from "./components/ContextMenu";
 import { DeleteDocumentDialog } from "./components/DeleteDocumentDialog";
-import { FindBar, useDocumentFind } from "./components/FindBar";
 import { FirstRunProfileModal } from "./components/FirstRunProfileModal";
 import { LanSyncModal } from "./components/LanSyncModal";
-import { NodeEditor } from "./components/NodeEditor";
 import { Presence } from "./components/Presence";
-import { ReviewDigestPanel } from "./components/ReviewDigestPanel";
-import { SettingsDialog } from "./components/SettingsDialog";
+import {
+  SettingsDialog,
+  type SettingsPage,
+  type SettingsSectionId,
+} from "./components/SettingsDialog";
+import { LiveAnnouncer, announce, explain } from "./components/LiveAnnouncer";
 import {
   DRAWER_PANEL,
   PanelResizer,
   SIDEBAR_PANEL,
   usePanelWidth,
+  useSidebarCollapsed,
 } from "./components/PanelResizer";
-import { TitleBar } from "./components/TitleBar";
 import { TombstoneModal } from "./components/TombstoneModal";
 import { TruncationTooltip } from "./components/TruncationTooltip";
+import { WindowControls, buildWindowMenu } from "./components/WindowControls";
 import { WorkspaceSidebar } from "./components/WorkspaceSidebar";
 import { CodeExpiredDialog, InviteDialog, JoinLiveDialog } from "./live/LiveDialogs";
-import { LiveNotices, LiveTitleControl } from "./live/LiveUi";
-import { peersOf, pushNotice, roomOf, setFollowing, useLive } from "./live/liveStore";
+import { LiveNotices } from "./live/LiveUi";
+import { followedIn, liveStore, pushNotice, roomOf, setFollowing, useLive } from "./live/liveStore";
 import { localPresence } from "./live/presence";
 import { useLiveSync } from "./live/useLiveSync";
+import { useRecentDocuments } from "./home/recentDocuments";
 import { splitPinnedDocuments, usePinnedDocuments } from "./pinnedDocuments";
 import { ZoomIndicator, usePageZoom } from "./components/ZoomIndicator";
-import type { EditorCommandKind, SectionMenuActions } from "./components/sectionMenu";
-import { ancestorsOf, collectBranchIds, collectSubtreeIds, reorderNeighbors } from "./outline";
+import type { EditorCommandKind } from "./components/sectionMenu";
+import { outlineOrder } from "./find";
+import { collectBranchIds, collectSubtreeIds } from "./outline";
+import type { DigestCommand } from "./panes/EditorPane";
+import { PaneArea } from "./panes/PaneArea";
+import { WorkspacePane, sectionActionsFor, type PaneActions } from "./panes/WorkspacePane";
+import { resume, step, type PaneLocation } from "./panes/history";
+import { PaneDropLayer } from "./panes/PaneDropLayer";
+import { paneIds, type PaneId } from "./panes/layout";
+import { usePaneCommands } from "./panes/usePaneCommands";
+import {
+  changeExpanded,
+  focusPane,
+  focusedPane,
+  goHome,
+  keepDocuments,
+  launchWorkspace,
+  openDocuments,
+  paneShowing,
+  placeOf,
+  readStoredPanes,
+  resizeSplit,
+  selectSection,
+  setDigestOpen,
+  setPlaceFromHistory,
+  settleDocument,
+  showDocument,
+  writeStoredPanes,
+  type PaneWorkspace,
+} from "./panes/workspace";
 import { stepZoom, useDisplayPreferences } from "./preferences";
+import {
+  ADD_SECTION_SHORTCUT,
+  BACK_SHORTCUT,
+  CLOSE_PANE_SHORTCUT,
+  DIGEST_SHORTCUT,
+  FORWARD_SHORTCUT,
+  FULL_SCREEN_SHORTCUT,
+  IMPORT_SHORTCUT,
+  NEW_DOCUMENT_SHORTCUT,
+  NEXT_SECTION_SHORTCUT,
+  PREVIOUS_SECTION_SHORTCUT,
+  REOPEN_PANE_SHORTCUT,
+  SETTINGS_SHORTCUT,
+  SHORTCUTS_SHORTCUT,
+  SIDEBAR_SHORTCUT,
+  SPLIT_DOWN_SHORTCUT,
+  SPLIT_RIGHT_SHORTCUT,
+  matchesShortcut,
+} from "./shortcuts";
 import { runDropletTransition, type DropletOrigin } from "./themeTransition";
 import { projectWrite } from "./richText";
+import { WindowDragProvider, useAppWindow } from "./useAppWindow";
+import { useStableActions } from "./useStableActions";
 import type {
   BodyBlock,
   DiffEntry,
   DocumentId,
   DocumentSummary,
+  DocumentView,
   IpcError,
   NodeId,
   SemanticFacet,
@@ -64,12 +119,21 @@ import {
 const AUTO_COMMIT_RECONCILE_DELAY_MS = 700;
 
 export interface EditorCommand {
+  paneId: PaneId;
   kind: EditorCommandKind;
   nodeId: NodeId;
   nonce: number;
 }
 
+/** A change to the panes that waits for the documents it needs. */
+interface PaneChange {
+  docIds: readonly DocumentId[];
+  /** `active` is the document the backend opened last. */
+  apply: (panes: PaneWorkspace, active: DocumentId | null) => PaneWorkspace;
+}
+
 interface PendingNodeEdit {
+  docId: DocumentId;
   latestSeq: number;
   /** The whole body as blocks (Stage 6e); a plain body is paragraphs with no formats. */
   latestBlocks: BodyBlock[];
@@ -88,6 +152,19 @@ interface PendingNodeEdit {
   }>;
 }
 
+/** The part of a snapshot that is about the document opened last. */
+function viewOf(snapshot: WorkspaceSnapshot): DocumentView | null {
+  return (
+    snapshot.projected_tree && {
+      projected_tree: snapshot.projected_tree,
+      review_digest: snapshot.review_digest,
+      checkpoint_baseline_heads: snapshot.checkpoint_baseline_heads,
+    }
+  );
+}
+
+const NO_FACETS: Map<NodeId, SemanticFacet[]> = new Map();
+
 export function App() {
   const [themePreference, setThemePreference] =
     useState<ThemePreference>(resolveThemePreference);
@@ -96,11 +173,38 @@ export function App() {
   );
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
   const [documents, setDocuments] = useState<DocumentSummary[]>([]);
-  const [selectedNodeId, setSelectedNodeId] = useState<NodeId | null>(null);
-  const [expandedByDoc, setExpandedByDoc] = useState<Record<DocumentId, Set<NodeId>>>(
-    {}
+  /**
+   * The documents on screen, by id: each once, however many panes show it, so
+   * panes on the same document can never disagree about what it says.
+   */
+  const [views, setViews] = useState<Readonly<Record<DocumentId, DocumentView>>>({});
+  const viewsRef = useRef(views);
+  const updateViews = useCallback(
+    (change: (views: Readonly<Record<DocumentId, DocumentView>>) => typeof views) => {
+      viewsRef.current = change(viewsRef.current);
+      setViews(viewsRef.current);
+    },
+    []
   );
+  const updateView = useCallback(
+    (docId: DocumentId, change: (view: DocumentView) => DocumentView) =>
+      updateViews((current) =>
+        current[docId] ? { ...current, [docId]: change(current[docId]) } : current
+      ),
+    [updateViews]
+  );
+  /** The panes of the last session, until they are brought back. */
+  const [lastSession, setLastSession] = useState(readStoredPanes);
+  /** Which panes there are, and where each one is (see panes/workspace.ts). */
+  const [panes, setPanes] = useState<PaneWorkspace>(() => launchWorkspace(lastSession));
+  const panesRef = useRef(panes);
+  const updatePanes = useCallback((change: (panes: PaneWorkspace) => PaneWorkspace) => {
+    panesRef.current = change(panesRef.current);
+    setPanes(panesRef.current);
+  }, []);
+  const paneAreaRef = useRef<HTMLElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsPage, setSettingsPage] = useState<SettingsPage>({ section: "profile" });
   const { preferences, updatePreferences, resolved: resolvedPreferences } =
     useDisplayPreferences();
   const [zoomHudNonce, setZoomHudNonce] = useState(0);
@@ -111,9 +215,9 @@ export function App() {
   const settingsOpenRef = useRef(settingsOpen);
   settingsOpenRef.current = settingsOpen;
 
-  // Opening Settings makes the title bar inert, which blurs the trigger before
+  // Opening Settings makes the workspace inert, which blurs the trigger before
   // the dialog mounts, so the place to return focus is captured here.
-  const toggleSettings = useCallback(() => {
+  const openSettings = useCallback((section: SettingsSectionId) => {
     if (!settingsOpenRef.current) {
       const active = document.activeElement;
       settingsReturnFocusRef.current =
@@ -121,8 +225,13 @@ export function App() {
           ? active
           : document.querySelector<HTMLElement>("[data-settings-trigger='true']");
     }
-    setSettingsOpen((open) => !open);
+    setSettingsPage({ section });
+    setSettingsOpen(true);
   }, []);
+  const toggleSettings = useCallback(() => {
+    if (settingsOpenRef.current) setSettingsOpen(false);
+    else openSettings("profile");
+  }, [openSettings]);
   const [lanSyncOpen, setLanSyncOpen] = useState(false);
   /** The invite being shown for a live document (Stage 6f). */
   const [invite, setInvite] = useState<{ docId: DocumentId; code: string } | null>(null);
@@ -134,6 +243,7 @@ export function App() {
     name: string;
   } | null>(null);
   const [tombstoneInspect, setTombstoneInspect] = useState<{
+    docId: DocumentId;
     entry: DiffEntry | null;
     tombstone: TombstoneRecord | null;
   } | null>(null);
@@ -141,36 +251,41 @@ export function App() {
     doc: DocumentSummary;
     returnFocus: HTMLElement | null;
   } | null>(null);
-  const [drawerCollapsed, setDrawerCollapsed] = useState(false);
+  const [digestCommand, setDigestCommand] = useState<(DigestCommand & { paneId: PaneId }) | null>(
+    null
+  );
+  const [sidebarCollapsed, toggleSidebar] = useSidebarCollapsed();
   const [sidebarWidth, setSidebarWidth] = usePanelWidth(SIDEBAR_PANEL);
   const [drawerWidth, setDrawerWidth] = usePanelWidth(DRAWER_PANEL);
   const { pinned: pinnedDocIds, togglePin, unpin } = usePinnedDocuments();
-  const [isMaximized, setIsMaximized] = useState(false);
   const [errorBanner, setErrorBanner] = useState<IpcError | null>(null);
   const [editorCommand, setEditorCommand] = useState<EditorCommand | null>(null);
   const editorCommandSeqRef = useRef(0);
 
   const unmountedRef = useRef(false);
-  const activeDocIdRef = useRef<DocumentId | null>(null);
   const refreshSeqRef = useRef(0);
+  const paneChangesRef = useRef<PaneChange[]>([]);
   const pendingEditsRef = useRef<Map<string, PendingNodeEdit>>(new Map());
   /** Bumped by full refreshes and saved bodies: an outline fetched across one is stale. */
   const treeEpochRef = useRef(0);
-  const liveRefreshTreeRef = useRef<() => void>(() => {});
+  const liveRefreshTreesRef = useRef<() => void>(() => {});
   const renameSeqRef = useRef<Map<string, number>>(new Map());
-  const reconcileTimerRef = useRef<number | null>(null);
-  const reconcileEpochRef = useRef(0);
+  /** Per document: the read that picks up its next auto-commit. */
+  const reconcilesRef = useRef<Map<DocumentId, { timer: number }>>(new Map());
   const previewModalAppliedRef = useRef(false);
   const previewExpandedDocsRef = useRef<Set<DocumentId>>(new Set());
   const modalReturnFocusRef = useRef<HTMLElement | null>(null);
+  /** What was last searched for, in any pane, for "find next". */
+  const lastSearchRef = useRef("");
   /** Documents removed from this computer: late saves for them fail quietly. */
   const deletedDocIdsRef = useRef<Set<DocumentId>>(new Set());
 
-  const cancelReconcileTimer = useCallback(() => {
-    reconcileEpochRef.current += 1;
-    if (reconcileTimerRef.current !== null) {
-      window.clearTimeout(reconcileTimerRef.current);
-      reconcileTimerRef.current = null;
+  /** For one document, or all of them before a full refresh. */
+  const cancelReconcile = useCallback((docId?: DocumentId) => {
+    for (const [id, { timer }] of reconcilesRef.current) {
+      if (docId !== undefined && id !== docId) continue;
+      window.clearTimeout(timer);
+      reconcilesRef.current.delete(id);
     }
   }, []);
 
@@ -178,9 +293,9 @@ export function App() {
     unmountedRef.current = false;
     return () => {
       unmountedRef.current = true;
-      cancelReconcileTimer();
+      cancelReconcile();
     };
-  }, [cancelReconcileTimer]);
+  }, [cancelReconcile]);
 
   useEffect(() => {
     setResolvedTheme(resolveTheme(themePreference));
@@ -235,11 +350,6 @@ export function App() {
 
     function handleKeyDown(event: KeyboardEvent) {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-      if (event.key === "," && !event.shiftKey) {
-        event.preventDefault();
-        toggleSettings();
-        return;
-      }
       if (event.key === "=" || event.key === "+" || event.code === "NumpadAdd") {
         event.preventDefault();
         changeZoom(stepZoom(zoomRef.current, 1));
@@ -275,37 +385,88 @@ export function App() {
       window.removeEventListener("wheel", handleWheel);
       if (wheelResetTimer !== null) window.clearTimeout(wheelResetTimer);
     };
-  }, [changeZoom, toggleSettings]);
+  }, [changeZoom]);
 
-  const refreshWorkspace = useCallback(async () => {
-    cancelReconcileTimer();
-    const seq = ++refreshSeqRef.current;
-    treeEpochRef.current += 1;
-    const nextSnapshot = await weftClient.getWorkspaceSnapshot();
-    const nextDocs = nextSnapshot.local_profile
-      ? await weftClient.listDocuments()
-      : [];
+  /**
+   * Reads everything on screen again. `change` is applied to the panes together
+   * with what was read, so a pane never shows a document before its content is
+   * here. It is kept if a newer refresh overtakes this one, which then applies it.
+   */
+  const refreshWorkspace = useCallback(
+    async (change?: PaneChange) => {
+      cancelReconcile();
+      const seq = ++refreshSeqRef.current;
+      treeEpochRef.current += 1;
+      if (change) paneChangesRef.current.push(change);
+      try {
+        const nextSnapshot = await weftClient.getWorkspaceSnapshot();
+        const active = nextSnapshot.active_doc_id;
+        const wanted = new Set(openDocuments(panesRef.current));
+        for (const { docIds } of paneChangesRef.current) for (const id of docIds) wanted.add(id);
+        // The snapshot has the document opened last; the others are read beside it.
+        if (active) wanted.delete(active);
+        const [nextDocs, others] = await Promise.all([
+          nextSnapshot.local_profile ? weftClient.listDocuments() : [],
+          Promise.all(
+            [...wanted].map(async (docId) => {
+              // One that cannot be read now keeps what it shows; one that is gone
+              // is not in the list either, and is dropped below.
+              const view = await weftClient.getDocumentView(docId).catch(() => null);
+              return [docId, view] as const;
+            })
+          ),
+        ]);
+        if (unmountedRef.current || refreshSeqRef.current !== seq) return;
 
-    if (unmountedRef.current || refreshSeqRef.current !== seq) {
-      return;
-    }
+        treeEpochRef.current += 1;
+        const read: Record<DocumentId, DocumentView> = {};
+        for (const [docId, view] of others) if (view) read[docId] = view;
+        const activeView = viewOf(nextSnapshot);
+        if (active && activeView) read[active] = activeView;
 
-    activeDocIdRef.current = nextSnapshot.active_doc_id;
-    treeEpochRef.current += 1;
-    setSnapshot(nextSnapshot);
-    setDocuments(nextDocs);
-    // A live change that landed while this was loading would be stepped over.
-    liveRefreshTreeRef.current();
+        const changes = paneChangesRef.current.splice(0);
+        setSnapshot(nextSnapshot);
+        setDocuments(nextDocs);
+        updatePanes((current) => {
+          const listed = new Set(nextDocs.map((d) => d.doc_id));
+          // Without a profile there is no list to be missing from.
+          const gone = (docId: DocumentId) =>
+            nextSnapshot.local_profile !== null && wanted.has(docId) && !listed.has(docId);
+          let next = keepDocuments(current, (docId) => !gone(docId), active);
+          for (const { apply } of changes) next = apply(next, active);
+          for (const [docId, view] of Object.entries(read)) {
+            next = settleDocument(next, docId, view.projected_tree);
+          }
+          return next;
+        });
+        updateViews((current) => {
+          const next: Record<DocumentId, DocumentView> = {};
+          for (const docId of openDocuments(panesRef.current)) {
+            const view = read[docId] ?? current[docId];
+            if (view) next[docId] = view;
+          }
+          return next;
+        });
+        // A live change that landed while this was loading would be stepped over.
+        liveRefreshTreesRef.current();
+      } catch (err) {
+        if (change) paneChangesRef.current = paneChangesRef.current.filter((c) => c !== change);
+        throw err;
+      }
+    },
+    [cancelReconcile, updatePanes, updateViews]
+  );
 
-    const tree = nextSnapshot.projected_tree;
-    if (tree) {
-      setSelectedNodeId((prev) =>
-        prev && tree.nodes[prev] ? prev : (tree.roots[0] ?? null)
-      );
-    } else {
-      setSelectedNodeId(null);
-    }
-  }, [cancelReconcileTimer]);
+  /** Shows the document the backend has just opened (a new, imported or joined one). */
+  const refreshAndShowActive = useCallback(
+    () =>
+      refreshWorkspace({
+        docIds: [],
+        apply: (ws, active) =>
+          active ? showDocument(ws, ws.focused, { docId: active, nodeId: null }) : ws,
+      }),
+    [refreshWorkspace]
+  );
 
   useEffect(() => {
     void refreshWorkspace().catch((err) => {
@@ -321,40 +482,11 @@ export function App() {
     });
   }, [refreshWorkspace]);
 
+  // Kept for the next launch. With nothing but the home page open there is
+  // nothing to keep, and what was open before that still stands.
   useEffect(() => {
-    let active = true;
-    let unlisten: (() => void) | undefined;
-
-    void weftClient
-      .isWindowMaximized()
-      .then((max) => {
-        if (active) setIsMaximized(max);
-      })
-      .catch(() => {});
-
-    void weftClient
-      .onWindowResized(() => {
-        void weftClient
-          .isWindowMaximized()
-          .then((max) => {
-            if (active) setIsMaximized(max);
-          })
-          .catch(() => {});
-      })
-      .then((fn) => {
-        if (active) {
-          unlisten = fn;
-        } else {
-          fn();
-        }
-      })
-      .catch(() => {});
-
-    return () => {
-      active = false;
-      if (unlisten) unlisten();
-    };
-  }, []);
+    if (openDocuments(panes).length > 0) writeStoredPanes(panes);
+  }, [panes]);
 
   const reportError = useCallback((err: unknown) => {
     if (typeof err === "object" && err !== null && "message" in err) {
@@ -368,48 +500,46 @@ export function App() {
     }
   }, []);
 
-  const activeDocId = snapshot?.active_doc_id ?? null;
+  const windowActions = useAppWindow(reportError);
+  const getWindowMenu = () => buildWindowMenu(windowActions);
 
-  useEffect(() => {
-    activeDocIdRef.current = activeDocId;
-    cancelReconcileTimer();
-  }, [activeDocId, cancelReconcileTimer]);
+  const focused = focusedPane(panes);
+  const focusedView = focused.docId ? (views[focused.docId] ?? null) : null;
+  const activeDocId = focusedView ? focused.docId : null;
+  const focusedPlace = placeOf(focused);
+  const openDocIds = useMemo(() => openDocuments(panes), [panes]);
+  const { visits, forget: forgetVisits } = useRecentDocuments(activeDocId);
 
   const scheduleAutoCommitReconcile = useCallback(
-    (targetDocId: DocumentId) => {
-      cancelReconcileTimer();
-      const epoch = reconcileEpochRef.current;
-      reconcileTimerRef.current = window.setTimeout(() => {
-        reconcileTimerRef.current = null;
-        void (async () => {
-          try {
-            const nextSnapshot = await weftClient.getWorkspaceSnapshot();
-            if (
-              unmountedRef.current ||
-              reconcileEpochRef.current !== epoch ||
-              nextSnapshot.active_doc_id !== targetDocId
-            ) {
-              return;
-            }
-            for (const [key, entry] of pendingEditsRef.current.entries()) {
+    (docId: DocumentId) => {
+      cancelReconcile(docId);
+      const reconcile = {
+        timer: window.setTimeout(() => {
+          void (async () => {
+            try {
+              const view = await weftClient.getDocumentView(docId);
               if (
-                key.startsWith(`${targetDocId}:`) &&
-                (entry.inFlight || entry.waiters.length > 0)
+                unmountedRef.current ||
+                !view ||
+                reconcilesRef.current.get(docId) !== reconcile
               ) {
                 return;
               }
+              for (const entry of pendingEditsRef.current.values()) {
+                if (entry.docId === docId && (entry.inFlight || entry.waiters.length > 0)) return;
+              }
+              treeEpochRef.current += 1;
+              updateView(docId, () => view);
+              liveRefreshTreesRef.current();
+            } catch {
+              // Background reconciliation errors do not clobber active editor state.
             }
-            activeDocIdRef.current = nextSnapshot.active_doc_id;
-            treeEpochRef.current += 1;
-            setSnapshot(nextSnapshot);
-            liveRefreshTreeRef.current();
-          } catch {
-            // Background reconciliation errors do not clobber active editor state.
-          }
-        })();
-      }, AUTO_COMMIT_RECONCILE_DELAY_MS);
+          })();
+        }, AUTO_COMMIT_RECONCILE_DELAY_MS),
+      };
+      reconcilesRef.current.set(docId, reconcile);
     },
-    [cancelReconcileTimer]
+    [cancelReconcile, updateView]
   );
 
   const firstRunModalOpen = Boolean(snapshot && snapshot.local_profile === null);
@@ -454,98 +584,43 @@ export function App() {
     } else if (modalParam === "tombstone") {
       const tombEntry =
         snapshot.review_digest?.entries.find((e) => e.is_tombstoned) ?? null;
+      const docId = snapshot.active_doc_id;
       const tombMap = snapshot.projected_tree?.tombstones ?? {};
       const tombRecord = tombEntry
         ? (tombMap[tombEntry.node_id] ?? null)
         : (Object.values(tombMap)[0] ?? null);
-      if (tombEntry || tombRecord) {
-        setTombstoneInspect({ entry: tombEntry, tombstone: tombRecord });
+      if (docId && (tombEntry || tombRecord)) {
+        setTombstoneInspect({ docId, entry: tombEntry, tombstone: tombRecord });
       }
     }
   }, [snapshot]);
 
   useEffect(() => {
-    if (
-      isTauriRuntime() ||
-      typeof window === "undefined" ||
-      !snapshot?.active_doc_id ||
-      !snapshot?.projected_tree
-    ) {
-      return;
-    }
+    if (isTauriRuntime() || typeof window === "undefined" || !focused.docId || !focusedView) return;
     const expandParam = new URLSearchParams(window.location.search).get("expand");
     if (expandParam !== "all") return;
-    const docId = snapshot.active_doc_id;
-    if (previewExpandedDocsRef.current.has(docId)) return;
-    previewExpandedDocsRef.current.add(docId);
-
-    const expandableIds = Object.values(snapshot.projected_tree.nodes)
-      .filter((n) => n.children.length > 0)
-      .map((n) => n.id);
-    if (expandableIds.length > 0) {
-      setExpandedByDoc((prev) => ({
-        ...prev,
-        [docId]: new Set(expandableIds),
-      }));
-    }
-  }, [snapshot]);
-
-  const activeDocSummary = useMemo(
-    () => documents.find((d) => d.doc_id === activeDocId) ?? null,
-    [documents, activeDocId]
-  );
+    if (previewExpandedDocsRef.current.has(focused.docId)) return;
+    previewExpandedDocsRef.current.add(focused.docId);
+    updatePanes((ws) =>
+      changeExpanded(ws, focused.id, (expanded) => {
+        for (const id of collectBranchIds(focusedView.projected_tree, null)) expanded.add(id);
+      })
+    );
+  }, [focused.docId, focused.id, focusedView, updatePanes]);
 
   const studyMode: StudyMode = snapshot?.study_mode ?? "Review";
 
+  const focusedDigest = focusedView?.review_digest ?? null;
   const facetsByNodeId = useMemo(() => {
+    if (studyMode !== "Review" || !focusedDigest) return NO_FACETS;
     const map = new Map<NodeId, SemanticFacet[]>();
-    if (studyMode !== "Review" || !snapshot?.review_digest) {
-      return map;
-    }
-    for (const entry of snapshot.review_digest.entries) {
+    for (const entry of focusedDigest.entries) {
       if (!entry.is_tombstoned && entry.facets.length > 0) {
         map.set(entry.node_id, entry.facets);
       }
     }
     return map;
-  }, [studyMode, snapshot?.review_digest]);
-
-  const activeExpandedSet = useMemo(() => {
-    if (!activeDocId) return new Set<NodeId>();
-    return expandedByDoc[activeDocId] ?? new Set<NodeId>();
-  }, [activeDocId, expandedByDoc]);
-
-  const handleToggleExpandNode = useCallback(
-    (nodeId: NodeId) => {
-      if (!activeDocId) return;
-      setExpandedByDoc((prev) => {
-        const current = new Set(prev[activeDocId] ?? []);
-        if (current.has(nodeId)) {
-          current.delete(nodeId);
-        } else {
-          current.add(nodeId);
-        }
-        return { ...prev, [activeDocId]: current };
-      });
-    },
-    [activeDocId]
-  );
-
-  const handleSetExpandNode = useCallback(
-    (nodeId: NodeId, expanded: boolean) => {
-      if (!activeDocId) return;
-      setExpandedByDoc((prev) => {
-        const current = new Set(prev[activeDocId] ?? []);
-        if (expanded) {
-          current.add(nodeId);
-        } else {
-          current.delete(nodeId);
-        }
-        return { ...prev, [activeDocId]: current };
-      });
-    },
-    [activeDocId]
-  );
+  }, [studyMode, focusedDigest]);
 
   async function handleSaveProfile(displayName: string) {
     await weftClient.setLocalProfile(displayName);
@@ -561,21 +636,92 @@ export function App() {
     }
   }
 
-  async function handleCreateDocument(title: string) {
-    await weftClient.createDocument(title);
-    await refreshWorkspace();
+  /** Creates a document with these top-level sections and opens it, ready to write in. */
+  async function handleCreateDocument(title: string, sections: readonly string[] = []) {
+    const docId = await weftClient.createDocument(title);
+    try {
+      let afterSibling: NodeId | null = null;
+      for (const section of sections) {
+        afterSibling = await weftClient.addNode({
+          docId,
+          parentId: null,
+          title: section,
+          body: "",
+          afterSibling,
+        });
+      }
+    } catch (err) {
+      // The document is there, with the sections made so far.
+      reportError(err);
+    }
+    await refreshAndShowActive();
+    paneCommands.goToPane(panesRef.current.focused);
   }
 
-  async function handleOpenDocument(docId: DocumentId) {
+  /**
+   * New document: the focused pane goes to the home page, with its title field
+   * ready. Back returns to what the pane showed.
+   */
+  function handleNewDocument() {
+    const active = document.activeElement;
+    // A title being edited is saved when its field is left, which removing it skips.
+    if (active instanceof HTMLElement && active.closest(".pane")) active.blur();
+    setFollowing(null);
+    updatePanes((ws) => goHome(ws, ws.focused));
+    const paneId = panesRef.current.focused;
+    window.setTimeout(() => {
+      document
+        .querySelector<HTMLElement>(`[data-pane-id="${paneId}"] [data-home-title]`)
+        ?.focus({ preventScroll: true });
+    }, 0);
+  }
+
+  /** The last session's split, while it can still be brought back whole or in part. */
+  const splitToReopen = useMemo(() => {
+    if (!lastSession || paneIds(panes.layout).length > 1) return null;
+    const kept = keepDocuments(lastSession, (id) => documents.some((d) => d.doc_id === id));
+    return paneIds(kept.layout).length > 1 ? kept : null;
+  }, [lastSession, panes.layout, documents]);
+
+  async function handleReopenLastSession() {
+    if (!splitToReopen) return;
+    const front = focusedPane(splitToReopen).docId;
+    const docIds = openDocuments(splitToReopen);
     try {
-      await weftClient.openDocument(docId);
-      await refreshWorkspace();
+      // The focused one last: that is the one the backend treats as open.
+      for (const docId of docIds.filter((id) => id !== front)) await weftClient.openDocument(docId);
+      if (front) await weftClient.openDocument(front);
+      await refreshWorkspace({ docIds, apply: () => splitToReopen });
+      setLastSession(null);
+      paneCommands.goToPane(panesRef.current.focused);
     } catch (err) {
       reportError(err);
     }
   }
 
-  /** Renames a document; the title bar, sidebar and LAN list follow from the refresh. */
+  /** Opens a document, then changes the panes once its content is here; `false` if it failed. */
+  async function openThen(docId: DocumentId, apply: PaneChange["apply"]): Promise<boolean> {
+    try {
+      await weftClient.openDocument(docId);
+      await refreshWorkspace({ docIds: [docId], apply });
+      return true;
+    } catch (err) {
+      reportError(err);
+      return false;
+    }
+  }
+
+  async function handleOpenDocument(docId: DocumentId) {
+    const paneId = panesRef.current.focused;
+    return openThen(docId, (ws) => showDocument(ws, paneId, { docId, nodeId: null }));
+  }
+
+  /** From the home page the keyboard goes with it: the row it was on is gone. */
+  async function handleOpenFromHome(docId: DocumentId) {
+    if (await handleOpenDocument(docId)) paneCommands.goToPane(panesRef.current.focused);
+  }
+
+  /** Renames a document; the pane header, sidebar and LAN list follow from the refresh. */
   async function handleRenameDocument(docId: DocumentId, title: string) {
     await weftClient.renameDocument(docId, title);
     await refreshWorkspace();
@@ -597,9 +743,10 @@ export function App() {
   }
 
   /**
-   * Removes a document from this computer only (`FR-034`). Deleting the open
-   * document lands on the next one below, else the one above, else the empty
-   * state; focus moves to that row (or to New document when none is left).
+   * Removes a document from this computer only (`FR-034`). Panes showing it
+   * close; when that would leave none, the last one lands on the next document
+   * below, else the one above, else the home page. Focus moves to that row (or
+   * to New document when none is left).
    */
   async function handleDeleteDocument(docId: DocumentId) {
     // The neighbour is the row below in the sidebar as shown: pinned first.
@@ -607,7 +754,6 @@ export function App() {
     const shown = [...pinnedDocs, ...otherDocs];
     const index = shown.findIndex((d) => d.doc_id === docId);
     const neighbor = index === -1 ? null : (shown[index + 1] ?? shown[index - 1] ?? null);
-    const wasActive = activeDocIdRef.current === docId;
 
     deletedDocIdsRef.current.add(docId);
     try {
@@ -617,25 +763,23 @@ export function App() {
       throw err;
     }
     unpin(docId);
+    forgetVisits(docId);
 
-    for (const key of pendingEditsRef.current.keys()) {
-      if (key.startsWith(`${docId}:`) && !pendingEditsRef.current.get(key)?.inFlight) {
-        pendingEditsRef.current.delete(key);
-      }
+    for (const [key, entry] of pendingEditsRef.current) {
+      if (entry.docId === docId && !entry.inFlight) pendingEditsRef.current.delete(key);
     }
-    setExpandedByDoc((prev) => {
-      if (!(docId in prev)) return prev;
-      const next = { ...prev };
-      delete next[docId];
-      return next;
-    });
     setDeleteTarget(null);
 
     try {
-      if (wasActive && neighbor) {
-        await weftClient.openDocument(neighbor.doc_id);
-      }
-      await refreshWorkspace();
+      // Panes on other documents stay; the last one moves on to the neighbour.
+      const open = openDocuments(panesRef.current);
+      const wasOnlyOne = open.length === 1 && open[0] === docId;
+      const instead = wasOnlyOne ? (neighbor?.doc_id ?? null) : null;
+      if (instead) await weftClient.openDocument(instead);
+      await refreshWorkspace({
+        docIds: instead ? [instead] : [],
+        apply: (ws) => keepDocuments(ws, (id) => id !== docId, instead),
+      });
     } catch (err) {
       reportError(err);
     }
@@ -643,23 +787,23 @@ export function App() {
   }
 
   async function handleAddNode(
+    paneId: PaneId,
+    docId: DocumentId,
     parentId: NodeId | null,
     title: string,
     afterSibling: NodeId | null = null
   ) {
-    if (!activeDocId) return;
-    const newNodeId = await weftClient.addNode({
-      docId: activeDocId,
-      parentId,
-      title,
-      body: "",
-      afterSibling,
+    const newNodeId = await weftClient.addNode({ docId, parentId, title, body: "", afterSibling });
+    await refreshWorkspace({
+      docIds: [],
+      apply: (ws) => {
+        if (ws.panes[paneId]?.docId !== docId) return ws;
+        const selected = selectSection(ws, paneId, newNodeId);
+        return parentId
+          ? changeExpanded(selected, paneId, (expanded) => expanded.add(parentId))
+          : selected;
+      },
     });
-    if (parentId) {
-      handleSetExpandNode(parentId, true);
-    }
-    await refreshWorkspace();
-    setSelectedNodeId(newNodeId);
   }
 
   async function drainPendingBodyEdits(
@@ -719,30 +863,21 @@ export function App() {
           continue;
         }
 
-        if (activeDocIdRef.current === docId) {
-          setSnapshot((prev) => {
-            if (
-              !prev ||
-              prev.active_doc_id !== docId ||
-              !prev.projected_tree?.nodes[nodeId]
-            ) {
-              return prev;
-            }
+        if (viewsRef.current[docId]?.projected_tree.nodes[nodeId]) {
+          updateView(docId, (view) => {
+            const node = view.projected_tree.nodes[nodeId];
             return {
-              ...prev,
+              ...view,
               projected_tree: {
-                ...prev.projected_tree,
+                ...view.projected_tree,
                 has_uncommitted_ops: true,
                 nodes: {
-                  ...prev.projected_tree.nodes,
+                  ...view.projected_tree.nodes,
+                  // What weft-core now holds: plain stays plain until formatted; with
+                  // collaborators' concurrent changes merged in (`FR-044`).
                   [nodeId]: {
-                    ...prev.projected_tree.nodes[nodeId],
-                    // What weft-core now holds: plain stays plain until formatted;
-                    // with collaborators' concurrent changes merged in (`FR-044`).
-                    ...projectWrite(
-                      !!prev.projected_tree.nodes[nodeId].body_blocks,
-                      merged ?? blocksToSend
-                    ),
+                    ...node,
+                    ...projectWrite(!!node.body_blocks, merged ?? blocksToSend),
                   },
                 },
               },
@@ -764,19 +899,24 @@ export function App() {
     }
   }
 
+  /**
+   * Saves are queued per pane as well as per section: two panes can hold the
+   * same section open, and each save is merged against what its own editor
+   * started from.
+   */
   function handleEditBody(
+    paneId: PaneId,
+    docId: DocumentId,
     nodeId: NodeId,
     blocks: BodyBlock[],
     base: BodyBlock[] | null = null
   ): Promise<void> {
-    const targetDocId = activeDocId;
-    if (!targetDocId) return Promise.resolve();
-
-    cancelReconcileTimer();
-    const key = `${targetDocId}:${nodeId}`;
+    cancelReconcile(docId);
+    const key = `${paneId}:${docId}:${nodeId}`;
     let entry = pendingEditsRef.current.get(key);
     if (!entry) {
       entry = {
+        docId,
         latestSeq: 0,
         latestBlocks: blocks,
         base,
@@ -795,55 +935,51 @@ export function App() {
 
     return new Promise<void>((resolve, reject) => {
       entry.waiters.push({ seq, resolve, reject });
-      void drainPendingBodyEdits(targetDocId, nodeId, key);
+      void drainPendingBodyEdits(docId, nodeId, key);
     });
   }
 
-  async function handleRenameNode(nodeId: NodeId, title: string) {
-    const targetDocId = activeDocId;
-    if (!targetDocId) return;
-    const key = `${targetDocId}:${nodeId}`;
+  async function handleRenameNode(docId: DocumentId, nodeId: NodeId, title: string) {
+    const key = `${docId}:${nodeId}`;
     const seq = (renameSeqRef.current.get(key) ?? 0) + 1;
     renameSeqRef.current.set(key, seq);
     try {
-      await weftClient.renameNode(targetDocId, nodeId, title);
+      await weftClient.renameNode(docId, nodeId, title);
       if (
         unmountedRef.current ||
         renameSeqRef.current.get(key) !== seq ||
-        activeDocIdRef.current !== targetDocId
+        !openDocuments(panesRef.current).includes(docId)
       ) {
         return;
       }
       await refreshWorkspace();
     } catch (err) {
-      if (!deletedDocIdsRef.current.has(targetDocId)) {
+      if (!deletedDocIdsRef.current.has(docId)) {
         reportError(err);
       }
       throw err;
     }
   }
 
-  async function handleDeleteSubtree(nodeId: NodeId) {
-    if (!activeDocId) return;
+  async function handleDeleteSubtree(docId: DocumentId, nodeId: NodeId) {
     try {
-      await weftClient.deleteNodeSubtree(activeDocId, nodeId);
+      await weftClient.deleteNodeSubtree(docId, nodeId);
       await refreshWorkspace();
     } catch (err) {
       reportError(err);
     }
   }
 
-  async function handleMoveNode(nodeId: NodeId, newParent: NodeId | null) {
-    if (!activeDocId) return;
+  async function handleMoveNode(
+    paneId: PaneId,
+    docId: DocumentId,
+    nodeId: NodeId,
+    newParent: NodeId | null
+  ) {
     try {
-      await weftClient.moveNode({
-        docId: activeDocId,
-        nodeId,
-        newParent,
-        afterSibling: null,
-      });
-      if (newParent) {
-        handleSetExpandNode(newParent, true);
+      await weftClient.moveNode({ docId, nodeId, newParent, afterSibling: null });
+      if (newParent && panesRef.current.panes[paneId]?.docId === docId) {
+        updatePanes((ws) => changeExpanded(ws, paneId, (expanded) => expanded.add(newParent)));
       }
       await refreshWorkspace();
     } catch (err) {
@@ -852,126 +988,217 @@ export function App() {
   }
 
   async function handleReorderNode(
+    docId: DocumentId,
     nodeId: NodeId,
     prevSibling: NodeId | null,
     nextSibling: NodeId | null
   ) {
-    if (!activeDocId) return;
     try {
-      await weftClient.reorderNode({
-        docId: activeDocId,
-        nodeId,
-        prevSibling,
-        nextSibling,
-      });
+      await weftClient.reorderNode({ docId, nodeId, prevSibling, nextSibling });
       await refreshWorkspace();
     } catch (err) {
       reportError(err);
     }
   }
 
-  async function handleAddRationaleCheckpoint(note: string) {
-    if (!activeDocId) return;
+  async function handleAddRationaleCheckpoint(docId: DocumentId, note: string) {
     await weftClient.addRationaleCheckpoint({
-      docId: activeDocId,
-      startHeads: snapshot?.checkpoint_baseline_heads ?? null,
+      docId,
+      startHeads: viewsRef.current[docId]?.checkpoint_baseline_heads ?? null,
       endHeads: null,
       note,
     });
     await refreshWorkspace();
   }
 
-  const handleRevealNode = useCallback(
-    (nodeId: NodeId) => {
-      setSelectedNodeId(nodeId);
-      const docId = activeDocIdRef.current;
-      const tree = snapshot?.projected_tree;
-      if (!docId || !tree) return;
-
-      const ancestors = ancestorsOf(tree, nodeId);
-      if (ancestors.length > 0) {
-        setExpandedByDoc((prev) => {
-          const next = new Set(prev[docId] ?? []);
-          for (const id of ancestors) {
-            next.add(id);
-          }
-          return { ...prev, [docId]: next };
-        });
-      }
-    },
-    [snapshot?.projected_tree]
-  );
+  /** Selects a section and opens the outline down to it. */
+  function handleRevealSection(paneId: PaneId, nodeId: NodeId) {
+    updatePanes((ws) => {
+      const docId = ws.panes[paneId]?.docId;
+      const tree = docId ? viewsRef.current[docId]?.projected_tree : undefined;
+      return selectSection(ws, paneId, nodeId, tree ?? null);
+    });
+  }
 
   // ---- Live collaboration (Stage 6f) ----
 
-  const liveSync = useLiveSync(activeDocId, snapshot?.study_mode ?? null, Boolean(snapshot?.local_profile), {
-    applyTree: (docId, tree) => {
-      setSnapshot((prev) =>
-        prev && prev.active_doc_id === docId ? { ...prev, projected_tree: tree } : prev
-      );
-      setSelectedNodeId((prev) => (prev && tree.nodes[prev] ? prev : (tree.roots[0] ?? null)));
+  const liveSync = useLiveSync(
+    {
+      openDocIds,
+      focusedDocId: activeDocId,
+      studyMode: snapshot?.study_mode ?? null,
+      enabled: Boolean(snapshot?.local_profile),
     },
-    applyDigest: (docId, digest) => {
-      setSnapshot((prev) =>
-        prev && prev.active_doc_id === docId && prev.study_mode === "Review"
-          ? { ...prev, review_digest: digest }
-          : prev
-      );
-    },
-    refreshDocuments: () => {
-      void weftClient
-        .listDocuments()
-        .then((docs) => {
-          if (!unmountedRef.current) setDocuments(docs);
-        })
-        .catch(() => {});
-    },
-    refreshWorkspace: () => {
-      void refreshWorkspace().catch(() => {});
-    },
-    codeExpired: (docId, title, name) => {
-      setInvite((current) => (current?.docId === docId ? null : current));
-      // Someone already entering a code needs no telling.
-      if (joinOpen) return;
-      if (!workspaceInert) rememberReturnFocus();
-      setExpiredCode({ docId, title, name });
-    },
-    refreshEpoch: () => treeEpochRef.current,
-  });
-  liveRefreshTreeRef.current = liveSync.refreshTree;
+    {
+      applyTree: (docId, tree) => {
+        updateView(docId, (view) => ({ ...view, projected_tree: tree }));
+        updatePanes((ws) => settleDocument(ws, docId, tree));
+      },
+      applyDigest: (docId, digest) => {
+        updateView(docId, (view) => ({ ...view, review_digest: digest }));
+      },
+      refreshDocuments: () => {
+        void weftClient
+          .listDocuments()
+          .then((docs) => {
+            if (!unmountedRef.current) setDocuments(docs);
+          })
+          .catch(() => {});
+      },
+      refreshWorkspace: () => {
+        void refreshWorkspace().catch(() => {});
+      },
+      codeExpired: (docId, title, name) => {
+        setInvite((current) => (current?.docId === docId ? null : current));
+        // Someone already entering a code needs no telling.
+        if (joinOpen) return;
+        if (!workspaceInert) rememberReturnFocus();
+        setExpiredCode({ docId, title, name });
+      },
+      refreshEpoch: () => treeEpochRef.current,
+    }
+  );
+  liveRefreshTreesRef.current = liveSync.refreshTrees;
 
   // Where this user is, for the room.
   useEffect(() => {
-    localPresence.selectSection(selectedNodeId);
-  }, [selectedNodeId]);
-
-  // Following someone: go where they go (`FR-041`).
-  const followedNodeId = useLive(
-    useCallback(
-      (s) => {
-        if (!activeDocId || s.following?.docId !== activeDocId) return null;
-        const peer = peersOf(s, activeDocId).find((p) => p.peer_id === s.following?.peerId);
-        return peer?.node_id ?? null;
-      },
-      [activeDocId]
-    )
-  );
-  useEffect(() => {
-    if (followedNodeId && snapshot?.projected_tree?.nodes[followedNodeId]) {
-      handleRevealNode(followedNodeId);
-    }
-    // Only when they move, not on every outline refresh.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [followedNodeId]);
+    localPresence.selectSection(focusedPlace.selected);
+  }, [activeDocId, focusedPlace.selected]);
 
   /** Choosing a section yourself stops following. */
-  const handleSelectNode = useCallback(
-    (nodeId: NodeId) => {
-      if (nodeId !== followedNodeId) setFollowing(null);
-      setSelectedNodeId(nodeId);
-    },
-    [followedNodeId]
-  );
+  function handleSelectSection(paneId: PaneId, nodeId: NodeId) {
+    const docId = panesRef.current.panes[paneId]?.docId ?? null;
+    const followed = followedIn(liveStore.get(), docId, paneId);
+    if (followed && followed.node_id !== nodeId) setFollowing(null);
+    updatePanes((ws) => selectSection(ws, paneId, nodeId));
+  }
+
+  /** Back and Forward in the focused pane, over places that still exist. */
+  const placeExists = (place: PaneLocation) => {
+    const tree = views[place.docId]?.projected_tree;
+    return (
+      documents.some((d) => d.doc_id === place.docId) &&
+      (!tree || place.nodeId === null || Boolean(tree.nodes[place.nodeId]))
+    );
+  };
+  // The home page is no place of its own: Back from it returns to where the pane was.
+  const atHome = focused.docId === null;
+  const backStep = atHome
+    ? resume(focused.history, placeExists)
+    : step(focused.history, -1, placeExists);
+  const forwardStep = atHome ? null : step(focused.history, 1, placeExists);
+
+  function travel(target: ReturnType<typeof step>) {
+    if (!target) return;
+    const { history, place } = target;
+    const paneId = focused.id;
+    setFollowing(null);
+    if (place.docId !== focused.docId) {
+      void openThen(place.docId, (ws) => setPlaceFromHistory(ws, paneId, history, place));
+      return;
+    }
+    updatePanes((ws) => setPlaceFromHistory(ws, paneId, history, place));
+    if (place.nodeId) handleRevealSection(paneId, place.nodeId);
+  }
+
+  /** The section before or after the open one, in the order the outline has them. */
+  function goToNeighbour(delta: 1 | -1) {
+    const tree = focusedView?.projected_tree;
+    const order = tree ? outlineOrder(tree) : [];
+    if (!tree || order.length === 0) return;
+    const at = focusedPlace.selected ? order.indexOf(focusedPlace.selected) : -1;
+    const next = at === -1 ? (delta === 1 ? 0 : order.length - 1) : at + delta;
+    if (next < 0 || next >= order.length) {
+      explain(delta === 1 ? "This is the last section." : "This is the first section.");
+      return;
+    }
+    // Someone writing goes on writing: the same field has the focus in the next section.
+    const fieldId = document.activeElement?.closest("[data-section-field]")?.id;
+    setFollowing(null);
+    flushSync(() => handleRevealSection(panes.focused, order[next]));
+    if (fieldId) document.getElementById(fieldId)?.focus({ preventScroll: true });
+    announce(tree.nodes[order[next]].title);
+  }
+
+  function handleAddBelow() {
+    if (focusedPlace.selected) runEditorCommand(panes.focused, "addSibling", focusedPlace.selected);
+    else explain("Open a section first, then add one below it.");
+  }
+
+  // ---- Panes ----
+
+  const paneCommands = usePaneCommands({
+    panes,
+    panesRef,
+    updatePanes,
+    areaRef: paneAreaRef,
+    getView: (docId) => viewsRef.current[docId],
+    openThen,
+  });
+  const paneDrag = paneCommands.drag;
+
+  function commandDigest(paneId: PaneId, kind: DigestCommand["kind"]) {
+    setDigestCommand((last) => ({ paneId, kind, nonce: (last?.nonce ?? 0) + 1 }));
+  }
+
+  // Shell shortcuts. Read through a ref, so the listener is added once.
+  const shellKeysRef = useRef<(event: KeyboardEvent) => void>(() => {});
+  shellKeysRef.current = (event) => {
+    // The window's own, so it works over dialogs too. Held down, it counts once.
+    if (matchesShortcut(event, FULL_SCREEN_SHORTCUT)) {
+      event.preventDefault();
+      if (!event.repeat) void windowActions.onToggleFullScreen();
+      return;
+    }
+    if (hasBlockingModal) return;
+    const order = paneIds(panes.layout);
+    const settingsShortcuts: Array<[string, () => void]> = [
+      [SETTINGS_SHORTCUT, toggleSettings],
+      [SHORTCUTS_SHORTCUT, () => openSettings("shortcuts")],
+    ];
+    const workspaceShortcuts: Array<[string, () => void]> = [
+      [NEW_DOCUMENT_SHORTCUT, handleNewDocument],
+      [IMPORT_SHORTCUT, () => void handleImportWeft()],
+      [SIDEBAR_SHORTCUT, toggleSidebar],
+      [DIGEST_SHORTCUT, () => commandDigest(panes.focused, "toggle")],
+      [BACK_SHORTCUT, () => travel(backStep)],
+      [FORWARD_SHORTCUT, () => travel(forwardStep)],
+      // Alt+↓ opens a list that has the focus.
+      ...(event.defaultPrevented
+        ? []
+        : ([
+            [PREVIOUS_SECTION_SHORTCUT, () => goToNeighbour(-1)],
+            [NEXT_SECTION_SHORTCUT, () => goToNeighbour(1)],
+          ] as Array<[string, () => void]>)),
+      [ADD_SECTION_SHORTCUT, handleAddBelow],
+      [SPLIT_RIGHT_SHORTCUT, () => paneCommands.split(panes.focused, "right")],
+      [SPLIT_DOWN_SHORTCUT, () => paneCommands.split(panes.focused, "bottom")],
+      [CLOSE_PANE_SHORTCUT, () => paneCommands.close(panes.focused)],
+      [REOPEN_PANE_SHORTCUT, () => void paneCommands.reopen()],
+      ...(order.length > 1
+        ? order.map((id, index): [string, () => void] => [
+            `mod+${index + 1}`,
+            () => paneCommands.goToPane(id),
+          ])
+        : []),
+    ];
+    const shortcuts = settingsDialogOpen
+      ? settingsShortcuts
+      : [...settingsShortcuts, ...workspaceShortcuts];
+    const match = shortcuts.find(([keys]) => matchesShortcut(event, keys));
+    if (!match) return;
+    event.preventDefault();
+    match[1]();
+  };
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => shellKeysRef.current(event);
+    window.addEventListener("keydown", onKeyDown);
+    const unblock = blockBrowserShortcuts();
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      unblock();
+    };
+  }, []);
 
   /** Whose session the invite being shown belongs to, if not ours. */
   const invitedBy = useLive((s) => roomOf(s, invite?.docId ?? null)?.invited_by ?? null);
@@ -1041,25 +1268,16 @@ export function App() {
 
   async function handleJoined() {
     setJoinOpen(false);
-    await refreshWorkspace().catch(reportError);
+    await refreshAndShowActive().catch(reportError);
   }
 
-  // Ctrl/⌘+F: find in the open document, in place of the webview's own find bar.
-  const documentFind = useDocumentFind({
-    docId: activeDocId,
-    tree: snapshot?.projected_tree ?? null,
-    selectedNodeId,
-    enabled: !workspaceInert && activeDocId !== null,
-    onReveal: handleRevealNode,
-  });
-
   const handleInspectTombstone = useCallback(
-    (entry: DiffEntry, tombstone: TombstoneRecord | null) => {
+    (docId: DocumentId, entry: DiffEntry, tombstone: TombstoneRecord | null) => {
       modalReturnFocusRef.current =
         document.activeElement instanceof HTMLElement
           ? document.activeElement
           : null;
-      setTombstoneInspect({ entry, tombstone });
+      setTombstoneInspect({ docId, entry, tombstone });
     },
     []
   );
@@ -1081,53 +1299,28 @@ export function App() {
     setLanSyncOpen(true);
   }, []);
 
-  const handleSetBranchExpanded = useCallback(
-    (rootId: NodeId | null, expanded: boolean) => {
-      const docId = activeDocIdRef.current;
-      const tree = snapshot?.projected_tree;
-      if (!docId || !tree) return;
-      const branchIds = collectBranchIds(tree, rootId);
-      setExpandedByDoc((prev) => {
-        const next = new Set(prev[docId] ?? []);
+  function handleSetBranchExpanded(paneId: PaneId, rootId: NodeId | null, expanded: boolean) {
+    updatePanes((ws) => {
+      const docId = ws.panes[paneId]?.docId;
+      const tree = docId ? viewsRef.current[docId]?.projected_tree : undefined;
+      if (!tree) return ws;
+      return changeExpanded(ws, paneId, (open) => {
         if (expanded) {
-          for (const id of branchIds) next.add(id);
+          for (const id of collectBranchIds(tree, rootId)) open.add(id);
         } else if (rootId) {
-          for (const id of collectSubtreeIds(tree, rootId)) next.delete(id);
+          for (const id of collectSubtreeIds(tree, rootId)) open.delete(id);
         } else {
-          next.clear();
+          open.clear();
         }
-        return { ...prev, [docId]: next };
       });
-    },
-    [snapshot?.projected_tree]
-  );
+    });
+  }
 
-  const runEditorCommand = useCallback(
-    (kind: EditorCommandKind, nodeId: NodeId) => {
-      setSelectedNodeId(nodeId);
-      editorCommandSeqRef.current += 1;
-      setEditorCommand({ kind, nodeId, nonce: editorCommandSeqRef.current });
-    },
-    []
-  );
-
-  const handleEditorCommandHandled = useCallback((nonce: number) => {
-    setEditorCommand((current) => (current?.nonce === nonce ? null : current));
-  }, []);
-
-  const sectionMenuActions: SectionMenuActions = {
-    openSection: (nodeId) => handleRevealNode(nodeId),
-    runEditorCommand,
-    reorder: (nodeId, direction) => {
-      const tree = snapshot?.projected_tree;
-      if (!tree) return;
-      const neighbors = reorderNeighbors(tree, nodeId, direction);
-      if (!neighbors) return;
-      void handleReorderNode(nodeId, neighbors.prevSibling, neighbors.nextSibling);
-    },
-    moveToTopLevel: (nodeId) => void handleMoveNode(nodeId, null),
-    setBranchExpanded: handleSetBranchExpanded,
-  };
+  function runEditorCommand(paneId: PaneId, kind: EditorCommandKind, nodeId: NodeId) {
+    updatePanes((ws) => selectSection(ws, paneId, nodeId));
+    editorCommandSeqRef.current += 1;
+    setEditorCommand({ paneId, kind, nodeId, nonce: editorCommandSeqRef.current });
+  }
 
   async function handleMarkReviewed(docId: DocumentId, targetHeads: string[]) {
     await weftClient.markReviewed(docId, targetHeads);
@@ -1165,80 +1358,72 @@ export function App() {
       const path = await weftClient.pickImportPath();
       if (!path) return;
       await weftClient.importWeftArchive(path);
-      await refreshWorkspace();
+      await refreshAndShowActive();
     } catch (err) {
       reportError(err);
     }
   }
 
-  async function handleMinimizeWindow() {
-    try {
-      await weftClient.minimizeWindow();
-    } catch (err) {
-      reportError(err);
-    }
-  }
+  const paneActions: PaneActions = useStableActions({
+    focusPane: (paneId) => updatePanes((ws) => focusPane(ws, paneId)),
+    closePane: paneCommands.close,
+    getPaneMenu: paneCommands.menu,
+    dragPane: (paneId, event) => {
+      const { docId } = panesRef.current.panes[paneId];
+      const title = documents.find((d) => d.doc_id === docId)?.title ?? "Home";
+      paneDrag.begin(event, { kind: "pane", paneId, title });
+    },
+    // A header along the window's top edge stands in for its title bar.
+    getHeaderMenu: (paneId) => {
+      const { docId } = panesRef.current.panes[paneId];
+      return docId || paneIds(panesRef.current.layout).length > 1
+        ? [...paneCommands.menu(paneId), { kind: "separator", id: "sep-window" }, ...getWindowMenu()]
+        : getWindowMenu();
+    },
+    setDigestOpen: (paneId, open) => updatePanes((ws) => setDigestOpen(ws, paneId, open)),
+    setDigestWidth: setDrawerWidth,
+    selectSection: handleSelectSection,
+    revealSection: handleRevealSection,
+    setBranchExpanded: handleSetBranchExpanded,
+    runEditorCommand,
+    editorCommandHandled: (nonce) =>
+      setEditorCommand((current) => (current?.nonce === nonce ? null : current)),
+    addNode: handleAddNode,
+    editBody: handleEditBody,
+    renameNode: handleRenameNode,
+    deleteSubtree: handleDeleteSubtree,
+    moveNode: handleMoveNode,
+    reorderNode: handleReorderNode,
+    addCheckpoint: handleAddRationaleCheckpoint,
+    inspectTombstone: handleInspectTombstone,
+    markReviewed: handleMarkReviewed,
+    refreshDigest: handleRefreshDigest,
+    goLive: (docId) => void handleGoLive(docId),
+    showInvite: (docId) => void handleShowInvite(docId),
+    stopLive: (docId) => void handleStopLive(docId),
+  });
 
-  async function handleToggleMaximizeWindow() {
-    try {
-      const nextMaximized = await weftClient.toggleMaximizeWindow();
-      if (!unmountedRef.current) {
-        setIsMaximized(nextMaximized);
-      }
-    } catch (err) {
-      reportError(err);
-    }
-  }
-
-  async function handleCloseWindow() {
-    try {
-      await weftClient.closeWindow();
-    } catch (err) {
-      reportError(err);
-    }
-  }
-
-  const showRightDrawer = studyMode === "Review";
-  const gridClassName = showRightDrawer
-    ? drawerCollapsed
-      ? "workspace-grid workspace-grid--drawer-collapsed"
-      : "workspace-grid workspace-grid--with-drawer"
-    : "workspace-grid";
+  const paneCount = paneIds(panes.layout).length;
 
   return (
     <ContextMenuProvider>
-    <div className="app-shell">
-      <TitleBar
-        activeDocTitle={activeDocSummary?.title ?? null}
-        settingsOpen={settingsOpen}
-        onToggleSettings={toggleSettings}
-        onOpenLanSync={handleOpenLanSync}
-        liveControl={
-          <LiveTitleControl
-            docId={activeDocId}
-            canGoLive={Boolean(snapshot?.local_profile && activeDocId)}
-            onGoLive={(docId) => void handleGoLive(docId)}
-            onShowInvite={(docId) => void handleShowInvite(docId)}
-            onStopLive={(docId) => void handleStopLive(docId)}
-          />
-        }
-        isMaximized={isMaximized}
-        onMinimize={handleMinimizeWindow}
-        onToggleMaximize={handleToggleMaximizeWindow}
-        onClose={handleCloseWindow}
-        inert={workspaceInert}
-      />
+    <WindowDragProvider value={!windowActions.isFullScreen}>
+    <div
+      className="app-shell"
+      data-platform={isMacPlatform() ? "macos" : undefined}
+      data-full-screen={windowActions.isFullScreen ? "" : undefined}
+    >
+      <WindowControls {...windowActions} inert={workspaceInert} />
 
       <Presence value={settingsDialogOpen}>
         {() => (
           <SettingsDialog
+            page={settingsPage}
             onClose={() => setSettingsOpen(false)}
             returnFocusTo={settingsReturnFocusRef.current}
             themePreference={themePreference}
-            resolvedTheme={resolvedTheme}
             onChangeTheme={handleChangeTheme}
             preferences={preferences}
-            resolvedPreferences={resolvedPreferences}
             onChangePreferences={updatePreferences}
             studyMode={studyMode}
             onChangeStudyMode={handleChangeStudyMode}
@@ -1258,26 +1443,11 @@ export function App() {
       />
 
       <TruncationTooltip />
-
-      {errorBanner && (
-        <div className="workspace-alert" role="alert" inert={workspaceInert}>
-          <div className="workspace-alert-body">
-            <AlertCircle size={16} aria-hidden="true" />
-            <span>{errorBanner.message}</span>
-          </div>
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="Dismiss alert"
-            onClick={() => setErrorBanner(null)}
-          >
-            <X size={14} aria-hidden="true" />
-          </button>
-        </div>
-      )}
+      <LiveAnnouncer />
 
       <div
-        className={gridClassName}
+        className="workspace-grid"
+        data-sidebar={sidebarCollapsed ? "collapsed" : undefined}
         inert={workspaceInert}
         style={
           {
@@ -1287,21 +1457,47 @@ export function App() {
         }
       >
         <WorkspaceSidebar
+          collapsed={sidebarCollapsed}
+          onToggleCollapsed={toggleSidebar}
+          canGoBack={backStep !== null}
+          canGoForward={forwardStep !== null}
+          onGoBack={() => travel(backStep)}
+          onGoForward={() => travel(forwardStep)}
+          localProfile={snapshot?.local_profile ?? null}
+          settingsOpen={settingsOpen}
+          onToggleSettings={toggleSettings}
+          getWindowMenu={getWindowMenu}
           documents={documents}
           pinnedDocIds={pinnedDocIds}
           onTogglePin={togglePin}
           activeDocId={activeDocId}
-          projectedTree={snapshot?.projected_tree ?? null}
-          selectedNodeId={selectedNodeId}
-          expandedNodeIds={activeExpandedSet}
-          onToggleExpandNode={handleToggleExpandNode}
-          onSetExpandNode={handleSetExpandNode}
-          onSelectNode={handleSelectNode}
-          onCreateDocument={handleCreateDocument}
-          onOpenDocument={handleOpenDocument}
+          projectedTree={focusedView?.projected_tree ?? null}
+          selectedNodeId={focusedPlace.selected}
+          expandedNodeIds={focusedPlace.expanded}
+          onToggleExpandNode={(nodeId) =>
+            updatePanes((ws) =>
+              changeExpanded(ws, focused.id, (expanded) => {
+                if (!expanded.delete(nodeId)) expanded.add(nodeId);
+              })
+            )
+          }
+          onSetExpandNode={(nodeId, open) =>
+            updatePanes((ws) =>
+              changeExpanded(ws, focused.id, (expanded) => {
+                if (open) expanded.add(nodeId);
+                else expanded.delete(nodeId);
+              })
+            )
+          }
+          onSelectNode={(nodeId) => handleSelectSection(focused.id, nodeId)}
+          atHome={snapshot !== null && atHome}
+          onNewDocument={handleNewDocument}
+          onOpenDocument={(docId) => void handleOpenDocument(docId)}
           onRenameDocument={handleRenameDocument}
           onRequestDeleteDocument={handleRequestDeleteDocument}
-          onAddRootNode={(title) => handleAddNode(null, title)}
+          onAddRootNode={async (title) => {
+            if (activeDocId) await handleAddNode(focused.id, activeDocId, null, title);
+          }}
           onExportWeft={handleExportWeft}
           onImportWeft={handleImportWeft}
           onOpenLanSync={handleOpenLanSync}
@@ -1310,69 +1506,92 @@ export function App() {
           onShowInvite={(docId) => void handleShowInvite(docId)}
           onStopLive={(docId) => void handleStopLive(docId)}
           canGoLive={Boolean(snapshot?.local_profile)}
-          sectionMenuActions={sectionMenuActions}
+          getSplitEntry={paneCommands.openInSplitEntry}
+          onDragRow={(event, target, title) =>
+            paneDrag.begin(event, { kind: "open", target, title })
+          }
+          sectionMenuActions={{
+            ...sectionActionsFor(paneActions, focused.id, focusedView, activeDocId),
+            openInSplit: (nodeId) =>
+              paneCommands.openInSplitEntry({ docId: activeDocId ?? "", nodeId }),
+          }}
           studyMode={studyMode}
           facetsByNodeId={facetsByNodeId}
-          localListenAddr={snapshot?.local_listen_addr ?? "0.0.0.0:0"}
-          mdnsEnabled={snapshot?.mdns_enabled ?? false}
         />
 
-        <PanelResizer
-          config={SIDEBAR_PANEL}
-          width={sidebarWidth}
-          onChange={setSidebarWidth}
-          controls="workspace-sidebar"
-        />
-
-        <NodeEditor
-          key={activeDocId ?? "no-doc"}
-          docId={activeDocId}
-          docTitle={activeDocSummary?.title ?? null}
-          tree={snapshot?.projected_tree ?? null}
-          selectedNodeId={selectedNodeId}
-          checkpointBaselineHeads={snapshot?.checkpoint_baseline_heads ?? null}
-          onSelectNode={handleSelectNode}
-          onAddNode={handleAddNode}
-          onEditBody={handleEditBody}
-          onRenameNode={handleRenameNode}
-          onDeleteSubtree={handleDeleteSubtree}
-          onMoveNode={handleMoveNode}
-          onReorderNode={handleReorderNode}
-          onAddRationaleCheckpoint={handleAddRationaleCheckpoint}
-          editorCommand={editorCommand}
-          onEditorCommandHandled={handleEditorCommandHandled}
-          sectionMenuActions={sectionMenuActions}
-          onCreateDocument={handleCreateDocument}
-          onImportWeft={handleImportWeft}
-          hasDocuments={documents.length > 0}
-          find={documentFind.highlight}
-        />
-
-        <Presence value={documentFind.open}>
-          {() => <FindBar {...documentFind.barProps} />}
-        </Presence>
-
-        {showRightDrawer && (
-          <ReviewDigestPanel
-            docId={activeDocId}
-            digest={snapshot?.review_digest ?? null}
-            tree={snapshot?.projected_tree ?? null}
-            collapsed={drawerCollapsed}
-            onToggleCollapsed={() => setDrawerCollapsed((prev) => !prev)}
-            onSelectNode={handleRevealNode}
-            onInspectTombstone={handleInspectTombstone}
-            onMarkReviewed={handleMarkReviewed}
-            onRefreshDigest={handleRefreshDigest}
+        {!sidebarCollapsed && (
+          <PanelResizer
+            config={SIDEBAR_PANEL}
+            width={sidebarWidth}
+            onChange={setSidebarWidth}
+            controls="workspace-sidebar"
           />
         )}
 
-        {showRightDrawer && !drawerCollapsed && (
-          <PanelResizer
-            config={DRAWER_PANEL}
-            width={drawerWidth}
-            onChange={setDrawerWidth}
-            controls="review-drawer"
-          />
+        <PaneArea
+          areaRef={paneAreaRef}
+          layout={panes.layout}
+          onResize={(splitId, ratio) => updatePanes((ws) => resizeSplit(ws, splitId, ratio))}
+          renderPane={(id, rect) => {
+            const pane = panes.panes[id];
+            return (
+              <WorkspacePane
+                key={id}
+                pane={pane}
+                view={pane.docId ? (views[pane.docId] ?? null) : null}
+                docTitle={documents.find((d) => d.doc_id === pane.docId)?.title ?? null}
+                rect={rect}
+                split={paneCount > 1}
+                focused={id === panes.focused}
+                inert={workspaceInert}
+                studyMode={studyMode}
+                loading={snapshot === null || (pane.docId !== null && !views[pane.docId])}
+                hasProfile={Boolean(snapshot?.local_profile)}
+                home={
+                  snapshot !== null && pane.docId === null
+                    ? {
+                        displayName: snapshot.local_profile?.display_name ?? null,
+                        documents,
+                        visits,
+                        studyMode,
+                        lastSessionPanes: splitToReopen && paneIds(splitToReopen.layout).length,
+                        onReopenLastSession: handleReopenLastSession,
+                        onCreateDocument: handleCreateDocument,
+                        onOpenDocument: handleOpenFromHome,
+                        onImportWeft: handleImportWeft,
+                        onJoinLive: handleOpenJoin,
+                      }
+                    : null
+                }
+                digestWidth={drawerWidth}
+                digestCommand={digestCommand?.paneId === id ? digestCommand : null}
+                editorCommand={editorCommand?.paneId === id ? editorCommand : null}
+                lastSearch={lastSearchRef}
+                actions={paneActions}
+              />
+            );
+          }}
+        >
+          {paneDrag.source && (
+            <PaneDropLayer source={paneDrag.source} layout={panes.layout} refs={paneDrag.refs} />
+          )}
+        </PaneArea>
+
+        {errorBanner && (
+          <div className="workspace-alert" role="alert">
+            <div className="workspace-alert-body">
+              <AlertCircle size={16} aria-hidden="true" />
+              <span>{errorBanner.message}</span>
+            </div>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Dismiss alert"
+              onClick={() => setErrorBanner(null)}
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
         )}
       </div>
 
@@ -1387,8 +1606,10 @@ export function App() {
             documents={documents}
             localListenAddr={snapshot?.local_listen_addr ?? "0.0.0.0:0"}
             mdnsEnabled={snapshot?.mdns_enabled ?? false}
-            onWorkspaceChanged={refreshWorkspace}
-            onOpenDocument={handleOpenDocument}
+            onWorkspaceChanged={() => refreshWorkspace()}
+            onOpenDocument={async (docId) => {
+              await handleOpenDocument(docId);
+            }}
             returnFocusTo={modalReturnFocusRef.current}
           />
         )}
@@ -1453,8 +1674,18 @@ export function App() {
 
       <LiveNotices
         activeDocId={activeDocId}
+        openDocIds={openDocIds}
         titleOf={(docId) => documents.find((d) => d.doc_id === docId)?.title ?? null}
-        onOpenDigest={studyMode === "Review" ? () => setDrawerCollapsed(false) : undefined}
+        onOpenDigest={
+          studyMode === "Review"
+            ? (docId) => {
+                const paneId = paneShowing(panesRef.current, docId);
+                if (!paneId) return;
+                updatePanes((ws) => focusPane(ws, paneId));
+                commandDigest(paneId, "show");
+              }
+            : undefined
+        }
       />
 
       <Presence value={tombstoneInspect}>
@@ -1462,13 +1693,14 @@ export function App() {
           <TombstoneModal
             entry={inspect.entry}
             tombstone={inspect.tombstone}
-            tree={snapshot?.projected_tree ?? null}
+            tree={views[inspect.docId]?.projected_tree ?? null}
             onClose={() => setTombstoneInspect(null)}
             returnFocusTo={modalReturnFocusRef.current}
           />
         )}
       </Presence>
     </div>
+    </WindowDragProvider>
     </ContextMenuProvider>
   );
 }

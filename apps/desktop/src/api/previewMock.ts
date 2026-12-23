@@ -2,11 +2,13 @@ import { isAllowedLink } from "../links";
 import { MAX_PARENTS, plainText, projectWrite } from "../richText";
 import type {
   BodyBlock,
+  ChangedRange,
   CheckpointId,
   DiffDigest,
   DiscoveredPeer,
   DocumentId,
   DocumentSummary,
+  DocumentView,
   InvitePreview,
   LiveEvent,
   LiveOverview,
@@ -60,6 +62,39 @@ const SAMPLE_RICH_BODY: BodyBlock[] = [
     ],
   },
 ];
+
+/** A sample section a collaborator reworded and formatted, for the review digest. */
+const SAMPLE_EDITED_BODY: BodyBlock[] = [
+  {
+    type: "paragraph",
+    parents: [],
+    spans: [
+      {
+        text: "Peers exchange session-shared document catalogs and multi-round Automerge sync frames over local TCP/WebSocket connections.",
+        marks: {},
+      },
+    ],
+  },
+  { type: "paragraph", parents: [], spans: [] },
+  {
+    type: "paragraph",
+    parents: ["blockquote"],
+    spans: [
+      { text: "Interrupted transfers retain ", marks: {} },
+      { text: "partial sync state", marks: { bold: true } },
+      { text: " safely.", marks: {} },
+    ],
+  },
+];
+
+/** The sample's changed parts, found by their text. */
+function sampleRanges(parts: [text: string, kind: ChangedRange["kind"]][]): ChangedRange[] {
+  const body = plainText(SAMPLE_EDITED_BODY);
+  return parts.map(([text, kind]) => {
+    const start = body.indexOf(text);
+    return { start, end: kind === "removed" ? start : start + text.length, kind };
+  });
+}
 
 /** The checks `weft_core::rich_text::normalize_blocks` makes, with the app's messages. */
 function checkBlocks(blocks: BodyBlock[]): void {
@@ -200,7 +235,8 @@ function createDefaultPreviewState(): PreviewState {
               raw_parent_id: nOverview,
               order_key: "b0",
               title: "1.2 Direct LAN WebSocket Sync",
-              body: "Peers exchange session-shared document catalogs and multi-round Automerge sync frames over local TCP/WebSocket connections.\n\nInterrupted transfers retain partial sync state safely.",
+              body: plainText(SAMPLE_EDITED_BODY),
+              body_blocks: SAMPLE_EDITED_BODY,
               children: [],
               rescued: false,
               cycle_broken: false,
@@ -314,6 +350,25 @@ function createDefaultPreviewState(): PreviewState {
                     before_excerpt: "Peers exchange sync frames over TCP.",
                     after_excerpt:
                       "Peers exchange session-shared document catalogs and multi-round Automerge sync frames over local TCP/WebSocket connections.",
+                    formatting_changed: true,
+                    format_changes: [
+                      {
+                        text: "Interrupted transfers retain partial sync state safely.",
+                        added: {},
+                        removed: {},
+                        block: {
+                          from: { type: "paragraph", parents: [] },
+                          to: { type: "paragraph", parents: ["blockquote"] },
+                        },
+                      },
+                      { text: "partial sync state", added: { bold: true }, removed: {} },
+                    ],
+                    changed_ranges: sampleRanges([
+                      ["session-shared document catalogs and multi-round Automerge", "text"],
+                      ["local TCP/WebSocket connections", "text"],
+                      ["Interrupted transfers retain partial sync state safely.", "format"],
+                    ]),
+                    body_length: plainText(SAMPLE_EDITED_BODY).length,
                   },
                 },
                 {
@@ -700,6 +755,17 @@ export const previewMock = {
       Object.assign(node, projectWrite(!!node.body_blocks, blocks));
     }
     return null;
+  },
+
+  async getDocumentView(docId: DocumentId): Promise<DocumentView> {
+    const tree = await previewMock.getProjectedTree(docId);
+    const digest =
+      state.profile && state.studyMode === "Review" ? (state.digests[docId] ?? null) : null;
+    return {
+      projected_tree: tree,
+      review_digest: digest ? structuredClone(digest) : null,
+      checkpoint_baseline_heads: state.baselines[docId] ?? null,
+    };
   },
 
   async getProjectedTree(docId: DocumentId): Promise<ProjectedTree> {

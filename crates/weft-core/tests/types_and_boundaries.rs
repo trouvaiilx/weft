@@ -4,11 +4,13 @@ use std::error::Error;
 use automerge::ChangeHash;
 use uuid::Uuid;
 use weft_core::{
-    BoxFuture, CheckpointId, CheckpointRecord, ContributorInfo, DefaultRngJitter, DiffDigest,
-    DiffEntry, DocumentId, DocumentRenameEntry, DocumentSummary, InMemoryStore, JitterSource,
-    LocalProfile, LocalStore, LocalUserId, NodeId, PeerAddress, ProjectedNode, ProjectedTree,
-    ProjectionAnomaly, RationaleStatus, ReviewState, SemanticFacet, SharedDocSummary,
-    SyncRoundHandler, SyncSessionOutcome, SyncTransport, TombstoneRecord, WeftError,
+    BlockFormat, BlockFormatChange, BlockType, BoxFuture, ChangeKind, ChangedRange, CheckpointId,
+    CheckpointRecord, ContributorInfo, DefaultRngJitter, DiffDigest, DiffEntry, DocumentId,
+    DocumentRenameEntry, DocumentSummary, ExcerptCut, FormatChange, InMemoryStore, InlineMarks,
+    JitterSource, LocalProfile, LocalStore, LocalUserId, NodeId, ParentKind, PeerAddress,
+    ProjectedNode, ProjectedTree, ProjectionAnomaly, RationaleStatus, ReviewState, SemanticFacet,
+    SharedDocSummary, SyncRoundHandler, SyncSessionOutcome, SyncTransport, TombstoneRecord,
+    WeftError,
 };
 
 fn roundtrip_json<T>(value: &T) -> T
@@ -188,6 +190,38 @@ fn projected_tree_and_diff_digest_serde_roundtrip() {
             before_excerpt: "old text".to_string(),
             after_excerpt: "new text".to_string(),
             formatting_changed: true,
+            before_cut: ExcerptCut::default(),
+            after_cut: ExcerptCut {
+                start: false,
+                end: true,
+            },
+            format_changes: vec![FormatChange {
+                text: "old".to_string(),
+                cut: true,
+                added: InlineMarks {
+                    bold: true,
+                    ..InlineMarks::default()
+                },
+                removed: InlineMarks::default(),
+                block: Some(BlockFormatChange {
+                    from: BlockFormat {
+                        block_type: BlockType::Paragraph,
+                        level: None,
+                        parents: vec![],
+                    },
+                    to: BlockFormat {
+                        block_type: BlockType::Heading,
+                        level: Some(2),
+                        parents: vec![ParentKind::Blockquote],
+                    },
+                }),
+            }],
+            changed_ranges: vec![ChangedRange {
+                start: 0,
+                end: 3,
+                kind: ChangeKind::Text,
+            }],
+            body_length: 8,
         },
         SemanticFacet::Move {
             old_path: vec!["Root".to_string()],
@@ -264,6 +298,11 @@ fn projected_tree_and_diff_digest_serde_roundtrip() {
             before_excerpt: "a".into(),
             after_excerpt: "b".into(),
             formatting_changed: false,
+            before_cut: ExcerptCut::default(),
+            after_cut: ExcerptCut::default(),
+            format_changes: vec![],
+            changed_ranges: vec![],
+            body_length: 0,
         }
     );
 }

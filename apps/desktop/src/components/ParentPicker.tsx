@@ -199,7 +199,7 @@ export function ParentPicker({ id, labelId, value, options, onChange }: ParentPi
         aria-labelledby={labelId}
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-controls={listboxId}
+        aria-controls={open ? listboxId : undefined}
         aria-activedescendant={open ? optionId(activeIndex) : undefined}
         data-truncate-host=""
         onClick={() => (open ? close() : openAt(selectedIndex))}
@@ -372,7 +372,7 @@ function ParentListbox({
           <span className="parent-option-check" aria-hidden="true">
             {index === selectedIndex && <Check size={14} />}
           </span>
-          <span className="parent-option-text">{option.title}</span>
+          <span className="parent-option-text cut-text">{option.title}</span>
         </div>
       ))}
     </div>

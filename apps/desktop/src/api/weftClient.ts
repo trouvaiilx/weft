@@ -1,3 +1,4 @@
+import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -10,6 +11,7 @@ import type {
   DiscoveredPeer,
   DocumentId,
   DocumentSummary,
+  DocumentView,
   InvitePreview,
   IpcError,
   LiveEvent,
@@ -171,6 +173,11 @@ export const weftClient = {
   /** The open document's outline without a review digest: the cheap refresh after live edits. */
   getProjectedTree(docId: DocumentId): Promise<ProjectedTree> {
     return callCommand("get_projected_tree", { docId }, () => previewMock.getProjectedTree(docId));
+  },
+
+  /** What a pane shows of a document, whichever document was opened last (split view). */
+  getDocumentView(docId: DocumentId): Promise<DocumentView> {
+    return callCommand("get_document_view", { docId }, () => previewMock.getDocumentView(docId));
   },
 
   renameNode(docId: DocumentId, nodeId: NodeId, title: string): Promise<void> {
@@ -373,6 +380,11 @@ export const weftClient = {
     );
   },
 
+  /** The running app's version, from the workspace `Cargo.toml`; null in a browser. */
+  async getAppVersion(): Promise<string | null> {
+    return isTauriRuntime() ? getVersion() : null;
+  },
+
   async pickExportPath(defaultFilename: string): Promise<string | null> {
     if (!isTauriRuntime()) {
       return `${defaultFilename}.weft`;
@@ -415,6 +427,27 @@ export const weftClient = {
     return getCurrentWindow().isMaximized();
   },
 
+  async isWindowFullScreen(): Promise<boolean> {
+    if (!isTauriRuntime()) return document.fullscreenElement != null;
+    return getCurrentWindow().isFullscreen();
+  },
+
+  /** Fills the screen, or stops filling it; resolves to which it did. */
+  async toggleFullScreen(): Promise<boolean> {
+    if (!isTauriRuntime()) {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        return false;
+      }
+      await document.documentElement.requestFullscreen();
+      return true;
+    }
+    const win = getCurrentWindow();
+    const next = !(await win.isFullscreen());
+    await win.setFullscreen(next);
+    return next;
+  },
+
   async closeWindow(): Promise<void> {
     if (!isTauriRuntime()) return;
     await getCurrentWindow().close();
@@ -435,7 +468,10 @@ export const weftClient = {
   },
 
   async onWindowResized(callback: () => void): Promise<() => void> {
-    if (!isTauriRuntime()) return () => {};
+    if (!isTauriRuntime()) {
+      document.addEventListener("fullscreenchange", callback);
+      return () => document.removeEventListener("fullscreenchange", callback);
+    }
     return getCurrentWindow().onResized(() => {
       callback();
     });

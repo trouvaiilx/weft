@@ -93,24 +93,27 @@ export function isMacPlatform(): boolean {
   return IS_MAC;
 }
 
-/** "mod+shift+z" -> "Ctrl+Shift+Z" on Windows and Linux, "⇧⌘Z" on macOS. */
-export function formatShortcut(keys: string): string {
+/** The keys of a shortcut as the platform labels them: "mod+shift+z" -> Ctrl, Shift, Z or ⇧, ⌘, Z. */
+export function shortcutKeys(keys: string): string[] {
   const parts = keys.split("+");
   const key = parts.pop() ?? "";
   const label = key.length === 1 ? key.toUpperCase() : key;
   if (IS_MAC) {
-    const keyGlyphs: Record<string, string> = { Backspace: "⌫" };
+    const keyGlyphs: Record<string, string> = { Backspace: "⌫", Enter: "↩" };
     const glyphs: Record<string, string> = { mod: "⌘", shift: "⇧", alt: "⌥", ctrl: "⌃" };
     const order = ["ctrl", "alt", "shift", "mod"];
-    return (
-      order
-        .filter((m) => parts.includes(m))
-        .map((m) => glyphs[m])
-        .join("") + (keyGlyphs[key] ?? label)
-    );
+    return [
+      ...order.filter((m) => parts.includes(m)).map((m) => glyphs[m]),
+      keyGlyphs[key] ?? label,
+    ];
   }
   const names: Record<string, string> = { mod: "Ctrl", shift: "Shift", alt: "Alt", ctrl: "Ctrl" };
-  return [...parts.map((m) => names[m] ?? m), label].join("+");
+  return [...parts.map((m) => names[m] ?? m), label];
+}
+
+/** "mod+shift+z" -> "Ctrl+Shift+Z" on Windows and Linux, "⇧⌘Z" on macOS. */
+export function formatShortcut(keys: string): string {
+  return shortcutKeys(keys).join(IS_MAC ? "" : "+");
 }
 
 /** "mod+shift+z" -> "Control+Shift+Z" (or "Meta+Shift+Z" on macOS) for aria-keyshortcuts. */
@@ -123,7 +126,14 @@ export function ariaShortcut(keys: string): string {
     shift: "Shift",
     alt: "Alt",
   };
-  return [...parts.map((m) => names[m] ?? m), key.length === 1 ? key.toUpperCase() : key].join("+");
+  const keyNames: Record<string, string> = {
+    "←": "ArrowLeft",
+    "→": "ArrowRight",
+    "↑": "ArrowUp",
+    "↓": "ArrowDown",
+  };
+  const name = keyNames[key] ?? (key.length === 1 ? key.toUpperCase() : key);
+  return [...parts.map((m) => names[m] ?? m), name].join("+");
 }
 
 /**
@@ -392,7 +402,7 @@ function MenuSurface({
             {entry.description ? (
               <span className="context-menu-text">
                 <span
-                  className="context-menu-label-text"
+                  className="context-menu-label-text cut-text"
                   style={entry.fontFamily ? { fontFamily: entry.fontFamily } : undefined}
                 >
                   {entry.label}
@@ -401,7 +411,7 @@ function MenuSurface({
               </span>
             ) : (
               <span
-                className="context-menu-text"
+                className="context-menu-text cut-text"
                 style={entry.fontFamily ? { fontFamily: entry.fontFamily } : undefined}
               >
                 {entry.label}
@@ -421,7 +431,7 @@ function MenuSurface({
 
 /**
  * Owns the single app menu. Every right-click in the window lands here: a
- * component that handled it (rows, cards, the title bar) has already called
+ * component that handled it (rows, cards, pane headers) has already called
  * openMenu and prevented the default; text fields get an edit menu; selected
  * text gets Copy; anywhere else the browser menu is suppressed, because
  * Back, Reload and Print mean nothing inside a desktop app.

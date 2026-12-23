@@ -23,10 +23,12 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
+import { usePaneId } from "../panes/paneDom";
 import type { DocumentId, MemberStatus, PeerPresence } from "../types/ipc";
 import { firstName, initials, isIdle, pathLabel, peerStyle } from "./identity";
 import {
   dismissNotice,
+  followedIn,
   peersOf,
   roomOf,
   samePresence,
@@ -92,7 +94,7 @@ function AvatarStack({ members, presence }: { members: MemberStatus[]; presence:
   );
 }
 
-// ---- Title bar -------------------------------------------------------------------------------
+// ---- Pane header -----------------------------------------------------------------------------
 
 interface LiveTitleControlProps {
   docId: DocumentId | null;
@@ -136,13 +138,14 @@ export function LiveTitleControl({
     return (
       <button
         type="button"
-        className="titlebar-action-btn live-go-btn"
+        className="header-btn live-go-btn"
+        aria-label="Go live"
         disabled={!canGoLive}
-        title="Edit this document together in real time, on this network or over the internet"
+        data-tooltip="Edit this document together in real time"
         onClick={() => onGoLive(docId)}
       >
         <Radio size={14} aria-hidden="true" />
-        <span>Go live</span>
+        <span className="pane-label">Go live</span>
       </button>
     );
   }
@@ -159,10 +162,10 @@ export function LiveTitleControl({
       <button
         ref={buttonRef}
         type="button"
-        className="titlebar-action-btn live-presence-btn"
+        className="header-btn live-presence-btn"
         data-focus-anchor="live"
         aria-label={label}
-        title={label}
+        data-tooltip={label}
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-controls={open ? panelId : undefined}
@@ -180,7 +183,7 @@ export function LiveTitleControl({
           </span>
         )}
         {room.queued_changes > 0 && (
-          <span className="live-queued-pip" aria-hidden="true" title="Edits waiting to send" />
+          <span className="live-queued-pip" aria-hidden="true" data-tooltip="Edits waiting to send" />
         )}
       </button>
       {open && (
@@ -225,7 +228,8 @@ function CollaboratorsPanel({
 }) {
   const room = useLive(useCallback((s) => roomOf(s, docId), [docId]));
   const presence = useLive(useCallback((s) => peersOf(s, docId), [docId]), samePresence);
-  const following = useLive((s) => (s.following?.docId === docId ? s.following.peerId : null));
+  const paneId = usePaneId();
+  const following = useLive((s) => followedIn(s, docId, paneId)?.peer_id ?? null);
   const now = useIdleNow(presence.map((p) => p.active_at_ms));
   const panelRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ top: number; right: number } | null>(null);
@@ -323,13 +327,13 @@ function CollaboratorsPanel({
                   className="btn btn-ghost btn-sm live-follow-btn"
                   aria-pressed={isFollowed}
                   disabled={!here?.node_id && !isFollowed}
-                  title={
+                  data-tooltip={
                     isFollowed
                       ? `Stop following ${firstName(member.name)}`
                       : `Go where ${firstName(member.name)} is, and stay with them`
                   }
                   onClick={() =>
-                    setFollowing(isFollowed ? null : { docId, peerId: member.peer_id })
+                    setFollowing(isFollowed ? null : { docId, peerId: member.peer_id, paneId })
                   }
                 >
                   {isFollowed ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
@@ -379,7 +383,7 @@ export function LiveDocMark({ docId }: { docId: DocumentId }) {
   return (
     <span
       className="doc-live-mark"
-      title={count === 0 ? "Live" : `Live with ${count} ${count === 1 ? "other person" : "other people"}`}
+      data-tooltip={count === 0 ? "Live" : `Live with ${count} ${count === 1 ? "other person" : "other people"}`}
     >
       <span className="live-dot" aria-hidden="true" />
       <span className="sr-only">Live</span>
@@ -396,7 +400,7 @@ export function OutlinePeers({ peers }: { peers: OutlinePresence[] }) {
   return (
     <span
       className="outline-peers"
-      title={`${names.join(", ")} ${peers.length === 1 ? "is" : "are"} here`}
+      data-tooltip={`${names.join(", ")} ${peers.length === 1 ? "is" : "are"} here`}
     >
       <span className="sr-only">{names.join(", ")} here</span>
       {shown.map((peer) => (
@@ -421,14 +425,14 @@ export function OutlinePeers({ peers }: { peers: OutlinePresence[] }) {
 
 /** "Following Noor" above the editor, with a way out (`FR-041`). */
 export function FollowBanner({ docId }: { docId: DocumentId }) {
+  const paneId = usePaneId();
   const followed = useLive(
     useCallback(
       (s) => {
-        if (s.following?.docId !== docId) return null;
-        const peer = peersOf(s, docId).find((p) => p.peer_id === s.following?.peerId);
+        const peer = followedIn(s, docId, paneId);
         return peer ? { name: peer.name, actorHex: peer.actor_hex } : null;
       },
-      [docId]
+      [docId, paneId]
     ),
     (a, b) => a?.name === b?.name && a?.actorHex === b?.actorHex
   );
@@ -585,7 +589,7 @@ function NoticeItem({
       text = (
         <>
           <strong>{name}</strong> saved a checkpoint
-          {notice.activity.note ? <span className="live-notice-note">“{notice.activity.note}”</span> : null}
+          {notice.activity.note ? <span className="live-notice-note cut-lines">“{notice.activity.note}”</span> : null}
         </>
       );
   }
@@ -626,13 +630,15 @@ function NoticeItem({
 /** Joined, left, reconnecting, new-code and checkpoint notices, bottom right (`FR-043`). */
 export function LiveNotices({
   activeDocId,
+  openDocIds,
   titleOf,
   onOpenDigest,
 }: {
   activeDocId: DocumentId | null;
+  openDocIds: readonly DocumentId[];
   titleOf: (docId: DocumentId) => string | null;
-  /** Shown on checkpoint notices for the open document in Review mode. */
-  onOpenDigest?: () => void;
+  /** Shown on checkpoint notices for documents on screen in Review mode. */
+  onOpenDigest?: (docId: DocumentId) => void;
 }) {
   const notices = useLive((s) => s.notices);
   return (
@@ -642,7 +648,11 @@ export function LiveNotices({
           key={notice.id}
           notice={notice}
           docTitle={notice.docId === activeDocId ? null : titleOf(notice.docId)}
-          onOpenDigest={notice.docId === activeDocId ? onOpenDigest : undefined}
+          onOpenDigest={
+            onOpenDigest && openDocIds.includes(notice.docId)
+              ? () => onOpenDigest(notice.docId)
+              : undefined
+          }
         />
       ))}
     </ol>

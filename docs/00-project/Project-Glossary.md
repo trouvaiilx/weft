@@ -2,7 +2,7 @@
 title: Project Glossary
 status: Confirmed
 created: 2026-12-09
-updated: 2026-12-22
+updated: 2026-12-23
 tags:
   - weft
   - stage-0
@@ -40,7 +40,7 @@ Canonical definitions for technical, CRDT, and review-layer terms used across th
 | **Change Digest** | `Proposed` | The user-facing, attributed summary generated from a semantic diff and Automerge change metadata, presenting *what* changed, *who* changed it, and any *optional author rationale note* supplied for that edit batch. |
 | **Silent-Merge Mode** | `Proposed` | The conventional baseline study mode in Weft's desktop UI where the same tree editor and on-demand LAN sync run with the review digest panel hidden, allowing remote changes to merge silently for controlled usability comparison (`OBJ-6`). |
 | **Post-Merge Catch-Up Review** | `Proposed` | Weft's synchronization-and-review workflow in which incoming peer changes converge immediately into the local CRDT replica while remaining flagged as unreviewed relative to `last_seen_heads` until inspected and marked reviewed. |
-| **Local-First** | `Confirmed` | Software architecture where primary data lives durably on the user's own device, full editing works offline, and network synchronization enhances collaboration without requiring cloud ownership. |
+| **Local-First** | `Confirmed` | Software architecture where primary data lives durably on the user's own device, full editing works offline, and network synchronization enhances collaboration without requiring cloud ownership. This is what Weft calls itself to the people who use it (`2026-12-23`); offline-first, in the formal title, names one part of it. |
 | **Tauri** | `Confirmed` | A cross-platform desktop application framework combining a Rust backend process with a native OS webview frontend, used in Weft to isolate `weft-core` from the UI layer (`OBJ-2`). |
 | **ProseMirror** | `Confirmed` | An open-source (MIT) toolkit for rich-text editors in the browser: a schema-checked document model, transactions as steps, decorations and plugins over a `contenteditable` view (`SRC-29`). Weft's section body editor is built on it from Stage 6e ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]). |
 | **TipTap** | `Confirmed` | An open-source (MIT) framework of extensions and React bindings over ProseMirror (`SRC-30`). Weft uses its core, React, StarterKit and Link extensions for the section body; it never stores the document itself. |

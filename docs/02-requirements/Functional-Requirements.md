@@ -25,13 +25,14 @@ related:
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
   - "[[ADR-0011-Live-Collaboration-over-iroh]]"
+  - "[[ADR-0012-Split-View-Panes]]"
 ---
 
 # Functional Requirements
 
 > **Status:** `Proposed` (Contains `Approved` requirements directly mandated by [[Project-Charter]] / [[Project-Outline-Reference]] and `[User decision]` rules in [[2026-12-09-weft-design]]—with zero `OQ-*`, `[Agent call]`, or `Proposed` dependencies—alongside `Proposed` requirements whose mechanisms or dependencies rely on `[Agent call]` choices, Stage 3 ADRs `OQ-01`..`OQ-08`, or `Proposed` upstream requirements.)
 
-This specification defines 46 atomic, testable functional requirements (`FR-001`..`FR-046`) organized across ten cohesive groups. Detailed actor-goal flows (`UC-001`..`UC-051`) reside in [[Use-Case-Catalogue]], and observable verification steps (`AC-001`..`AC-032`, `AC-045`..`AC-061`) reside in [[Acceptance-Criteria]]. Group 8 (`FR-033`, `FR-034`) was added in Stage 6d (`2026-12-17`) by user decision ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]); Group 9 (`FR-035`, `FR-036`) and the `FR-006` amendment were added in Stage 6e (`2026-12-21`) by user decision ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]); Group 10 (`FR-037`..`FR-046`) was added in Stage 6f (`2026-12-21`) by user decision ([[ADR-0011-Live-Collaboration-over-iroh]]). Explicit scope exclusions are documented in [[Requirements-Overview]] and [[Scope-and-Boundaries]].
+This specification defines 52 atomic, testable functional requirements (`FR-001`..`FR-052`) organized across eleven cohesive groups. Detailed actor-goal flows (`UC-001`..`UC-054`) reside in [[Use-Case-Catalogue]], and observable verification steps (`AC-001`..`AC-032`, `AC-045`..`AC-061`, `AC-065`..`AC-070`) reside in [[Acceptance-Criteria]]. Group 8 (`FR-033`, `FR-034`) was added in Stage 6d (`2026-12-17`) by user decision ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]); Group 9 (`FR-035`, `FR-036`) and the `FR-006` amendment were added in Stage 6e (`2026-12-21`) by user decision ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]); Group 10 (`FR-037`..`FR-046`) was added in Stage 6f (`2026-12-21`) by user decision ([[ADR-0011-Live-Collaboration-over-iroh]]); Group 11 (`FR-047`..`FR-052`) was added with the interface overhaul (`2026-12-22`) at the user's request ([[ADR-0012-Split-View-Panes]]); `FR-048`..`FR-052` and the amendments of `FR-029`, `FR-034`, `FR-036` and `FR-047` followed from the user's review of it the same day ([[Development-Log]] §8.12). Explicit scope exclusions are documented in [[Requirements-Overview]] and [[Scope-and-Boundaries]].
 
 ---
 
@@ -312,7 +313,7 @@ This specification defines 46 atomic, testable functional requirements (`FR-001`
 
 ### FR-029: Digest-to-Node Navigation and Tombstoned Context Inspection
 
-- **Statement:** The system shall allow the local user (`ACT-1`) to select any change entry in the review digest to focus and reveal the affected node in the current document tree, or—when the target node is tombstoned (`deleted = true`)—open an inspection view showing preserved pre-deletion `title`, `body`, prior parent path, and deletion metadata.
+- **Statement:** The system shall allow the local user (`ACT-1`) to select any change entry in the review digest to focus and reveal the affected node in the current document tree, or—when the target node is tombstoned (`deleted = true`)—open an inspection view showing preserved pre-deletion `title`, `body`, prior parent path, and deletion metadata. Opening an entry to read its details shall not move the editor; an action of its own, **Go to section**, does (amended `2026-12-22`; the marks it leaves are `FR-048`).
 - **Rationale / Source:** Connects review awareness directly to document context including deleted subtrees (`OBJ-4`, [[2026-12-09-weft-design]] §5.4 & §5.6, `[SRC-13]`).
 - **MoSCoW Priority:** `Must` — Essential usability link between change digest and document tree (Release Tier: `MVP`).
 - **Acceptance Criteria:** `AC-029`
@@ -365,7 +366,7 @@ This specification defines 46 atomic, testable functional requirements (`FR-001`
 
 ### FR-034: Delete a Document from This Computer Only
 
-- **Statement:** The system shall allow the local user (`ACT-1`), after an explicit confirmation naming the document, to delete a document from the local workspace only: the system first stops sharing it in the current LAN session and resolves any pending auto-commit, then removes its Automerge bytes, private `last_seen_heads` and every per-peer `sync_state` so that an interruption at any point leaves the document either fully present or fully absent; peers keep their copies, no sync message is sent, and a later explicit sync from a peer that still shares the document re-downloads it as a fresh join. However old the copy is that comes back, by sync, live join or import, the document keeps syncing with everyone after it is edited here (amended `2026-12-22`).
+- **Statement:** The system shall allow the local user (`ACT-1`), after an explicit confirmation naming the document, to delete a document from the local workspace only: the system first stops sharing it in the current LAN session and resolves any pending auto-commit, then removes its Automerge bytes, private `last_seen_heads` and every per-peer `sync_state` so that an interruption at any point leaves the document either fully present or fully absent; peers keep their copies, no sync message is sent, and a later explicit sync from a peer that still shares the document re-downloads it as a fresh join. However old the copy is that comes back, by sync, live join or import, the document keeps syncing with everyone after it is edited here (amended `2026-12-22`). The button that confirms this delete, and the one that confirms deleting a section (`FR-008`), shall act only after the pointer has rested on it, or keyboard focus has stayed on it, for one second, shall show that time passing, shall start over when left, and shall never delete without a press (amended `2026-12-22`).
 - **Rationale / Source:** User decision of `2026-12-17` ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]): local-first ownership of one's own workspace without affecting collaborators (`OBJ-3`, `OBJ-4`, [[ADR-0005-Local-Persistence-and-Crash-Recovery]]).
 - **MoSCoW Priority:** `Should` — Expected desktop affordance completing the document lifecycle; not part of the Stage 7 evaluation surface (Release Tier: `MVP`).
 - **Acceptance Criteria:** `AC-047`
@@ -387,7 +388,7 @@ This specification defines 46 atomic, testable functional requirements (`FR-001`
 
 ### FR-036: Report Formatting Changes in the Review Digest as Part of `edit`
 
-- **Statement:** The system shall report a change to a node body's formatting in the catch-up review digest as part of that node's `edit` entry, flagged "Formatting changed" whenever text present both at `last_seen_heads` and at `target_heads` has different marks or a different enclosing block, attributed and filtered with the same rules as text edits (`FR-025`, `FR-028`), with plain-text excerpts and the five semantic categories unchanged.
+- **Statement:** The system shall report a change to a node body's formatting in the catch-up review digest as part of that node's `edit` entry, flagged "Formatting changed" whenever text present both at `last_seen_heads` and at `target_heads` has different marks or a different enclosing block, attributed and filtered with the same rules as text edits (`FR-025`, `FR-028`), with plain-text excerpts and the five semantic categories unchanged. The entry shall also list each formatting change: the text it applies to, the inline formats that text gained or lost, and the kind of block it was and is (amended `2026-12-22`).
 - **Rationale / Source:** User decision of `2026-12-21` ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §5): reviewers learn of formatting changes without a sixth category, keeping the diff taxonomy and corpus scoring of [[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]] intact (`OBJ-4`).
 - **MoSCoW Priority:** `Should` — Completes the review of `FR-035` changes (Release Tier: `MVP`).
 - **Acceptance Criteria:** `AC-051`
@@ -486,4 +487,62 @@ This specification defines 46 atomic, testable functional requirements (`FR-001`
 - **MoSCoW Priority:** `Should` — Lifecycle of `FR-037` (Release Tier: `MVP`).
 - **Acceptance Criteria:** `AC-061`
 - **Dependencies & Related Use Cases:** Dependencies: `FR-012`, `FR-034`, `FR-037`, `FR-038` | Related UCs: `UC-050`
+- **Status:** `Proposed`
+
+---
+
+## Group 11: Workspace (`FR-047`..`FR-052`)
+
+### FR-047: Split View with up to Four Independent Panes
+
+- **Statement:** The system shall let the user show one to four editor panes at once, side by side, stacked or nested, created by dragging a document, section or pane onto a side of a pane, by **Open in Split View** in a document's or section's menu, or by keyboard; each pane shall keep its own document, section, outline expansion, scroll position and history and, in `Review`, its own digest of the document it shows, while one digest width applies to every pane; an edit in one pane shall appear in every other pane on that document; panes shall be resizable, movable and closable by pointer and by keyboard without discarding unsaved text or remounting other editors; the system shall refuse a split beyond four panes or below a pane's minimum size and say why; it shall keep the panes for the next start, where the home page offers to reopen several of them (`FR-052`; amended `2026-12-22`, originally *"restore the panes at the next start"*); and it shall never commit or change a document merely because it is on screen. Panes shall be the same in `Review` and `SilentMerge` except for the digest (`FR-031`).
+- **Rationale / Source:** Interface overhaul requested by the user on `2026-12-22` ([[2026-12-22-ui-overhaul-split-view]], [[ADR-0012-Split-View-Panes]]): comparing sections, or reading one document while writing another, meant switching back and forth.
+- **MoSCoW Priority:** `Should` — A single pane covers the core slice (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-065`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-003`, `FR-004`, `FR-025`, `FR-031`, `FR-039` | Related UCs: `UC-052`
+- **Status:** `Proposed`
+
+### FR-048: Changes Marked in the Section
+
+- **Statement:** The system shall, when the user goes to a section from its digest entry in `Review`, mark in the section what changed since `last_seen_heads`: new text, text formatted differently, places where text was removed, a new title and a new parent, each kind told apart by more than colour and named in a key; the marks shall never become part of the document or its undo history, shall not be drawn over a body other than the one they were computed for, and shall go away when the user hides them, writes in the section, leaves it or marks the changes reviewed.
+- **Rationale / Source:** User request of `2026-12-22`: **Go to section** opened the section without showing what in it had changed. Where the text changed is computed in `weft-core` by character identity (`NFR-008`, [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §5).
+- **MoSCoW Priority:** `Should` — Completes `FR-029`; the digest entry alone already states the change (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-066`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-027`, `FR-029`, `FR-030`, `FR-036` | Related UCs: `UC-030`, `UC-042`
+- **Status:** `Proposed`
+
+### FR-049: Full Screen and Finding Again
+
+- **Statement:** The system shall let the user fill the screen with the window and leave it again with one shortcut (`F11`; `⌃⌘F` on macOS) or from the window's menu, hiding the minimize, maximize and close buttons meanwhile and saying how to leave; and shall go to the next or previous match of the last search (`Ctrl+G`, `Ctrl+Shift+G`; `F3`, `Shift+F3`) whether or not the find bar is open, in whichever pane is in use.
+- **Rationale / Source:** User request of `2026-12-22`.
+- **MoSCoW Priority:** `Could` — Convenience; the window can be maximized and the find bar has its own buttons (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-067`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-003`, `FR-047` | Related UCs: `UC-054`
+- **Status:** `Proposed`
+
+### FR-050: No Browser Shortcuts in the App Window
+
+- **Statement:** The system shall not let the webview's own shortcuts act in the app window: its downloads page, its find, printing, saving the page, viewing the source, reloading, and opening the developer tools; shortcuts for writing, copying, pasting, undoing and zooming, and Weft's own, shall keep working.
+- **Rationale / Source:** User request of `2026-12-22`: `Ctrl+J`, `Ctrl+G` and `Ctrl+Shift+I` opened parts of the browser inside the app; a reload also discards what the window holds.
+- **MoSCoW Priority:** `Should` — Prevents leaving the app's interface by a slip of the hand (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-068`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-049` | Related UCs: `UC-054`
+- **Status:** `Proposed`
+
+### FR-051: Keyboard Shortcuts That Can Be Looked Up
+
+- **Statement:** The system shall list every keyboard shortcut on one page of Settings, opened by a shortcut of its own (`Ctrl+/`), searchable by what a shortcut does, by the names of its keys and by pressing them, without running a shortcut that is being looked up; and shall offer shortcuts for a new document (`Ctrl+N`), importing a `.weft` file (`Ctrl+O`), the previous and next section (`Alt+↑`, `Alt+↓`) and a new section below the open one (`Ctrl+Shift+Enter`).
+- **Rationale / Source:** User request of `2026-12-22`.
+- **MoSCoW Priority:** `Could` — Everything a shortcut does is also in a menu or a button (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-069`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-001`, `FR-003`, `FR-005`, `FR-031` | Related UCs: `UC-054`
+- **Status:** `Proposed`
+
+### FR-052: Home Page
+
+- **Statement:** The system shall open on a home page, and show it in the pane in use when the user chooses New document, that greets the user by the time of day on this computer and their name; creates a document from a name, optionally with a set of empty sections; imports a `.weft` file; joins a live document; reopens the panes of the last session when there were several; and lists the documents opened last on this computer. It shall create nothing until a name is given, shall keep only document ids and times for that list, and shall be the same in `Review` and `SilentMerge` except for the unreviewed count (`FR-031`, `NFR-012`).
+- **Rationale / Source:** User request of `2026-12-22`: New document opened a small form in the sidebar while the pane still showed the document before, and the app started without a place to begin from.
+- **MoSCoW Priority:** `Should` — The way into every document, though the sidebar alone also leads to them (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-070`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-001`, `FR-002`, `FR-005`, `FR-031`, `FR-038`, `FR-047` | Related UCs: `UC-001`, `UC-002`, `UC-053`
 - **Status:** `Proposed`
