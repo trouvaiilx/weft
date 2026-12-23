@@ -2,7 +2,7 @@
 title: Stage 6 Implementation Development Log
 status: Active
 created: 2026-12-10
-updated: 2026-12-22
+updated: 2026-12-23
 tags:
   - weft
   - stage-6
@@ -43,6 +43,7 @@ related:
   - "[[Diff-Accuracy-Evaluation]]"
   - "[[Performance-Evaluation]]"
   - "[[Evaluation-Results]]"
+  - "[[Versioning]]"
   - "[[Milestones-and-Roadmap]]"
   - "[[ADR-0011-Live-Collaboration-over-iroh]]"
   - "[[2026-12-21-stage-6f-live-collaboration]]"
@@ -451,6 +452,23 @@ On `ui-overhaul-split-view`, after §8.11, not pushed. The user tried the overha
 
 **Baseline:** unchanged, `55b2468`, until a new one is recorded on the user's word.
 
+### 8.13 Create, About and One Version (`2026-12-23`)
+
+On `ui-overhaul-split-view`, after §8.12. The user asked for smaller things after trying the home page.
+
+| Commit | Scope |
+|---|---|
+| `266726c` | **The home page's button says `Create`.** An arrow in a circle read as sending a message to a chatbot. **No teal on fields that open focused:** the name field there and the search fields in Settings (Keyboard shortcuts included) only darken their edge; other fields keep the halo. **The delete dialog's button** says `Export to .weft`. |
+| `cb9ae80` | **One version for the codebase,** in the root `Cargo.toml`, now `0.2.0` ([[Versioning]]); it used to be written in six places. `CHANGELOG.md` says what each version brought. **About** describes a local-first app and shows the running app's version. |
+
+**Is Weft local-first, offline or hybrid?** Local-first, which already covers working offline: the document on this computer is the original, editing never waits for a network, and LAN Sync and live editing carry copies between computers when the user chooses to share. "Hybrid" was left out. It usually means an app built with web technology, or one whose documents live partly in a cloud; the second is not true of Weft. The project's formal title keeps "Offline-First", as approved ([[Project-Outline-Reference]]).
+
+**Found while checking.** Two frontend tests failed once while the Rust checks ran beside them, and pass on a quiet computer. Both were races in the tests, not faults in the app: one read a pin from storage before it was saved, the other gave a caret `150 ms` before it counts as idle.
+
+**Gates (`2026-12-23`, `Confirmed`):** at `cb9ae80`, `cargo fmt --all -- --check` exit `0`; `cargo clippy --workspace --all-targets --locked -- -D warnings` exit `0`; `cargo test --workspace --locked` exit `0`, `196` passed, `0` failed; `typecheck` exit `0`; every frontend test file `226` passed, `0` failed (`+3`); `vite build` exit `0`. The debug build of `weft-desktop.exe` reports file and product version `0.2.0`. Tried in the browser preview in both themes; not run: the desktop window.
+
+**Baseline:** unchanged, `55b2468`.
+
 ---
 
 ## 9. Pending Work Beyond Stage 6d (Stage 7)
@@ -459,7 +477,7 @@ On `ui-overhaul-split-view`, after §8.11, not pushed. The user tried the overha
 
 - **Live collaboration (Stage 6f, §8.6):** built before Stage 7 by user decision (`2026-12-21`) and committed as `7669ccf`, followed by the visible Join button `55b2468` (§8.7), the frozen baseline. The user's first test with another person led to the fixes in §8.8, the crash hazard found then is fixed in §8.9, and the same fault after a delete in §8.10; all three need a new recorded baseline. The manual two-computer check is still to be run in full.
 
-- **Interface overhaul and split view (§8.11, §8.12):** on `ui-overhaul-split-view`, for the user to try and merge. The desktop window is still to be checked, on Windows and on macOS, and it needs a new recorded baseline.
+- **Interface overhaul and split view (§8.11 to §8.13):** on `ui-overhaul-split-view`, for the user to try and merge. The desktop window is still to be checked, on Windows and on macOS, and it needs a new recorded baseline.
 
 - **Document rename & delete:** moved ahead of Stage 7 by user decision (`2026-12-17`) and built as Stage 6d (§7), which re-recorded the frozen Stage 6 code baseline as `86b547b`. Stage 7 starts only after the user says everything is polished.
 

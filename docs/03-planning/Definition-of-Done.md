@@ -2,7 +2,7 @@
 title: Definition of Done
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-22
+updated: 2026-12-23
 tags:
   - weft
   - stage-4
@@ -63,6 +63,7 @@ No work package in [[Work-Breakdown-Structure]] or milestone in [[Milestones-and
 - [ ] **Offline-Safe Live Tests (`NFR-013`, Stage 6f):** Live collaboration tests run on loopback with relays disabled, so the test gate never needs internet access; cross-network behaviour is checked manually and recorded in [[Development-Log]].
 - [ ] **Crash-Safe Persistence (`NFR-004`, `AC-014`):** Atomic temp-write, `sync_all()`, Windows-safe rename retries, and strict flush order (`doc.automerge` before `sync_states/<peer>.bin`) verified against simulated mid-write faults.
 - [ ] **Git Hygiene:** Clean incremental commit with passing verification commands recorded; build artifacts excluded by `.gitignore`.
+- [ ] **Version:** A pull request that changes the app raises the version once, as [[Versioning]] says, and adds to `CHANGELOG.md`.
 
 ---
 
