@@ -20,7 +20,7 @@ Underneath is an offline-first, review-oriented synchronization layer built in R
 - `apps/desktop`: the desktop app; a React + Vite frontend in `src/` and the Tauri v2 shell in `src-tauri/` (crate `weft-desktop`).
 - `docs/`: the Obsidian vault (requirements, architecture, plans, logs).
 - `samples/`: documents for trying the app.
-- `.github/`: the checks that run on every pull request.
+- `.github/`: the checks that run on every pull request, and the forms for issues and pull requests.
 
 ## Running the Desktop App
 
@@ -134,6 +134,10 @@ The same checks run on GitHub for every pull request and on `main` (`.github/wor
 Weft is Copyright 2026 The Weft Authors, under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). You may use, change and share it for any noncommercial purpose, including study, teaching and research; whoever gets a copy from you must get the license and its `Required Notice` line too. Commercial use needs separate permission. Because of that limit, Weft is source-available rather than open source. What you write in Weft is yours; the license covers the app, not your documents.
 
 The bundled fonts keep their own license, the SIL Open Font License 1.1, which has no such limit: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), or **Settings → About** in the app.
+
+## Taking Part
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to report a fault or propose a change, [SECURITY.md](SECURITY.md) how to report a security problem, and the [Code of Conduct](CODE_OF_CONDUCT.md) how we treat each other.
 
 ## Key Documentation
 

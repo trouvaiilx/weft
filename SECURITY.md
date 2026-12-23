@@ -1,0 +1,25 @@
+# Security
+
+## Supported versions
+
+Only the latest version on `main` gets fixes.
+
+## Reporting a problem
+
+Please don't describe a security problem in a public issue.
+
+- Use **Report a vulnerability** on the repository's [Security tab](https://github.com/trouvaiilx/weft/security).
+- If that button is not there, [open an issue](https://github.com/trouvaiilx/weft/issues/new) that says only that you have a security report. A maintainer will reply with a private way to send it.
+
+Say which version you have (**Settings → About**), what an attacker can do, and how to see it happen. This is a student project without a guaranteed response time, but reports are read.
+
+## What to expect from Weft
+
+Some limits are known and written down in [Known Limitations](docs/06-implementation/Known-Limitations.md):
+
+- **LAN Sync is neither encrypted nor authenticated.** Anyone on the same network can read what is being synced, and can fetch a document while it is shared. Use it on networks you trust.
+- **An invite code is the key to a live document.** Anyone who has it can join and edit until you choose **New invite…**. Live connections are encrypted, also when they pass through a relay; the relay sees IP addresses.
+- **Names are not proof of identity.** People choose their own display name.
+- **Documents are not encrypted on disk.** They are as safe as your computer account.
+
+A way around one of these limits that makes it worse than described is worth reporting.
