@@ -27,6 +27,7 @@ related:
   - "[[Data-Model]]"
   - "[[Synchronization-Design]]"
   - "[[Review-and-Semantic-Diff-Design]]"
+  - "[[ADR-0013-Clashing-Edits]]"
   - "[[Identity-and-Attribution]]"
   - "[[Persistence-and-Transport]]"
   - "[[ADR-0002-Flat-Node-Map-and-Fractional-Indexing]]"
@@ -487,6 +488,33 @@ On `license-and-repo-files`, which continues `ui-overhaul-split-view`. The repos
 
 **Baseline:** unchanged, `55b2468`.
 
+### 8.15 Clashing Edits (`2026-12-23`)
+
+On `clashing-edits`, cut from `main` at `7532129`; one commit per phase, not pushed. The user asked whether an algorithm or language processing could merge changes to words, numbers and punctuation with more care than character by character. The answer was plain rules that find the places and a person who decides, which the user approved ([[ADR-0013-Clashing-Edits]], [[Scope-and-Boundaries]] §3.3).
+
+| Commit | Scope |
+|---|---|
+| `9c3e4e4` | **Finding:** `weft-core` reads from the history where changes met without having seen each other, compares them word by word, and adds `clashes` to each digest entry (`clash/`, `words.rs`). |
+| `170d76e` | **Whole words while live:** the three-way merge of a body save no longer mixes the letters of two words or numbers. |
+| `1015024` | **Settling:** `settle_clash` writes the version a person chose and notes on the section that this clash is over. Category I (`SC-I01`..`SC-I08`) and a property test in `weft-eval`. |
+| `bfcd4f7` | **In the app:** `Needs a choice` on the digest row, and in it every version with its author and one button. |
+| `d72899a` | **A kept version is written in one piece,** found while writing this up, see below. |
+
+**Decided while building.**
+
+- *Clashes are not stored.* They follow from the history, so every copy finds the same ones, and there is nothing to keep in step between computers.
+- *A note says that a clash is settled.* The random test settled a clash with a choice that left the words as they were, and the question came back. The text alone cannot say that someone has decided.
+- *No recommended version.* Every version has the same button. Weft does not know which is right, and a highlighted one would say that it does.
+- *`Review` only.* Clashes are part of the digest. `SilentMerge` holds the same text and says nothing, as in the study design ([[Usability-Study-Plan]]).
+
+**Faults found while building.** Two list items added at one place were taken for a clash. "It" changed to "meet" and to "$45" was called a number. Long live sessions made the digest slow (`780 ms` after `300` keystrokes by each of two people), until meetings in sentences far apart were skipped; it is about `38 ms` now, `12 ms` without the clash check. In a live merge, removing a sentence while the other person changed a number in it left a stray digit behind. And two people who kept the same version before syncing got `115` for `15`, or one sentence back as three questions. The words still double then, since both people typed them, but as a whole and with one question ([[Known-Limitations]] §22).
+
+**Diff accuracy:** `diff_accuracy_eval` (`SC-A01`..`SC-I08`, `41` scenarios): `Micro-F1=1.0000 (TP=81, FP=0, FN=0)`; `Conflict-Flag F1=1.0000 (TP=25, FP=0, FN=0, TN=41)`; `126/126` auxiliary oracles. As before, this shows that the code follows its rules on authored scenarios, not how it does on other people's documents ([[Known-Limitations]] §7).
+
+**Gates (`2026-12-23`, `Confirmed`):** at `d72899a` with the version raised to `0.3.0`, `cargo fmt --all -- --check` exit `0`; `cargo clippy --workspace --all-targets --locked -- -D warnings` exit `0`; every test of the workspace `234` passed, `0` failed; no Tauri, Tokio or network crate in `weft-core`; `typecheck` exit `0`; every frontend test file `235` passed, `0` failed; `vite build` exit `0`. The random settle test also passed `3` runs of `200` cases. Tried in the browser preview in both themes and in a narrow window. Not run: the desktop window, and two real computers.
+
+**Baseline:** unchanged, `55b2468`. This changes `weft-core` and the digest, so Stage 7 needs a new one.
+
 ---
 
 ## 9. Pending Work Beyond Stage 6d (Stage 7)
@@ -495,7 +523,9 @@ On `license-and-repo-files`, which continues `ui-overhaul-split-view`. The repos
 
 - **Live collaboration (Stage 6f, §8.6):** built before Stage 7 by user decision (`2026-12-21`) and committed as `7669ccf`, followed by the visible Join button `55b2468` (§8.7), the frozen baseline. The user's first test with another person led to the fixes in §8.8, the crash hazard found then is fixed in §8.9, and the same fault after a delete in §8.10; all three need a new recorded baseline. The manual two-computer check is still to be run in full.
 
-- **Interface overhaul and split view (§8.11 to §8.14):** on `ui-overhaul-split-view`, for the user to try and merge. The desktop window is still to be checked, on Windows and on macOS, and it needs a new recorded baseline.
+- **Interface overhaul and split view (§8.11 to §8.14):** merged into `main` (PR #13, `7532129`). The desktop window is still to be checked, on Windows and on macOS, and it needs a new recorded baseline.
+
+- **Clashing edits (§8.15):** on `clashing-edits`, for the user to try and merge. It needs a new recorded baseline, which should be taken once for everything since `55b2468`.
 
 - **Document rename & delete:** moved ahead of Stage 7 by user decision (`2026-12-17`) and built as Stage 6d (§7), which re-recorded the frozen Stage 6 code baseline as `86b547b`. Stage 7 starts only after the user says everything is polished.
 

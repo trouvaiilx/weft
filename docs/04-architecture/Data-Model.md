@@ -2,7 +2,7 @@
 title: Data Model
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-21
+updated: 2026-12-23
 tags:
   - weft
   - stage-3
@@ -100,6 +100,7 @@ Each node is represented by a single `ObjType::Map` entry whose UUID key (`NodeI
 | `deleted` | `ScalarValue::Boolean` | `false` | `add_node`, `delete_node_subtree` | Tombstone flag (`FR-008`). Once set to `true`, preserved `parent_id`, `title`, and `body` stay readable in `TombstoneRecord`. |
 | `move_seq` | `ScalarValue::Uint` (`u64`) | `max(nodes[*].move_seq) + 1` (or `1` if empty) | `add_node`, `move_node` | Lamport logical clock governing deterministic cycle breaking (`ADR-0003`). Not updated on sibling-only `reorder_node`. |
 | `move_actor` | `ScalarValue::Str` | Local `actor_id_hex` | `add_node`, `move_node` | Lowercase hex `ActorId` tie-breaker when concurrent `move_seq` values match (`ADR-0003`). |
+| `settled:<clash id>` | `ScalarValue::Boolean` | Absent | `settle_clash` (`2026-12-23`) | One per clash someone settled in this section (`FR-054`); always `true`. Only the clash check reads it: it changes nothing in the projection, is not reported in the digest, and older builds ignore it ([[ADR-0013-Clashing-Edits]] §5). |
 
 ### 1.4 `ActorProfile` & `CheckpointRecord` Schemas
 
@@ -324,3 +325,7 @@ Helper logic for `rescue_ancestor` and `forms_cycle`:
 ## Amendment (2026-12-21, Stage 6f): Live Collaboration Adds No Schema
 
 Live collaboration ([[ADR-0011-Live-Collaboration-over-iroh]]) adds no field to the document root, `NodeRecord`, `ActorProfile` or `CheckpointRecord`. Presence (carets, selections, typing), room membership and invite secrets live only in memory and in the local `live/` folder ([[Persistence-and-Transport]] §7). Body carets are carried as Automerge cursors into the existing body `Text` and resolved locally; they are never written. The base-aware body write (`merge_body_blocks`) produces an ordinary `edit_node_body_blocks` write, so the stored marks and block markers are unchanged.
+
+## Amendment (2026-12-23): Settled Clashes
+
+Clashes themselves are derived from the history with the digest and never stored. What is stored is that someone settled one: `nodes.<id>["settled:<clash id>"] = true`, beside the ordinary body write that holds the chosen words. The id is a 64-bit FNV-1a hash, as 16 hex digits, of the clash's kind, the element ids of its characters and the texts of its versions, so every copy computes the same one, and two people who settle one clash write the same field. The fields are never removed; each takes about 40 bytes before compression.

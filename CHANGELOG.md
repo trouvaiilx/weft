@@ -2,6 +2,19 @@
 
 What changed in Weft, for the people who use it. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/); [Versioning](docs/06-implementation/Versioning.md) says how they are chosen. How each change was built and checked is in the [Development Log](docs/06-implementation/Development-Log.md).
 
+## [0.3.0] - 2026-12-23
+
+Documents, `.weft` files, LAN Sync and live sessions work with 0.2.0. Copies of Weft before 0.3.0 do not ask about clashing words.
+
+### Added
+
+- The review shows where several people changed the same words at once, with each person's version and who wrote it. Keep one, or both where that makes sense. Until now `10` changed to `15` by one person and `20` by another could become `25` without a word.
+- It also asks when a "not" came or went in a sentence that someone else changed too.
+
+### Fixed
+
+- When two people replace the same word while live, both words stay whole instead of being mixed letter by letter.
+
 ## [0.2.0] - 2026-12-23
 
 Documents, `.weft` files, LAN Sync and live sessions work with 0.1.0.

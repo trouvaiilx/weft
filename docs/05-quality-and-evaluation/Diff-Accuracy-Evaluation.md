@@ -2,7 +2,7 @@
 title: Diff Accuracy Evaluation Protocol
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-21
+updated: 2026-12-23
 tags:
   - weft
   - stage-5
@@ -21,6 +21,7 @@ related:
   - "[[ADR-0004-Rationale-Batch-Metadata-Schema]]"
   - "[[ADR-0007-Semantic-Diff-and-Compound-Conflict-Scoring]]"
   - "[[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]"
+  - "[[ADR-0013-Clashing-Edits]]"
   - "[[Risk-Register]]"
   - "[[Test-Strategy]]"
   - "[[Evaluation-Results]]"
@@ -38,7 +39,7 @@ This protocol satisfies `OBJ-5`, `FR-027`, `FR-028`, `NFR-006`, and `AC-038` (`T
 
 ```mermaid
 flowchart LR
-  CORP["Authored Ground-Truth Corpus (Categories A-F with Expected Labels G)"] --> RUN["Replay Multi-Replica Scripted Edits and Sync in weft-eval"]
+  CORP["Authored Ground-Truth Corpus (Categories A-I with Expected Labels G)"] --> RUN["Replay Multi-Replica Scripted Edits and Sync in weft-eval"]
   RUN --> DIG["Run WeftDocument::compute_digest(last_seen, target, local_actors)"]
   DIG --> PRED["Extract Predicted Set P of (NodeId, FacetLabel) and Conflict Flags"]
   CORP --> CMP["Multi-Label Set Comparison (TP, FP, FN) and Payload Oracles"]
@@ -50,9 +51,9 @@ flowchart LR
 
 ---
 
-## 2. Authored Ground-Truth Corpus Design (`Categories A–H`)
+## 2. Authored Ground-Truth Corpus Design (`Categories A–I`)
 
-The `diff_accuracy_runner` corpus spans seven deterministic scenario categories covering isolated primitives, compound sequential edits, concurrent multi-author collisions, move cycles, delete-vs-child rescues, attribution/rationale metadata, and (Stage 6d) document-level renames:
+The `diff_accuracy_runner` corpus spans nine deterministic scenario categories (`41` scenarios) covering isolated primitives, compound sequential edits, concurrent multi-author collisions, move cycles, delete-vs-child rescues, attribution/rationale metadata, (Stage 6d) document-level renames, (Stage 6e) formatting, and (`2026-12-23`) clashing edits:
 
 | Category & Scenario IDs | Authored Operation Pattern | Ground-Truth Expectations (`G`, Conflict Flag & Aux Oracles) | Linked Reqs / ADRs |
 |---|---|---|---|
@@ -64,6 +65,7 @@ The `diff_accuracy_runner` corpus spans seven deterministic scenario categories 
 | **F. Rationale & Actor Attribution Edge Cases (`SC-F01`..`SC-F04`)** | (1) Checkpoint spanning subset of nodes (`(start..end] ∩ Δ`); (2) Commits with no checkpoint; (3) Commits from unmapped `ActorId` (including opaque `Change::author()`); (4) Two distinct `ActorId`s sharing `"Sam"`. | Provided rationale attaches strictly to touched nodes (`RationaleStatus::Provided`); untouched nodes & non-checkpointed edits emit `RationaleStatus::NotProvided`; unmapped actor emits `"Unknown actor (<short-id>)"`; duplicate `"Sam"` entries both include `short_id`. | `FR-026`, `FR-028`, `NFR-007`, `ADR-0004`, `ADR-0006` |
 | **G. Document-Level Renames (`SC-G01`..`SC-G04`, Stage 6d)** | (1) Remote peer renames the document once (after the reviewer's own earlier rename); (2) Peer C renames concurrently with Peer A's pre-join renames and Peer A's title wins LWW (`T_before == T_after`); (3) Remote peer renames and reverts within one window; (4) Remote peer renames the document and edits a section under one rationale checkpoint. | `(Document, Rename)` for every scenario plus `(N1, Edit)` in (4); document conflict flag `false` for (1) and (4), `true` for (2) and (3); aux oracles check old/new titles, contributor labels, `NotProvided`/`Provided` rationale on the document entry, that the reviewer's own rename is excluded, and that a title change adds no section entry. (2) is tagged ambiguity category 1 and (3) category 4. | `FR-033`, `FR-025`, `FR-026`, `FR-028`, `ADR-0009` |
 | **H. Formatting Changes (`SC-H01`..`SC-H05`, Stage 6e)** | (1) Remote peer bolds a word in one rich section and types a new bold sentence in another; (2) a paragraph becomes a heading in one section and a list item is indented in another; (3) a text edit and a formatting change in one section in one window; (4) two remote peers format different words of one section concurrently; (5) remote peer formats a plain section for the first time. | `(N, Edit)` for every edited section and no other label; conflict flag `true` only for (4) (two contributors); aux oracles check `formatting_changed` (`true` for the bolded word, the heading, the indent, (3), (4) and (5); `false` for the new bold sentence), equal plain excerpts for formatting-only edits ((1) and (5)), contributor labels, and that both formats survive the merge in (4). | `FR-036`, `FR-035`, `FR-025`, `FR-027`, `FR-028`, `ADR-0010` §5 |
+| **I. Clashing Edits (`SC-I01`..`SC-I08`, `2026-12-23`)** | Two peers change one section without hearing from each other and a third person reviews it: (1) one number changed two ways; (2) one word changed two ways; (3) the same misspelling corrected by both; (4) two different marks at one place; (5) a sentence one removes and the other extends; (6) a "not" beside another addition; (7) changes that fit together (different words, different letters of one word, a new sentence); (8) a clash that one peer settled before the review. | `(N, Edit)` and conflict flag `true` for every scenario, as for any section two people edited; aux oracles check the merged text, the kind, the words before and now and the versions of each clash, both contributor labels, that (7) raises none, and that (8) is not raised again and holds the chosen word. | `FR-053`, `FR-054`, `ADR-0013` |
 
 ---
 
@@ -74,7 +76,7 @@ For each scenario $s$ in the corpus (evaluated over remote/conflicted nodes afte
 1. **Ground-Truth & Predicted Label Sets:**
    Let $\mathcal{L} = \{\text{Add}, \text{Delete}, \text{Rename}, \text{Edit}, \text{Move}, \text{Rescued}, \text{CycleResolved}\}$.
    - Scoring targets are sections and, since Stage 6d, the document itself: $T = \text{NodeId} \cup \{\text{Document}\}$.
-   - Ground-truth set: $G_s \subseteq T \times \mathcal{L}$ (Categories A–F and H use node targets only; Category G adds $(\text{Document}, \text{Rename})$).
+   - Ground-truth set: $G_s \subseteq T \times \mathcal{L}$ (Categories A–F, H and I use node targets only; Category G adds $(\text{Document}, \text{Rename})$).
    - Predicted set from `DiffDigest`:
      $$P_s = \{ (e.\text{node\_id}, \text{tag}(f)) \mid e \in \text{digest.entries}, f \in e.\text{facets} \} \cup \{ (\text{Document}, \text{Rename}) \mid \text{digest.document\_rename} \neq \text{None} \}$$
 2. **Exact-Match Set Counts (Summed Across Corpus for Micro-Averaging):**
@@ -85,7 +87,7 @@ For each scenario $s$ in the corpus (evaluated over remote/conflicted nodes afte
 4. **Per-Class Breakdown & Auxiliary Oracles:**
    - Compute per-label `TP`, `FP`, `FN`, `Precision`, `Recall`, and `F1` independently for each of the 7 `SemanticFacet` classes in $\mathcal{L}$.
    - Compute **Conflict-Flag Binary Precision / Recall / F1** comparing predicted `e.is_compound_or_conflict` (and `document_rename.is_conflict` for the document target) against ground-truth conflict labels across all candidate targets in the corpus.
-   - Verify auxiliary payload assertions (`Move` `old_path`/`new_path` strings, `Rename` `old_title`/`new_title`, `ContributorInfo` labels, `RationaleStatus`, and zero leaked `N_solo` nodes) as hard boolean oracle pass counts alongside the F1 table.
+   - Verify auxiliary payload assertions (`Move` `old_path`/`new_path` strings, `Rename` `old_title`/`new_title`, `ContributorInfo` labels, `RationaleStatus`, the words, versions and kinds of Category I clashes, and zero leaked `N_solo` nodes) as hard boolean oracle pass counts alongside the F1 table.
 
 ---
 

@@ -2,7 +2,7 @@
 title: Functional Requirements
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-22
+updated: 2026-12-23
 tags:
   - weft
   - stage-2
@@ -26,13 +26,14 @@ related:
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
   - "[[ADR-0011-Live-Collaboration-over-iroh]]"
   - "[[ADR-0012-Split-View-Panes]]"
+  - "[[ADR-0013-Clashing-Edits]]"
 ---
 
 # Functional Requirements
 
 > **Status:** `Proposed` (Contains `Approved` requirements directly mandated by [[Project-Charter]] / [[Project-Outline-Reference]] and `[User decision]` rules in [[2026-12-09-weft-design]]—with zero `OQ-*`, `[Agent call]`, or `Proposed` dependencies—alongside `Proposed` requirements whose mechanisms or dependencies rely on `[Agent call]` choices, Stage 3 ADRs `OQ-01`..`OQ-08`, or `Proposed` upstream requirements.)
 
-This specification defines 52 atomic, testable functional requirements (`FR-001`..`FR-052`) organized across eleven cohesive groups. Detailed actor-goal flows (`UC-001`..`UC-054`) reside in [[Use-Case-Catalogue]], and observable verification steps (`AC-001`..`AC-032`, `AC-045`..`AC-061`, `AC-065`..`AC-070`) reside in [[Acceptance-Criteria]]. Group 8 (`FR-033`, `FR-034`) was added in Stage 6d (`2026-12-17`) by user decision ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]); Group 9 (`FR-035`, `FR-036`) and the `FR-006` amendment were added in Stage 6e (`2026-12-21`) by user decision ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]); Group 10 (`FR-037`..`FR-046`) was added in Stage 6f (`2026-12-21`) by user decision ([[ADR-0011-Live-Collaboration-over-iroh]]); Group 11 (`FR-047`..`FR-052`) was added with the interface overhaul (`2026-12-22`) at the user's request ([[ADR-0012-Split-View-Panes]]); `FR-048`..`FR-052` and the amendments of `FR-029`, `FR-034`, `FR-036` and `FR-047` followed from the user's review of it the same day ([[Development-Log]] §8.12). Explicit scope exclusions are documented in [[Requirements-Overview]] and [[Scope-and-Boundaries]].
+This specification defines 54 atomic, testable functional requirements (`FR-001`..`FR-054`) organized across twelve cohesive groups. Detailed actor-goal flows (`UC-001`..`UC-055`) reside in [[Use-Case-Catalogue]], and observable verification steps (`AC-001`..`AC-032`, `AC-045`..`AC-061`, `AC-065`..`AC-072`) reside in [[Acceptance-Criteria]]. Group 8 (`FR-033`, `FR-034`) was added in Stage 6d (`2026-12-17`) by user decision ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]); Group 9 (`FR-035`, `FR-036`) and the `FR-006` amendment were added in Stage 6e (`2026-12-21`) by user decision ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]); Group 10 (`FR-037`..`FR-046`) was added in Stage 6f (`2026-12-21`) by user decision ([[ADR-0011-Live-Collaboration-over-iroh]]); Group 11 (`FR-047`..`FR-052`) was added with the interface overhaul (`2026-12-22`) at the user's request ([[ADR-0012-Split-View-Panes]]); `FR-048`..`FR-052` and the amendments of `FR-029`, `FR-034`, `FR-036` and `FR-047` followed from the user's review of it the same day ([[Development-Log]] §8.12); Group 12 (`FR-053`, `FR-054`) was added on `2026-12-23` by user decision ([[ADR-0013-Clashing-Edits]]). Explicit scope exclusions are documented in [[Requirements-Overview]] and [[Scope-and-Boundaries]].
 
 ---
 
@@ -464,7 +465,7 @@ This specification defines 52 atomic, testable functional requirements (`FR-001`
 
 ### FR-044: Base-Aware Section Body Writes
 
-- **Statement:** The system shall save a section body together with the body the editor's content was derived from, merge the user's change and any change that reached the document since that base (from any collaborator, live or by on-demand sync) so that neither is lost, return the merged body when it differs from the one sent, and show it in the editor once the user's own save has settled.
+- **Statement:** The system shall save a section body together with the body the editor's content was derived from, merge the user's change and any change that reached the document since that base (from any collaborator, live or by on-demand sync) so that neither is lost, keep a word or number that both replaced as two whole words rather than a mixture of their letters (added `2026-12-23`), return the merged body when it differs from the one sent, and show it in the editor once the user's own save has settled.
 - **Rationale / Source:** Root cause 3 of the reported bug: a stale editor overwrote a merged change ([[ADR-0011-Live-Collaboration-over-iroh]] Context, §4).
 - **MoSCoW Priority:** `Must` — Prevents silent loss of a collaborator's text (Release Tier: `MVP`).
 - **Acceptance Criteria:** `AC-059`
@@ -545,4 +546,26 @@ This specification defines 52 atomic, testable functional requirements (`FR-001`
 - **MoSCoW Priority:** `Should` — The way into every document, though the sidebar alone also leads to them (Release Tier: `MVP`).
 - **Acceptance Criteria:** `AC-070`
 - **Dependencies & Related Use Cases:** Dependencies: `FR-001`, `FR-002`, `FR-005`, `FR-031`, `FR-038`, `FR-047` | Related UCs: `UC-001`, `UC-002`, `UC-053`
+- **Status:** `Proposed`
+
+---
+
+## Group 12: Clashing Edits (`FR-053`, `FR-054`)
+
+### FR-053: Words That Several People Changed at Once
+
+- **Statement:** The system shall, in `Review`, find the words of a section's text that two or more people changed since `last_seen_heads` without having seen each other's change, and show them in the section's digest entry with what they were, what the merge made of them, and every version with who wrote it. It shall tell apart different numbers, different words, different punctuation, the same change made twice, words one person removed and another changed, and a "not" that came or went in a sentence someone else also changed; shall say nothing of changes that fit together; shall find the same clashes on every copy of the same document; and shall not repeat one that was there at the last review or that someone has settled.
+- **Rationale / Source:** User decision of `2026-12-23` ([[ADR-0013-Clashing-Edits]]): Automerge keeps every character everyone typed, so `10` changed to `15` and to `20` merges to `25`, a number nobody wrote (`OBJ-4`, [[Scope-and-Boundaries]] §2).
+- **MoSCoW Priority:** `Should` — The digest already flags sections that several people changed (`FR-028`); this names the words (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-071`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-021`, `FR-024`, `FR-027`, `FR-028`, `FR-031` | Related UCs: `UC-055`, `UC-029`
+- **Status:** `Proposed`
+
+### FR-054: Choosing Between Clashing Versions
+
+- **Statement:** The system shall let the user keep one version of a clash with one action, or both where they can stand side by side, writing the choice as an ordinary, attributed edit that syncs like any other and ends the clash for everyone; shall leave all other text as it is; shall change nothing, and say so, when the words were changed after the digest was opened; and shall never settle a clash without a person choosing.
+- **Rationale / Source:** User decision of `2026-12-23` ([[ADR-0013-Clashing-Edits]] §5, [[Scope-and-Boundaries]] §3.3). Computers that repaired a clash by themselves would write the same words twice.
+- **MoSCoW Priority:** `Should` — The words can also be corrected in the editor (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-072`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-006`, `FR-011`, `FR-053` | Related UCs: `UC-055`
 - **Status:** `Proposed`
