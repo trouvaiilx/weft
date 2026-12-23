@@ -16,7 +16,7 @@ Collaborators and academic evaluators working offline on structured hierarchical
 
 ## Product Purpose
 
-An offline-first hierarchical plain-text collaborative document desktop workspace powered by Automerge CRDTs and direct LAN peer-to-peer synchronization, featuring a post-merge attributed semantic catch-up review layer (`what + who + optional author-supplied rationale note`) that explicitly advances a private local `last_seen` frontier.
+A local-first desktop workspace for hierarchical documents written together, powered by Automerge CRDTs. Documents live on the user's own computer and work offline; sharing is opt-in per document, by LAN Sync on a local network or by live editing over a local network or the internet. It features a post-merge attributed semantic catch-up review layer (`what + who + optional author-supplied rationale note`) that explicitly advances a private local `last_seen` frontier.
 
 ## Positioning
 

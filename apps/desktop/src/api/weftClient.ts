@@ -1,3 +1,4 @@
+import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -377,6 +378,11 @@ export const weftClient = {
     return listen<{ doc_id: DocumentId }>("weft://sync-applied", (event) =>
       callback(event.payload.doc_id)
     );
+  },
+
+  /** The running app's version, from the workspace `Cargo.toml`; null in a browser. */
+  async getAppVersion(): Promise<string | null> {
+    return isTauriRuntime() ? getVersion() : null;
   },
 
   async pickExportPath(defaultFilename: string): Promise<string | null> {
