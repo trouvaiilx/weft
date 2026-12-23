@@ -7,6 +7,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
   BodyBlock,
   CheckpointId,
+  ClashChoice,
   DiffDigest,
   DiscoveredPeer,
   DocumentId,
@@ -183,6 +184,17 @@ export const weftClient = {
   renameNode(docId: DocumentId, nodeId: NodeId, title: string): Promise<void> {
     return callCommand("rename_node", { docId, nodeId, title }, () =>
       previewMock.renameNode(docId, nodeId, title)
+    );
+  },
+
+  settleClash(
+    docId: DocumentId,
+    nodeId: NodeId,
+    clashId: string,
+    choice: ClashChoice
+  ): Promise<void> {
+    return callCommand("settle_clash", { docId, nodeId, clashId, choice }, () =>
+      previewMock.settleClash(docId, nodeId, clashId, choice)
     );
   },
 

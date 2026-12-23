@@ -243,6 +243,10 @@ fn safe_invalid_operation_message(raw: &str) -> &'static str {
         "node body has formatting; edit it as blocks" => {
             "This section has formatting; edit it in the section editor."
         }
+        // Clashing edits (`weft_core::clash`, `FR-054`).
+        "these words have changed since the review opened" => {
+            "These words have changed since the review opened."
+        }
         // Stage 6f live collaboration (`weft_sync::live`, `FR-038`).
         "that is not a Weft invite code" => {
             "That is not a Weft invite code. Check that all of it was copied."

@@ -13,7 +13,14 @@ import { announce } from "../components/LiveAnnouncer";
 import { DRAWER_PANEL, PanelResizer } from "../components/PanelResizer";
 import { Presence } from "../components/Presence";
 import { ReviewDigestPanel, digestCount } from "../components/ReviewDigestPanel";
-import type { DiffDigest, DiffEntry, DocumentId, NodeId, TombstoneRecord } from "../types/ipc";
+import type {
+  ClashChoice,
+  DiffDigest,
+  DiffEntry,
+  DocumentId,
+  NodeId,
+  TombstoneRecord,
+} from "../types/ipc";
 import type { PaneRect } from "./layout";
 import { PaneHeader } from "./PaneHeader";
 import { PaneIdProvider, paneDomId } from "./paneDom";
@@ -37,6 +44,12 @@ export interface PaneDigestProps {
   onOpenSection: (nodeId: NodeId) => void;
   onInspectTombstone: (entry: DiffEntry, tombstone: TombstoneRecord | null) => void;
   onMarkReviewed: (docId: DocumentId, targetHeads: string[]) => Promise<void>;
+  onSettleClash: (
+    docId: DocumentId,
+    nodeId: NodeId,
+    clashId: string,
+    choice: ClashChoice
+  ) => Promise<void>;
   onRefresh: (docId: DocumentId) => Promise<void>;
 }
 
@@ -258,6 +271,7 @@ export function EditorPane({
                     onGoToSection={goToSection}
                     onInspectTombstone={digest.onInspectTombstone}
                     onMarkReviewed={digest.onMarkReviewed}
+                    onSettleClash={digest.onSettleClash}
                     onRefreshDigest={digest.onRefresh}
                   />
                   <PanelResizer

@@ -68,6 +68,7 @@ pub fn run() {
             commands::edit_node_body,
             commands::edit_node_body_blocks,
             commands::rename_node,
+            commands::settle_clash,
             commands::delete_node_subtree,
             commands::move_node,
             commands::reorder_node,

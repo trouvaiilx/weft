@@ -46,6 +46,7 @@ describe("Go to section", () => {
     expect(marks("text")).toEqual([
       "session-shared document catalogs and multi-round Automerge",
       "local TCP/WebSocket connections",
+      "645",
     ]);
     expect(marks("format").join("")).toBe("Interrupted transfers retain partial sync state safely.");
     expect(document.querySelector(".editor-title-field")).toHaveAttribute("data-changed", "rename");
@@ -75,7 +76,7 @@ describe("Go to section", () => {
 
   it("puts the marks away with Escape, on leaving the section, and once the user writes", async () => {
     goTo(/^1\.2 Direct/);
-    await waitFor(() => expect(marks("text")).toHaveLength(2));
+    await waitFor(() => expect(marks("text")).toHaveLength(3));
     fireEvent.keyDown(screen.getByLabelText("Node content"), { key: "Escape" });
     expect(bar()).toBeNull();
 
@@ -88,7 +89,7 @@ describe("Go to section", () => {
     expect(bar()).toBeNull();
 
     goTo(/^1\.2 Direct/);
-    await waitFor(() => expect(marks("text")).toHaveLength(2));
+    await waitFor(() => expect(marks("text")).toHaveLength(3));
     bodyEditorFor(screen.getByLabelText("Node content"))?.commands.insertContent("x");
     await waitFor(() => expect(bar()).toBeNull());
     expect(marks("text")).toEqual([]);

@@ -16,6 +16,7 @@ import { LiveTitleControl } from "../live/LiveUi";
 import { followedIn, useLive } from "../live/liveStore";
 import type {
   BodyBlock,
+  ClashChoice,
   DiffEntry,
   DocumentId,
   DocumentView,
@@ -85,6 +86,12 @@ export interface PaneActions {
     tombstone: TombstoneRecord | null
   ) => void;
   markReviewed: (docId: DocumentId, targetHeads: string[]) => Promise<void>;
+  settleClash: (
+    docId: DocumentId,
+    nodeId: NodeId,
+    clashId: string,
+    choice: ClashChoice
+  ) => Promise<void>;
   refreshDigest: (docId: DocumentId) => Promise<void>;
   goLive: (docId: DocumentId) => void;
   showInvite: (docId: DocumentId) => void;
@@ -249,6 +256,7 @@ export const WorkspacePane = memo(function WorkspacePane({
                 if (docId) actions.inspectTombstone(docId, entry, tombstone);
               },
               onMarkReviewed: actions.markReviewed,
+              onSettleClash: actions.settleClash,
               onRefresh: actions.refreshDigest,
             }
           : null
