@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowUp, ChevronDown, Columns2, FileInput, FileText, Users } from "lucide-react";
+import { ChevronDown, Columns2, FileInput, FileText, Users } from "lucide-react";
 import { getErrorMessage } from "../api/weftClient";
 import { ariaShortcut, formatShortcut, useContextMenu } from "../components/ContextMenu";
 import { LiveDocMark } from "../live/LiveUi";
@@ -165,14 +165,13 @@ export function HomePage({
             )}
             <button
               type="submit"
-              className="home-create"
+              className={title.trim() ? "btn btn-primary home-create" : "btn home-create"}
               aria-label="Create document"
               data-tooltip="Create document"
               data-tooltip-keys="Enter"
-              data-ready={title.trim() ? "true" : undefined}
               aria-disabled={submitting ? "true" : undefined}
             >
-              <ArrowUp size={16} aria-hidden="true" />
+              Create
             </button>
           </div>
         </form>

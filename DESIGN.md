@@ -298,7 +298,7 @@ Weft Desktop is an offline-first outline editor where a small LAN group catches 
 **Key characteristics**
 - A quiet workbench: a sidebar and up to four editor panes, each with its own review digest. There is no title bar. The sidebar's top row and the pane header share one `40px` line, drag the window between them, and leave its right end to the window controls (macOS keeps its traffic lights at the left end).
 - One neutral ramp in both themes: chrome a step off the page, the page white (light) or `#1a1a1a` (dark), floating layers lifted by shadow.
-- Primary actions are **ink**: near-black in light, off-white in dark. Teal is the single accent and is spent only on focus, caret, text selection and checked controls.
+- Primary actions are **ink**: near-black in light, off-white in dark. Teal is the single accent and is spent only on focus, caret, text selection and checked controls. Fields that hold the caret as soon as their page opens leave it out (see Components).
 - Seven facet hues follow the diff convention people already read (green added, blue edited, red deleted, then violet rename, amber move, cyan rescued, pink cycle-resolved). Each is always paired with a word.
 - The theme follows the operating system by default (`System`, `Light`, `Dark` in Settings) and is resolved before first paint so a dark desktop never flashes white. Changing it spreads the new theme from the click point like a drop landing on water.
 - Reading comfort is the user's: interface and document fonts are chosen separately (OpenDyslexic and Atkinson Hyperlegible included), along with document text size, zoom (`Ctrl` + scroll), motion, contrast and reading spacing.
@@ -400,7 +400,7 @@ One curve, `cubic-bezier(0.22, 1, 0.36, 1)`. Feedback `140ms`; menus, popovers, 
 
 ## Components
 
-Every control has default, hover, pressed, disabled and keyboard-focus states. Buttons use the `2px` teal focus ring; text fields swap it for a teal border plus a `3px` tint halo.
+Every control has default, hover, pressed, disabled and keyboard-focus states. Buttons use the `2px` teal focus ring; text fields swap it for a teal border plus a `3px` tint halo. The home page's name field and the search fields in Settings have the caret as soon as they appear, so teal there would be decoration: their edge only darkens to `--ink-muted` and the caret is ink.
 
 ### Buttons
 - **Primary:** ink fill, inverse text, inset top highlight.
@@ -435,7 +435,7 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
   - **Footer:** `N sections with only your own edits are not listed.` as a footnote, then `Marks snapshot 1a2b3c4 as reviewed for you only. Peers are not notified.` above `Mark reviewed`.
 - **Inline panels:** sunken surface, `8px` radius; Escape closes add-section forms. The add form names its target (`New section inside “…”`, `New section below “…”`, `New top-level section`).
 - **Document rename:** a small form drawn in place of the row it renames: the field holds the current title, selected; `Enter` saves, `Escape` or `Cancel` puts the row back and returns focus to it. A blank title is refused under the field (`Document title cannot be blank.`); an unchanged one closes without a write. The new title reaches the row, title bar, breadcrumb and LAN Sync list together.
-- **Delete document confirmation:** a `480px` `alertdialog` over the dimmed, inert workspace. The title names the document (`Delete “…” from this computer?`); the text says it is removed from this computer only, that peers keep their copies, that it can't be undone, and (when shared) that Weft stops sharing it first. `Export .weft first…` sits in a sunken inline panel above the footer and confirms `Saved a .weft copy.`; the footer is `Cancel` (initial focus) and `Delete from this computer`, which fills before it works. Deleting the open document lands on the next document below, else above, else the home page, with focus on that row (or `New document`).
+- **Delete document confirmation:** a `480px` `alertdialog` over the dimmed, inert workspace. The title names the document (`Delete “…” from this computer?`); the text says it is removed from this computer only, that peers keep their copies, that it can't be undone, and (when shared) that Weft stops sharing it first. `Export to .weft` sits in a sunken inline panel above the footer and confirms `Saved a .weft copy.`; the footer is `Cancel` (initial focus) and `Delete from this computer`, which fills before it works. Deleting the open document lands on the next document below, else above, else the home page, with focus on that row (or `New document`).
 - **Document title row:** a peer's rename of the document is the first digest row: `Document title` with a file glyph, `Renamed by …`; opening it shows old (struck) → new title, contributors and rationale. It selects nothing in the editor. It counts in the summary and in the `Rename` (and, when flagged, `Conflict`) filters.
 - **LAN modal:** one scroll area divided by hairlines; share, peer and catalog rows in single bordered lists.
 
@@ -485,7 +485,7 @@ Every control has default, hover, pressed, disabled and keyboard-focus states. B
 ### Home page
 - Where Weft starts, and where `New document` (`Ctrl+N`) leads, in the pane in use. One centred column, `720px` wide, on the editor's paper: a greeting, the name field, three ways in, and what was open last. No cards, counts or illustrations.
 - **Greeting:** one line that fits the hour (`Good morning, Elena`, `Still up, Elena?`), sometimes the day (`Happy Friday, Elena`), sometimes neither (`Where to, Elena?`). It is chosen once per visit and never changes while it is being read, except when the time of day does. Someone without a name gets the same thought without one; an empty workspace gets `Welcome to Weft`. It never counts, praises or urges.
-- **Name field:** one surface (`16px` corners, strong hairline, teal halo on focus) with the field, a starter menu (`Blank`, `Meeting notes`, `Project plan`, `Report`, its sections named beside it) and a round button that turns to ink once there is a name. `Enter` creates. A missing name is explained under the field.
+- **Name field:** one surface (`16px` corners, strong hairline that darkens on focus) with the field, a starter menu (`Blank`, `Meeting notes`, `Project plan`, `Report`, its sections named beside it) and a `Create` button that turns to ink once there is a name. It says what it does: an arrow in a circle reads as sending a message to a chatbot. `Enter` creates. A missing name is explained under the field.
 - **Ways in:** `Import .weft`, `Join a live document`, and `Reopen last split view (2 panes)` when the last session had several and nothing has been opened since.
 - **Recent:** up to five rows, newest first, with a live mark, the unreviewed count (`Review` only) and how long ago in the fewest words (`Just now`, `3 hr ago`, `Yesterday`). Ids and times only, on this computer (`weft.recentDocuments`).
 

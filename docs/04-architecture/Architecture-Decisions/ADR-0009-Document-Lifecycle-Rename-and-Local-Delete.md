@@ -149,7 +149,7 @@ As first built, every document was edited as the profile's `ActorId`. Automerge 
   - No crash leaves a half-loadable document or orphaned sync state that could confuse a later re-download.
   - A document can be deleted and brought back from any copy, however old, and still syncs (§6).
 - **Negative / Costs:**
-  - A deleted document cannot be restored from this computer; the confirmation dialog offers "Export .weft first…", and a peer that still shares it can be synced again.
+  - A deleted document cannot be restored from this computer; the confirmation dialog offers "Export to .weft", and a peer that still shares it can be synced again.
   - A re-download after delete starts a fresh review frontier, so earlier peer changes are not listed as unreviewed.
   - Someone who returns to a document they had created or edited is shown with a short id behind their name once they edit it again (§6).
   - The diff-accuracy corpus scores document renames against a document target, which extends the `(NodeId, FacetLabel)` scheme ([[Diff-Accuracy-Evaluation]]).

@@ -66,7 +66,9 @@ describe("home page", () => {
   it("creates a document with a starter's sections in order, and refuses one with no name", async () => {
     render(<App />);
     await screen.findByRole("heading", { level: 1 });
-    fireEvent.click(screen.getByRole("button", { name: "Create document" }));
+    const create = screen.getByRole("button", { name: "Create document" });
+    expect(create).toHaveTextContent(/^Create$/);
+    fireEvent.click(create);
     expect(screen.getByRole("alert")).toHaveTextContent("Give the document a name first.");
     expect(titleField()).toHaveFocus();
 

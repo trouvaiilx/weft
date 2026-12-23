@@ -885,7 +885,7 @@ This catalogue defines **54 distinct, non-duplicative actor-goal use cases (`UC-
 - **4. Trigger:** `ACT-1` chooses `Delete…` on a document row (right-click or `⋯` menu) or presses `Delete` on a focused document row.
 - **5. Preconditions:** The document exists locally.
 - **6. Main Success Flow:**
-  1. A confirmation dialog names the document and states that it is removed from this computer only, peers keep their copies, and it can't be undone; it offers "Export .weft first…".
+  1. A confirmation dialog names the document and states that it is removed from this computer only, peers keep their copies, and it can't be undone; it offers "Export to .weft".
   2. `ACT-1` rests on the confirming button until it is full, one second, and presses it (`2026-12-22`).
   3. `weft-core` stops sharing the document in the LAN session (`ACT-4` refuses later inbound requests for it), commits any pending edits, and `ACT-3` removes `doc.automerge`, `last_seen.json` and every `sync_states/*.bin` through an atomic directory rename followed by removal.
   4. The document leaves the list; if it was open, the next document in the list opens, or the home page shows when none remain.
