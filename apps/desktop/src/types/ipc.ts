@@ -192,6 +192,37 @@ export type RationaleStatus =
     }
   | "NotProvided";
 
+/** What two or more people did to the same words (`FR-053`). */
+export type ClashKind =
+  | "same"
+  | "number"
+  | "punctuation"
+  | "wording"
+  | "removed"
+  | "meaning";
+
+/** What one person, or several who agreed, made of the words in a clash. */
+export interface ClashVersion {
+  /** Empty when they took the words out. */
+  text: string;
+  contributors: ContributorInfo[];
+  is_own: boolean;
+}
+
+/** Words that several people changed without seeing each other's change (`FR-053`). */
+export interface TextClash {
+  id: string;
+  kind: ClashKind;
+  before: string;
+  now: string;
+  versions: ClashVersion[];
+  /** Every version together, when they can stand together. */
+  both?: string;
+}
+
+/** Which version of a clash to keep (`FR-054`): one by its index, or all of them. */
+export type ClashChoice = { Version: number } | "Both";
+
 export interface DiffEntry {
   node_id: NodeId;
   display_title: string;
@@ -201,6 +232,8 @@ export interface DiffEntry {
   contributors: ContributorInfo[];
   is_compound_or_conflict: boolean;
   rationales: RationaleStatus[];
+  /** Absent when no words clash. */
+  clashes?: TextClash[];
 }
 
 /** Document title change awaiting review (Stage 6d, `FR-033`). */

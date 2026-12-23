@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use uuid::Uuid;
 use weft_core::{
-    BlockType, BodyBlock, DocumentId, FsLocalStore, InlineMarks, InlineSpan, PeerAddress,
-    RationaleStatus, ReviewState, SemanticFacet, WeftError, WeftService,
+    BlockType, BodyBlock, ClashChoice, DocumentId, FsLocalStore, InlineMarks, InlineSpan,
+    PeerAddress, RationaleStatus, ReviewState, SemanticFacet, WeftError, WeftService,
 };
 use weft_desktop::commands::{
     add_node_impl, add_rationale_checkpoint_impl, compute_digest_impl, create_document_impl,
@@ -14,7 +14,8 @@ use weft_desktop::commands::{
     get_workspace_snapshot_impl, import_weft_archive_impl, list_discovered_peers_impl,
     list_documents_impl, mark_reviewed_impl, move_node_impl, open_document_impl,
     rename_document_impl, rename_node_impl, reorder_node_impl, set_doc_shared_impl,
-    set_local_profile_impl, set_study_mode_impl, sync_with_peer_impl, toggle_mdns_impl,
+    set_local_profile_impl, set_study_mode_impl, settle_clash_impl, sync_with_peer_impl,
+    toggle_mdns_impl,
 };
 use weft_desktop::{parse_heads_hex, AppState, IpcError, StudyMode};
 
@@ -983,4 +984,97 @@ async fn rich_body_blocks_round_trip_with_debounce_and_redacted_errors() {
         "refused writes change nothing"
     );
     state.shutdown();
+}
+
+/// `FR-053`, `FR-054`, `TEST-075`: two computers change one number apart, the review asks about
+/// it, and the version that is kept reaches both.
+#[tokio::test]
+async fn a_clash_is_reviewed_settled_and_synced_over_ipc() {
+    let dir_a = TempDir::new("weft-desktop-clash-a");
+    let dir_b = TempDir::new("weft-desktop-clash-b");
+    let loopback = || PeerAddress {
+        host: "127.0.0.1".to_string(),
+        port: 0,
+    };
+    let state_a = AppState::bootstrap(dir_a.path().to_path_buf(), loopback())
+        .await
+        .expect("bootstrap A");
+    let state_b = AppState::bootstrap(dir_b.path().to_path_buf(), loopback())
+        .await
+        .expect("bootstrap B");
+    set_local_profile_impl(&state_a, "Alice".into()).expect("profile A");
+    set_local_profile_impl(&state_b, "Bob".into()).expect("profile B");
+    let listen_addr = |state: &AppState| {
+        parse_listen_addr(
+            &get_workspace_snapshot_impl(state)
+                .unwrap()
+                .local_listen_addr,
+        )
+    };
+    let (addr_a, addr_b) = (listen_addr(&state_a), listen_addr(&state_b));
+
+    let doc_id = create_document_impl(&state_a, "Plan".into()).expect("create");
+    let body = "Order 10 chairs.".to_string();
+    let node = add_node_impl(&state_a, doc_id, None, "Notes".into(), body, None).expect("node");
+    set_doc_shared_impl(&state_a, doc_id, true).expect("share A");
+    sync_with_peer_impl(&state_b, addr_a.clone(), doc_id)
+        .await
+        .expect("B pulls");
+    set_doc_shared_impl(&state_b, doc_id, true).expect("share B");
+    for state in [&state_a, &state_b] {
+        let digest = compute_digest_impl(state, doc_id, None).expect("digest");
+        mark_reviewed_impl(state, doc_id, digest.target_heads).expect("reviewed");
+    }
+
+    edit_node_body_impl(&state_a, doc_id, node, "Order 15 chairs.".into()).expect("A edits");
+    edit_node_body_impl(&state_b, doc_id, node, "Order 20 chairs.".into()).expect("B edits");
+    // A digest commits what was typed.
+    compute_digest_impl(&state_a, doc_id, None).expect("commit A");
+    compute_digest_impl(&state_b, doc_id, None).expect("commit B");
+    sync_with_peer_impl(&state_b, addr_a, doc_id)
+        .await
+        .expect("sync");
+
+    let body = |state: &AppState| {
+        let view = get_document_view_impl(state, doc_id).expect("view");
+        view.projected_tree.nodes[&node].body.clone()
+    };
+    assert_eq!(body(&state_b), "Order 25 chairs.");
+    let digest = compute_digest_impl(&state_b, doc_id, None).expect("digest");
+    let clash = digest.entries[0].clashes[0].clone();
+    let json = serde_json::to_value(&clash).expect("json");
+    assert_eq!(json["kind"], "number");
+    assert_eq!(json["versions"][1]["text"], "20");
+    assert_eq!(json["versions"][1]["is_own"], true);
+    assert_eq!(
+        json["versions"][0]["contributors"][0]["display_label"],
+        "Alice"
+    );
+    assert!(json.get("both").is_none());
+
+    // The choice as the frontend sends it, with typing that still waits to be saved.
+    let choice: ClashChoice = serde_json::from_str(r#"{ "Version": 0 }"#).expect("choice");
+    let typed = "Order 25 chairs. And a table.".to_string();
+    edit_node_body_impl(&state_b, doc_id, node, typed).expect("typing");
+    settle_clash_impl(&state_b, doc_id, node, clash.id.clone(), choice).expect("settle");
+    assert_eq!(body(&state_b), "Order 15 chairs. And a table.");
+    let digest = compute_digest_impl(&state_b, doc_id, None).expect("digest");
+    assert!(digest.entries.iter().all(|entry| entry.clashes.is_empty()));
+
+    let again = settle_clash_impl(&state_b, doc_id, node, clash.id, choice).expect_err("settled");
+    assert_eq!(again.code, "InvalidOperation");
+    assert_eq!(
+        again.message,
+        "These words have changed since the review opened."
+    );
+
+    sync_with_peer_impl(&state_a, addr_b, doc_id)
+        .await
+        .expect("A pulls");
+    assert_eq!(body(&state_a), "Order 15 chairs. And a table.");
+    let digest = compute_digest_impl(&state_a, doc_id, None).expect("digest");
+    assert!(digest.entries.iter().all(|entry| entry.clashes.is_empty()));
+
+    state_a.shutdown();
+    state_b.shutdown();
 }

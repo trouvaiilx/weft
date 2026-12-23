@@ -8,9 +8,9 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::State;
 use weft_core::{
-    BodyBlock, CheckpointId, DiffDigest, DocumentId, DocumentSummary, FsLocalStore, LocalProfile,
-    NodeId, PeerAddress, ProjectedTree, SharedDocSummary, SyncSessionOutcome, WeftError,
-    WeftService,
+    BodyBlock, CheckpointId, ClashChoice, DiffDigest, DocumentId, DocumentSummary, FsLocalStore,
+    LocalProfile, NodeId, PeerAddress, ProjectedTree, SharedDocSummary, SyncSessionOutcome,
+    WeftError, WeftService,
 };
 use weft_sync::live::{ActivityKind, Invite, LiveStart, PeerPresence, PresenceUpdate, RoomStatus};
 use weft_sync::{format_endpoint, DiscoveredPeer, MdnsDiscovery};
@@ -231,6 +231,24 @@ pub fn rename_node_impl(
     drop(svc);
     state.live.notify_change(doc_id);
     Ok(())
+}
+
+/// Makes the words of a clash in the review what the user chose (`FR-054`) and commits cleanly.
+pub fn settle_clash_impl(
+    state: &AppState,
+    doc_id: DocumentId,
+    node_id: NodeId,
+    clash_id: String,
+    choice: ClashChoice,
+) -> Result<(), IpcError> {
+    state.cancel_debounce(doc_id);
+    let mut svc = state.service();
+    let settled = svc.settle_clash(doc_id, node_id, &clash_id, choice);
+    // Typing that waited for the debounce is saved either way.
+    svc.flush_document(doc_id)?;
+    drop(svc);
+    state.live.notify_change(doc_id);
+    Ok(settled?)
 }
 
 /// Sets `deleted = true` tombstone on a node and its subtree (`FR-008`) and commits cleanly.
@@ -835,6 +853,17 @@ pub fn rename_node(
     state: State<'_, AppState>,
 ) -> Result<(), IpcError> {
     rename_node_impl(&state, doc_id, node_id, title)
+}
+
+#[tauri::command]
+pub fn settle_clash(
+    doc_id: DocumentId,
+    node_id: NodeId,
+    clash_id: String,
+    choice: ClashChoice,
+    state: State<'_, AppState>,
+) -> Result<(), IpcError> {
+    settle_clash_impl(&state, doc_id, node_id, clash_id, choice)
 }
 
 #[tauri::command]
