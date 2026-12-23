@@ -12,7 +12,8 @@ Documents, `.weft` files, LAN Sync and live sessions work with 0.1.0.
 - Split view: up to four panes, each with its own document, section and review digest.
 - **Go to section** in the review digest marks what changed in the text, and the digest names each formatting change.
 - Full screen (`F11`), the next find match (`Ctrl+G`), a searchable page of keyboard shortcuts (`Ctrl+/`), and shortcuts for a new document, importing, moving between sections and adding one.
-- The app's version in **Settings → About**.
+- The app's version and licenses in **Settings → About**.
+- A license for Weft itself: [PolyForm Noncommercial 1.0.0](LICENSE.md).
 
 ### Changed
 

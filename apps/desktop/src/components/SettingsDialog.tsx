@@ -10,6 +10,7 @@ import {
   Check,
   ChevronDown,
   Copy,
+  ExternalLink,
   Info,
   Keyboard,
   ListChecks,
@@ -37,6 +38,7 @@ import {
 import { dropletOriginFromEvent, type DropletOrigin } from "../themeTransition";
 import type { ThemePreference } from "../theme";
 import { weftClient } from "../api/weftClient";
+import { openLink } from "../links";
 import type { LocalProfile, StudyMode } from "../types/ipc";
 import { searchShortcuts } from "../shortcutList";
 import { useContextMenu } from "./ContextMenu";
@@ -95,6 +97,7 @@ type RowId =
   | "lan-sync"
   | "about"
   | "version"
+  | "license"
   | "font-credits";
 
 interface RowMeta {
@@ -155,6 +158,7 @@ const ROW_META: Record<RowId, RowMeta> = {
   "lan-sync": { section: "network", label: "LAN Sync", keywords: "share peers catalog mdns" },
   about: { section: "about", label: "Weft", keywords: "about local-first offline lan live sharing" },
   version: { section: "about", label: "Desktop version", keywords: "release update number" },
+  license: { section: "about", label: "License", keywords: "copyright polyform noncommercial terms" },
   "font-credits": {
     section: "about",
     label: "Bundled fonts",
@@ -184,7 +188,7 @@ const SECTION_LAYOUT: Record<
   review: [{ title: "Review", rows: ["study-mode"] }],
   network: [{ title: "Local network", rows: ["listen-endpoint", "lan-sync"] }],
   about: [
-    { title: "About", rows: ["about", "version"] },
+    { title: "About", rows: ["about", "version", "license"] },
     { title: "Bundled fonts", rows: ["font-credits"] },
   ],
 };
@@ -219,15 +223,41 @@ const CONTRAST_OPTIONS: Array<SelectOption<ContrastPreference>> = [
   { value: "more", label: "Increased" },
 ];
 
-const FONT_CREDITS = [
-  { name: "Inter", authors: "The Inter Project Authors", family: "var(--family-inter)" },
-  { name: "Literata", authors: "The Literata Project Authors", family: "var(--family-literata)" },
+const LICENSE_URL = "https://polyformproject.org/licenses/noncommercial/1.0.0";
+
+interface FontCredit {
+  name: string;
+  authors: string;
+  family: string;
+  /** Its folder under `public/fonts`, which holds the license beside the files. */
+  folder: string;
+}
+
+const FONT_CREDITS: FontCredit[] = [
+  {
+    name: "Inter",
+    authors: "The Inter Project Authors",
+    family: "var(--family-inter)",
+    folder: "inter",
+  },
+  {
+    name: "Literata",
+    authors: "The Literata Project Authors",
+    family: "var(--family-literata)",
+    folder: "literata",
+  },
   {
     name: "Atkinson Hyperlegible Next",
     authors: "The Atkinson Hyperlegible Next Project Authors",
     family: "var(--family-atkinson)",
+    folder: "atkinson-hyperlegible-next",
   },
-  { name: "OpenDyslexic", authors: "Abbie Gonzalez", family: "var(--family-opendyslexic)" },
+  {
+    name: "OpenDyslexic",
+    authors: "Abbie Gonzalez",
+    family: "var(--family-opendyslexic)",
+    folder: "opendyslexic",
+  },
 ];
 
 interface SelectOption<T> {
@@ -354,6 +384,59 @@ function SettingRow({
       </div>
       {children !== undefined && <div className="settings-row-control">{children}</div>}
     </div>
+  );
+}
+
+/** A bundled font, with the license it came with a press away. */
+function FontCreditItem({ font }: { font: FontCredit }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState<string | null>(null);
+  const textId = `font-license-${font.folder}`;
+
+  async function toggle() {
+    setOpen(!open);
+    if (open || text !== null) return;
+    try {
+      const response = await fetch(`/fonts/${font.folder}/OFL.txt`);
+      if (!response.ok) throw new Error(response.statusText);
+      setText(await response.text());
+    } catch {
+      setText("Could not read this license. It is also at https://openfontlicense.org.");
+    }
+  }
+
+  return (
+    <li>
+      <div className="settings-credits-row">
+        <span className="settings-credits-name" style={{ fontFamily: font.family }}>
+          {font.name}
+        </span>
+        <span className="settings-credits-meta">
+          {font.authors} ·{" "}
+          <button
+            type="button"
+            className="settings-link"
+            aria-label={`SIL Open Font License 1.1 for ${font.name}`}
+            aria-expanded={open}
+            aria-controls={open && text !== null ? textId : undefined}
+            onClick={() => void toggle()}
+          >
+            SIL Open Font License 1.1
+          </button>
+        </span>
+      </div>
+      {open && text !== null && (
+        <pre
+          id={textId}
+          className="settings-license"
+          role="region"
+          aria-label={`License of ${font.name}`}
+          tabIndex={0}
+        >
+          {text}
+        </pre>
+      )}
+    </li>
   );
 }
 
@@ -818,18 +901,25 @@ export function SettingsDialog({
             <span className="settings-value tabular-nums">{appVersion}</span>
           </SettingRow>
         );
+      case "license":
+        return (
+          <SettingRow key={id} id={id} label={meta.label}>
+            <button
+              type="button"
+              className="settings-link settings-value"
+              onClick={() => void openLink(LICENSE_URL)}
+            >
+              PolyForm Noncommercial 1.0.0
+              <ExternalLink size={14} aria-hidden="true" />
+              <span className="sr-only">, opens in your browser</span>
+            </button>
+          </SettingRow>
+        );
       case "font-credits":
         return (
           <ul key={id} className="settings-credits">
             {FONT_CREDITS.map((font) => (
-              <li key={font.name}>
-                <span className="settings-credits-name" style={{ fontFamily: font.family }}>
-                  {font.name}
-                </span>
-                <span className="settings-credits-meta">
-                  {font.authors} · SIL Open Font License 1.1
-                </span>
-              </li>
+              <FontCreditItem key={font.name} font={font} />
             ))}
           </ul>
         );

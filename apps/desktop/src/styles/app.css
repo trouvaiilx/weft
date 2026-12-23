@@ -4109,13 +4109,16 @@ kbd {
 }
 
 .settings-credits li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.settings-credits-row {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 16px;
-  min-height: 44px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border-subtle);
+  min-height: 28px;
 }
 
 .settings-credits li:last-child {
@@ -4131,6 +4134,45 @@ kbd {
   font-size: var(--text-caption);
   color: var(--ink-muted);
   text-align: right;
+}
+
+/* A license to read: a link for what it opens, not a button to press. */
+.settings-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ink-secondary);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--border-selected);
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition: color var(--transition-fast);
+}
+
+.settings-link:hover {
+  color: var(--ink-primary);
+  text-decoration-color: currentColor;
+}
+
+.settings-license {
+  max-height: 240px;
+  margin: 8px 0 4px;
+  padding: 12px;
+  overflow: auto;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  line-height: var(--leading-ui);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
 .settings-empty {

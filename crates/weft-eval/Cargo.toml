@@ -1,6 +1,8 @@
 [package]
 name = "weft-eval"
 version.workspace = true
+license.workspace = true
+repository.workspace = true
 edition = "2021"
 publish = false
 
