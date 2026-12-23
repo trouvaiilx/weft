@@ -422,6 +422,56 @@ pub struct ChangedRange {
     pub kind: ChangeKind,
 }
 
+/// What two or more people did to the same words (`FR-053`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ClashKind {
+    /// Everyone made the same change, and it was merged in more than once.
+    Same,
+    /// They wrote different numbers.
+    Number,
+    /// They used different punctuation.
+    Punctuation,
+    /// They wrote different words.
+    Wording,
+    /// One took the words out and another changed them.
+    Removed,
+    /// A "not" came or went in a sentence someone else changed too, so each change may be right
+    /// and the sentence still wrong.
+    Meaning,
+}
+
+/// What one person, or several who agreed, made of the words in a [`TextClash`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClashVersion {
+    /// Their words. Empty when they took them out.
+    pub text: String,
+    /// Who wrote it.
+    pub contributors: Vec<ContributorInfo>,
+    /// True when it is this user's own version.
+    pub is_own: bool,
+}
+
+/// Words that two or more people changed without seeing each other's change (`FR-053`,
+/// `ADR-0013`). Automerge keeps every character of every version, so what it makes of them can
+/// be something nobody wrote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextClash {
+    /// Names this clash while it lasts; the same on every computer.
+    pub id: String,
+    /// What kind of clash it is.
+    pub kind: ClashKind,
+    /// The words before anyone changed them. Empty when they are new.
+    pub before: String,
+    /// What the section says there now.
+    pub now: String,
+    /// The versions to choose from, in the same order on every computer.
+    pub versions: Vec<ClashVersion>,
+    /// Every version together, when they can stand together.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub both: Option<String>,
+}
+
 /// Semantic operation facet detected between `last_seen_heads` and `target_heads` (`FR-027`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SemanticFacet {
@@ -542,6 +592,9 @@ pub struct DiffEntry {
     pub is_compound_or_conflict: bool,
     /// Explicit rationale statuses matching changes on this node.
     pub rationales: Vec<RationaleStatus>,
+    /// Words in the body that several people changed at once and nobody has settled (`FR-053`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clashes: Vec<TextClash>,
 }
 
 /// Document-level rename reported by the review digest (`FR-033`, `ADR-0009` §2).
