@@ -20,7 +20,7 @@ A local-first desktop workspace for hierarchical documents written together, pow
 
 ## Positioning
 
-CRDT convergence alone is not reviewability: Automerge merges concurrent edits immediately offline without pre-merge PR gates, whereas Weft surfaces a deterministic, tree-level attributed semantic diff (`Add`, `Delete`, `Rename`, `Edit`, `Move`, `Rescued`, `CycleResolved`) scoped strictly to remote or multi-author changes since the user's private `last_seen_heads` checkpoint.
+CRDT convergence alone is not reviewability: Automerge merges concurrent edits immediately offline without pre-merge PR gates, whereas Weft surfaces a deterministic, tree-level attributed semantic diff (`Add`, `Delete`, `Rename`, `Edit`, `Move`, `Rescued`, `CycleResolved`) scoped strictly to remote or multi-author changes since the user's private `last_seen_heads` checkpoint. Where several people changed the same words at once, it shows each person's version and lets the user keep one, instead of leaving a mixture nobody wrote.
 
 ## Operating Context
 
@@ -38,6 +38,7 @@ CRDT convergence alone is not reviewability: Automerge merges concurrent edits i
 - Confirmed non-goals: zero cloud backends or hosted relays, zero user accounts/auth/passwords/roles, zero real-time cursors/comments/notifications/binary attachments, zero pre-merge blocking queues, zero selective per-change revert, and zero automated author-intent inference.
 - Amended non-goal (user decision `2026-12-21`, Stage 6e): section text may carry basic formatting (bold, italic, strikethrough, inline code, links, headings 1–3, nested lists and quotes), stored as Automerge marks and blocks and reviewed as part of an edit. Titles and rationale notes stay plain. The original list read "zero real-time cursors/comments/notifications/rich-text/binary attachments".
 - Amended non-goals (user decisions `2026-12-21`, Stage 6f): live documents may use iroh's public relays as an encrypted fallback (Weft runs no server), are joined with per-document invite codes (not accounts), and show real-time carets, presence and in-app activity notices. Live is opt-in; on-demand LAN sync is unchanged and remains the study condition. Threaded comments, push notifications and attachments stay out of scope.
+- Amended non-goal (user decision `2026-12-23`): the user may keep one of several versions of words that people changed at once. Only a person's choice changes the text; per-change revert, automatic repair and intent inference stay out of scope.
 - Honest attribution and trust rules: missing actor profiles display `Unknown actor (<short-id>)`; duplicate `display_name` entries disambiguate with `(<short-id>)`; missing rationale notes explicitly state `"No rationale note provided"`; unauthenticated LAN peers trust self-asserted local names (`ASM-02`).
 - Redacted diagnostics (`NFR-010`, and no invite codes or room secrets, `NFR-013`) and identical tree editor, LAN sync and live collaboration across `Review` and `SilentMerge` modes (`FR-031`, `NFR-012`); only `Review` shows the digest.
 

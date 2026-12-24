@@ -5,6 +5,7 @@ pub mod archive;
 pub mod attribution;
 pub mod body_merge;
 mod change_log;
+mod clash;
 pub mod diff;
 pub mod document;
 pub mod error;
@@ -17,6 +18,7 @@ pub mod service;
 pub mod sync_session;
 pub mod traits;
 pub mod types;
+mod words;
 
 pub use archive::{WeftArchiveV1, WEFT_ARCHIVE_FORMAT, WEFT_ARCHIVE_SCHEMA_VERSION};
 pub use body_merge::merge_body_blocks;
@@ -32,9 +34,9 @@ pub use traits::{
 };
 pub use types::{
     BlockFormat, BlockFormatChange, BlockType, BodyBlock, ChangeKind, ChangedRange, CheckpointId,
-    CheckpointRecord, ContributorInfo, DiffDigest, DiffEntry, DocumentId, DocumentRenameEntry,
-    DocumentSummary, ExcerptCut, FormatChange, InlineMarks, InlineSpan, LocalProfile, LocalUserId,
-    NodeId, ParentKind, PeerAddress, ProjectedNode, ProjectedTree, ProjectionAnomaly,
-    RationaleStatus, ReviewState, SemanticFacet, SharedDocSummary, SyncSessionOutcome,
-    TombstoneRecord,
+    CheckpointRecord, ClashChoice, ClashKind, ClashVersion, ContributorInfo, DiffDigest, DiffEntry,
+    DocumentId, DocumentRenameEntry, DocumentSummary, ExcerptCut, FormatChange, InlineMarks,
+    InlineSpan, LocalProfile, LocalUserId, NodeId, ParentKind, PeerAddress, ProjectedNode,
+    ProjectedTree, ProjectionAnomaly, RationaleStatus, ReviewState, SemanticFacet,
+    SharedDocSummary, SyncSessionOutcome, TextClash, TombstoneRecord,
 };

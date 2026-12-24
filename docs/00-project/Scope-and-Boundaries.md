@@ -2,7 +2,7 @@
 title: Scope and Boundaries
 status: Confirmed
 created: 2026-12-09
-updated: 2026-12-21
+updated: 2026-12-23
 tags:
   - weft
   - stage-0
@@ -15,6 +15,7 @@ related:
   - "[[2026-12-09-weft-design]]"
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
   - "[[ADR-0011-Live-Collaboration-over-iroh]]"
+  - "[[ADR-0013-Clashing-Edits]]"
   - "[[2026-12-21-stage-6f-live-collaboration]]"
 ---
 
@@ -44,11 +45,12 @@ This note defines what Weft delivers, which user-approved design decisions shape
 | **Approved User Decision** | **Rich section text (Stage 6e, `2026-12-21`):** Section bodies are edited in TipTap on ProseMirror and may be formatted (bold, italic, strikethrough, inline code, links to `http`/`https`/`mailto`; headings 1–3, nested bulleted and numbered lists, quotes) with native Automerge marks and block markers; unformatted bodies stay plain; formatting changes are reviewed as part of `edit` | `Proposed` | User decision of `2026-12-21`; [[2026-12-09-weft-design]] §5.1a; [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] |
 | **Approved User Decision** | **Opt-in live collaboration (Stage 6f, `2026-12-21`):** A user may put a document live; members connected through an invite code exchange changes as they are made over iroh QUIC on the LAN, a direct internet path or an encrypted relay, and see each other's carets (first names, fading when idle), people counts, outline presence, follow, connection details and activity notices; on-demand LAN sync is unchanged | `Proposed` | User decision of `2026-12-21`; [[2026-12-09-weft-design]] §5.7a; [[ADR-0011-Live-Collaboration-over-iroh]] |
 | **Approved User Decision** | **Subtree delete + concurrent child rescue:** `delete` tombstones a node and hides its subtree while preserving metadata for review; concurrent child adds/moves under a tombstoned parent are rescued to the nearest surviving ancestor or root and surfaced as a conflict | `Proposed` | Approved user decision in [[2026-12-09-weft-design]] §5.6 |
+| **Approved User Decision** | **Clashing edits (`2026-12-23`):** Words that several people changed without seeing each other's change are found after the merge by rules on words, numbers and marks, and shown in the review digest with every version; a person chooses which to keep, and nothing is repaired automatically | `Proposed` | User decision of `2026-12-23`; [[ADR-0013-Clashing-Edits]] |
 | **Out of Scope / Non-Goal** | Cloud backends, Weft-operated sync servers, central servers, or paid SaaS infrastructure (iroh's public relays as an encrypted fallback for live documents allowed by the `2026-12-21` Stage 6f amendment, §3.2) | `Out of scope` | [[Project-Outline-Reference]]; [[2026-12-09-weft-design]] §2.2 |
 | **Out of Scope / Non-Goal** | User accounts, authentication, passwords, role-based access control, or admin hierarchies (per-document invite codes for live documents are not accounts, §3.2) | `Out of scope` | [[2026-12-09-weft-design]] §2.2, §5.5 |
 | **Out of Scope / Non-Goal** | Threaded comments, push notifications, and binary/media attachments (rich-text/WYSIWYG formatting removed from this row by the `2026-12-21` Stage 6e amendment, §3.1; real-time presence/cursors by the Stage 6f amendment, §3.2) | `Out of scope` | [[2026-12-09-weft-design]] §2.2 |
 | **Out of Scope / Non-Goal** | Pre-merge gated review (blocking CRDT convergence behind per-operation accept/reject staging branches) | `Out of scope` | Approved user decision in [[2026-12-09-weft-design]] §2.2 |
-| **Out of Scope / Non-Goal** | Automated selective per-change revert via compensating CRDT operations (deferred as future work due to structural dependency cascades) | `Out of scope` | Approved user decision in [[2026-12-09-weft-design]] §2.2, §5.4 |
+| **Out of Scope / Non-Goal** | Automated selective per-change revert via compensating CRDT operations (deferred as future work due to structural dependency cascades; choosing among versions of the same words is allowed by the `2026-12-23` amendment, §3.3) | `Out of scope` | Approved user decision in [[2026-12-09-weft-design]] §2.2, §5.4 |
 | **Out of Scope / Non-Goal** | Automated intention inference (guessing *why* an author edited without an explicit author rationale note) | `Out of scope` | [[2026-12-09-weft-design]] §2.2, §5.4 |
 
 ---
@@ -80,3 +82,10 @@ The following outcomes violate [[Project-Charter]] and must be prevented through
 - **What changed:** "Real-time presence/cursors" left the non-goals row of §1. The cloud row now allows iroh's public relays as an encrypted fallback for live documents only, and the accounts row notes that invite codes are not accounts.
 - **What did not change:** on-demand LAN sync and its cadence (the study condition), the five operations and five review categories, the `.weft` format, self-asserted names, and the exclusion of Weft-operated servers, accounts, threaded comments, push notifications and attachments.
 - **Superseded wording** (kept for traceability): *"Real-time presence/cursors, threaded comments, push notifications, and binary/media attachments (rich-text/WYSIWYG formatting removed from this row by the `2026-12-21` amendment, §3)"*, *"Cloud backends, hosted sync relays, central servers, or paid SaaS infrastructure"* and *"User accounts, authentication, passwords, role-based access control, or admin hierarchies"* (Out of Scope).
+
+### 3.3 Choosing between clashing versions (`2026-12-23`)
+
+- **Decision:** The user decided on `2026-12-23` that Weft should not merge the same words blindly, and approved rules on words, numbers and marks with a person choosing, rather than language processing or AI ([[ADR-0013-Clashing-Edits]]).
+- **What changed:** the review digest shows the versions of words that several people changed at once and lets the user keep one of them, or both. This comes close to the selective revert that §1 rules out, so that row now names the difference: a choice concerns only words that clash, and writes the chosen version as an ordinary edit by the person who chose.
+- **What did not change:** incoming changes still merge at once, without a gate before the merge; nothing is repaired or decided automatically; no other change can be taken back from the digest; the five operations and five review categories, the `.weft` format and both sync protocols are as they were; and `Review` and `SilentMerge` still differ only in the digest.
+- **Superseded wording** (kept for traceability): *"Automated selective per-change revert via compensating CRDT operations (deferred as future work due to structural dependency cascades)"* (Out of Scope).

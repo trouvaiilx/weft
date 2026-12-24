@@ -2,7 +2,7 @@
 title: "ADR-0011: Opt-In Live Collaboration over iroh (LAN and Internet), Invites, Presence and Base-Aware Writes"
 status: Proposed
 created: 2026-12-21
-updated: 2026-12-22
+updated: 2026-12-23
 tags:
   - weft
   - stage-6
@@ -17,6 +17,7 @@ related:
   - "[[ADR-0006-Identity-Attribution-and-Automerge-Author]]"
   - "[[ADR-0008-LAN-Transport-and-Frontend-Stack]]"
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
+  - "[[ADR-0013-Clashing-Edits]]"
   - "[[Functional-Requirements]]"
   - "[[Non-Functional-Requirements]]"
   - "[[Acceptance-Criteria]]"
@@ -120,7 +121,7 @@ Turning on push sync for every document would change what the usability study me
 
 ### 4. Base-aware body writes (`FR-044`)
 
-- `edit_node_body_blocks` takes an optional `base`: the body the editor's content came from. `weft-core` merges three ways (`merge_body_blocks(base, current, new)`). A body is compared as a sequence of units (a header per block, then each character with its marks); each side's edit is the one range left after trimming the common prefix and suffix, which is what a keystroke, paste or format command produces. The merge keeps everything collaborators added, applies the user's deletions only to units still there, and places the user's insertion where it was made (after the collaborator's when both landed on one spot). It is deterministic. The merged body is returned when it differs from what was sent, and the editor shows it.
+- `edit_node_body_blocks` takes an optional `base`: the body the editor's content came from. `weft-core` merges three ways (`merge_body_blocks(base, current, new)`). A body is compared as a sequence of units (a header per block, then each character with its marks); each side's edit is the one range left after trimming the common prefix and suffix, which is what a keystroke, paste or format command produces. The merge keeps everything collaborators added, applies the user's deletions only to units still there, and places the user's insertion where it was made (after the collaborator's when both landed on one spot). It is deterministic. *Amended `2026-12-23` ([[ADR-0013-Clashing-Edits]] §6):* a word that both replaced, or a number, is not mixed letter by letter; both words stay side by side, and a word changed inside text the other person removed stays whole. The merged body is returned when it differs from what was sent, and the editor shows it.
 - The app sends the editor's base with the first save of a burst and the last body sent with each later save, because that is what `weft-core` holds plus collaborators' changes. A body arriving from outside is applied to the editor whenever no save is in flight; during a save it waits for the save to settle.
 
 ### 5. Presence (`FR-040`..`FR-042`)

@@ -26,6 +26,7 @@ related:
   - "[[Evaluation-Results]]"
   - "[[Risk-Register]]"
   - "[[ADR-0008-LAN-Transport-and-Frontend-Stack]]"
+  - "[[ADR-0013-Clashing-Edits]]"
   - "[[2026-12-10-stage-6a-weft-core-and-eval]]"
   - "[[2026-12-10-stage-6b-weft-sync]]"
   - "[[2026-12-10-stage-6c-desktop-app]]"
@@ -190,7 +191,7 @@ related:
 - **Last moment of typing:** a crash of Weft while live can lose about the last tenth of a second of typing, and a power loss perhaps the last few seconds when no one was linked. Neither can lose an edit that a collaborator received: since `2026-12-22` edits are on disk before they are sent ([[ADR-0011-Live-Collaboration-over-iroh]] §9). Tests simulate the crash and damaged files; pulling the plug on a real computer has not been tried.
 - **Documents that split before that fix stay split:** in earlier Stage 6f builds, a crash within about a second of a live edit, followed by another edit before reconnecting, could leave a document that no longer synced (`duplicate seq N found for actor …`). Collaborators' copies are not harmed. To repair it, the person whose Weft crashed copies out what they wrote since the crash, deletes the document from this computer, gets it again from any collaborator (join, or LAN Sync), and adds that text back. The collaborator need not have everything, as the rest arrives from the others ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] §6). If others already received edits made after the crash, choose one copy to keep, and everyone on the other one does the same. These steps were tried on the core service with two copies, not in the app.
 - **Going back to an older build after a crash:** builds from before `2026-12-22` ignore a document's change log, so one opened there right after a crash of this build misses the last moment of typing and can split as before. Closing Weft normally writes everything into the document first.
-- **Two rewordings of the same words:** when two people replace the same words at the same time, the three-way merge keeps both replacements side by side (the collaborator's first, then this user's), because it never deletes text the editor did not see. Nothing is lost, but the result can read as duplicated text someone has to tidy. Edits to different parts of a body, or a deletion next to a collaborator's rewording, merge cleanly (`body_merge` unit tests).
+- **Two rewordings of the same words:** when two people replace the same words at the same moment, the three-way merge keeps both replacements side by side (the collaborator's first, then this user's), because it never deletes text the editor did not see. Nothing is lost, but the result can read as duplicated text someone has to tidy. Since `2026-12-23` a word or number is kept whole when both replaced it, instead of being mixed letter by letter ([[ADR-0013-Clashing-Edits]] §6). Edits to different parts of a body, or a deletion next to a collaborator's rewording, merge cleanly (`body_merge` unit tests).
 - **Title carets use offsets:** a collaborator's caret in a title is an offset, so it can shift by the length of a concurrent edit before it until their next move; body carets use Automerge cursors and do not.
 - **Peers must run a Stage 6f build:** an older build has no live endpoint; it can still sync the same document on demand.
 - **A dropped connection looks like reconnecting for up to 2 minutes:** Weft can tell others that it is leaving only when it stops live or closes normally. After a crash, sleep or a lost network the person stays listed as reconnecting until they return or 2 minutes pass.
@@ -226,3 +227,16 @@ related:
 - **The licence speaks for all authors:** the notice names "The Weft Authors", the three members of the team ([[Project-Charter]]). All of them, and the institution if its rules ask for it, need to agree to it.
 - **The checks on GitHub cover Windows for the desktop app and Linux for the frontend only.** macOS, and the app on Linux, are still untested (`TEST-041`).
 - **Private security reports need a switch:** GitHub's private vulnerability reporting is off for the repository; until the owner turns it on, `SECURITY.md` asks for an issue without details.
+
+## 22. Clashing Edits (`2026-12-23`)
+
+- **Only the same words in the same place:** two statements that contradict each other in different sentences or sections ("the talk is on Monday", "see you at the talk on Tuesday") are not noticed. That needs understanding of the text, which the rules do not have ([[ADR-0013-Clashing-Edits]]).
+- **"Not" is recognized in English only,** and only as a word (`not`, `never`, `no`, `cannot`, `-n't` and a few more). Other ways of turning a sentence around ("hardly", "failed to") are not.
+- **Thai, Chinese and Japanese** are compared character by character, because telling their words apart needs a dictionary. Clashes there are found, but can show part of a word.
+- **Titles are not covered:** a section or document title is one value, and the later write wins. The digest still shows both people and `Conflict`.
+- **Words that clash while both are live:** when two people replace a word in the same moment, both words stay side by side in the text, in front of both of them. They are not listed as a clash afterwards.
+- **Two people choosing at once:** if two people keep the same version before their computers have synced, both type it, and the text holds it twice (`15` as `1515`) until someone answers one more question, "The same change, twice". Weft does not remove the double by itself, because only a person's choice changes the text. A version that only takes letters out, such as `Monday` from `TuesMonday`, is not doubled. If they keep different versions, that is a new clash.
+- **A section that only you changed since your last review** is left out of the digest as before, so a clash with an older change of someone else shows on their side only.
+- **Formatting is not part of a version's text:** a kept version brings its own bold or links with it, but two people who format the same word differently are not asked about it.
+- **Marking reviewed without choosing** leaves the text as the merge made it, and the question does not come back.
+- **Checked by script and in the preview, not with people:** whether the wording of the questions is clear to others has not been tried.

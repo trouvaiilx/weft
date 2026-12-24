@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { getErrorMessage } from "../api/weftClient";
 import type {
+  ClashChoice,
   ContributorInfo,
   DiffDigest,
   DiffEntry,
@@ -37,9 +38,12 @@ import type {
   ProjectedTree,
   RationaleStatus,
   SemanticFacet,
+  TextClash,
   TombstoneRecord,
 } from "../types/ipc";
 import { menuPositionFromEvent, useContextMenu, type MenuEntry } from "./ContextMenu";
+import { contributorSummary } from "./contributors";
+import { ClashList } from "./DigestClashes";
 import { EditDetails, isFormattingOnly } from "./DigestEdit";
 import { getFacetMeta, uniqueFacetSegments } from "./DocumentTree";
 import { usePaneDomId } from "../panes/paneDom";
@@ -79,7 +83,20 @@ interface ReviewDigestPanelProps {
     tombstone: TombstoneRecord | null
   ) => void;
   onMarkReviewed: (docId: DocumentId, targetHeads: string[]) => Promise<void>;
+  /** Makes the words of a clash what the user chose (`FR-054`). */
+  onSettleClash: (
+    docId: DocumentId,
+    nodeId: NodeId,
+    clashId: string,
+    choice: ClashChoice
+  ) => Promise<void>;
   onRefreshDigest?: (docId: DocumentId) => Promise<void>;
+}
+
+const NO_CLASHES: TextClash[] = [];
+
+function clashesOf(entry: DiffEntry): TextClash[] {
+  return entry.clashes ?? NO_CLASHES;
 }
 
 function matchesDigestFilter(entry: DiffEntry, filter: DigestFilter): boolean {
@@ -97,6 +114,7 @@ function matchesDigestFilter(entry: DiffEntry, filter: DigestFilter): boolean {
   }
   return (
     entry.is_compound_or_conflict ||
+    clashesOf(entry).length > 0 ||
     entry.facets.some(
       (f) => typeof f === "object" && ("Rescued" in f || "CycleResolved" in f)
     )
@@ -135,15 +153,6 @@ function editPhrase(facets: SemanticFacet[]): string {
   );
   if (edits.length > 0 && edits.every(isFormattingOnly)) return "Formatted";
   return edits.some((edit) => edit.formatting_changed) ? "Edited, formatted" : "Edited";
-}
-
-/** "Ana", "Ana and Ben", or "Ana and 2 others". */
-export function contributorSummary(contributors: ContributorInfo[]): string {
-  if (contributors.length === 0) return "";
-  const [first, second] = contributors;
-  if (contributors.length === 1) return first.display_label;
-  if (contributors.length === 2) return `${first.display_label} and ${second.display_label}`;
-  return `${first.display_label} and ${contributors.length - 1} others`;
 }
 
 /** One line under an item's title: coloured dots with what happened, then who. */
@@ -227,6 +236,8 @@ interface DigestItemProps {
   facets: SemanticFacet[];
   contributors: ContributorInfo[];
   conflict: boolean;
+  /** Some words in it are waiting for the user to choose. */
+  undecided?: boolean;
   children: ReactNode;
 }
 
@@ -249,6 +260,7 @@ function DigestItem({
   facets,
   contributors,
   conflict,
+  undecided = false,
   children,
 }: DigestItemProps) {
   const detailsId = usePaneDomId()(`digest-details-${itemKey}`);
@@ -285,10 +297,17 @@ function DigestItem({
           </span>
           <DigestItemMeta facets={facets} contributors={contributors} />
         </span>
-        {conflict && (
-          <span className="digest-item-conflict" data-tooltip="Concurrent or compound change: check it closely">
+        {(undecided || conflict) && (
+          <span
+            className="digest-item-conflict"
+            data-tooltip={
+              undecided
+                ? "People changed the same words at once: open to choose"
+                : "Concurrent or compound change: check it closely"
+            }
+          >
             <AlertTriangle size={14} aria-hidden="true" />
-            <span>Conflict</span>
+            <span>{undecided ? "Needs a choice" : "Conflict"}</span>
           </span>
         )}
         <ChevronRight size={16} aria-hidden="true" className="digest-item-chevron" />
@@ -523,6 +542,7 @@ export function ReviewDigestPanel({
   onGoToSection,
   onInspectTombstone,
   onMarkReviewed,
+  onSettleClash,
   onRefreshDigest,
 }: ReviewDigestPanelProps) {
   const domId = usePaneDomId();
@@ -530,6 +550,7 @@ export function ReviewDigestPanel({
   const [activeFilter, setActiveFilter] = useState<DigestFilter>("All");
   const [marking, setMarking] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [settling, setSettling] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   /** Rows opened to show their details, by node id (or "document"). */
   const [openItems, setOpenItems] = useState<Set<string>>(() => new Set());
@@ -538,6 +559,8 @@ export function ReviewDigestPanel({
   const activeDocIdRef = useRef<DocumentId | null>(docId);
   const markSeqRef = useRef(0);
   const refreshSeqRef = useRef(0);
+  const settleSeqRef = useRef(0);
+  const listRef = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -550,6 +573,7 @@ export function ReviewDigestPanel({
     activeDocIdRef.current = docId;
     markSeqRef.current += 1;
     refreshSeqRef.current += 1;
+    settleSeqRef.current += 1;
   }, [docId]);
 
   if (docId !== prevDocId) {
@@ -559,6 +583,7 @@ export function ReviewDigestPanel({
     }
     setMarking(false);
     setRefreshing(false);
+    setSettling(false);
     setActionError(null);
     setOpenItems(new Set());
   }
@@ -734,6 +759,27 @@ export function ReviewDigestPanel({
         markSeqRef.current === seq
       ) {
         setMarking(false);
+      }
+    }
+  }
+
+  async function handleSettle(nodeId: NodeId, clash: TextClash, choice: ClashChoice) {
+    if (!docId || settling) return;
+    const seq = ++settleSeqRef.current;
+    const current = () => mountedRef.current && settleSeqRef.current === seq;
+    setSettling(true);
+    setActionError(null);
+    try {
+      await onSettleClash(docId, nodeId, clash.id, choice);
+    } catch (err) {
+      if (current()) setActionError(getErrorMessage(err, "Could not keep that version."));
+    } finally {
+      if (current()) {
+        setSettling(false);
+        // The button that was pressed is gone; its row is still there.
+        listRef.current
+          ?.querySelector<HTMLButtonElement>(`[data-digest-node="${nodeId}"] > .digest-item-head`)
+          ?.focus({ preventScroll: true });
       }
     }
   }
@@ -933,6 +979,7 @@ export function ReviewDigestPanel({
               </div>
             ) : (
               <ul
+                ref={listRef}
                 className="digest-list"
                 aria-label="Unreviewed changes"
                 key={activeFilter}
@@ -973,6 +1020,7 @@ export function ReviewDigestPanel({
                     entry.is_tombstoned ||
                     (!tree?.nodes[entry.node_id] && tombstone !== null);
                   const key = entry.node_id as string;
+                  const clashes = isTombstoned ? NO_CLASHES : clashesOf(entry);
                   // The path ends with the section itself; "In" names where it sits.
                   const parentPath =
                     entry.current_path[entry.current_path.length - 1] === entry.display_title
@@ -1003,10 +1051,20 @@ export function ReviewDigestPanel({
                       facets={entry.facets}
                       contributors={entry.contributors}
                       conflict={entry.is_compound_or_conflict}
+                      undecided={clashes.length > 0}
                     >
                       <p className="digest-node-path" data-truncate="">
                         <span className="digest-people-label">In</span> {pathLabel}
                       </p>
+                      {clashes.length > 0 && (
+                        <ClashList
+                          clashes={clashes}
+                          disabled={settling}
+                          onSettle={(clash, choice) =>
+                            void handleSettle(entry.node_id, clash, choice)
+                          }
+                        />
+                      )}
                       {entry.facets.map((facet, idx) => (
                         <FacetDetailBlock
                           key={`${getFacetMeta(facet).key}-${idx}`}

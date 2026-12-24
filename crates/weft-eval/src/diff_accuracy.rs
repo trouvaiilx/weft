@@ -1,9 +1,12 @@
-//! Ground-truth semantic diff accuracy corpus (`Categories A–H`, `SC-A01..SC-H05`),
+//! Ground-truth semantic diff accuracy corpus (`Categories A–I`, `SC-A01..SC-I08`),
 //! multi-label `(target, FacetLabel)` micro-F1 scoring where the target is a section
 //! (`NodeId`) or, for Category G, the document itself (`DiffDigest::document_rename`),
 //! conflict-flag F1, ambiguity taxonomy (`1..=4`), and auxiliary payload oracles
 //! (`Diff-Accuracy-Evaluation.md`, `TEST-038`, `TEST-051`, `TEST-057`). Category H (Stage 6e)
-//! scores formatting changes on the same labels, with a `formatting_changed` oracle.
+//! scores formatting changes on the same labels, with a `formatting_changed` oracle; Category I
+//! (`TEST-075`) scores clashing edits, with an oracle for the words asked about.
+
+mod clashes;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -85,6 +88,8 @@ pub enum ScenarioCategory {
     G,
     /// Stage 6e formatting changes in section bodies (`FR-036`).
     H,
+    /// Words two people changed at once (`FR-053`).
+    I,
 }
 
 /// Inherent semantic ambiguity category (`Diff-Accuracy-Evaluation.md` §4).
@@ -142,6 +147,8 @@ pub enum AuxOracleKind {
     DagBoundaryIsolation,
     /// `SemanticFacet::Edit::formatting_changed` (Stage 6e, `FR-036`).
     FormattingChanged,
+    /// `DiffEntry::clashes` (`FR-053`).
+    Clashes,
 }
 
 /// Result of a single auxiliary payload or exclusion assertion inside a scenario.
@@ -263,7 +270,7 @@ impl DiffAccuracyReport {
         let mut out = String::new();
         let _ = writeln!(
             out,
-            "=== Weft Diff Accuracy Corpus Report (SC-A01..SC-H05) ==="
+            "=== Weft Diff Accuracy Corpus Report (SC-A01..SC-I08) ==="
         );
         let _ = writeln!(
             out,
@@ -361,7 +368,7 @@ impl DiffAccuracyReport {
     }
 }
 
-/// Executes all 33 ground-truth scenarios (`SC-A01..SC-H05`) against `weft-core` and computes
+/// Executes all 41 ground-truth scenarios (`SC-A01..SC-I08`) against `weft-core` and computes
 /// honest `(target, FacetLabel)` precision, recall, F1, conflict-flag F1, ambiguity breakdown,
 /// and auxiliary payload oracle results.
 pub fn run_diff_accuracy_corpus() -> DiffAccuracyReport {
@@ -406,6 +413,7 @@ pub fn run_diff_accuracy_corpus() -> DiffAccuracyReport {
         scenario_g04_document_rename_with_rationale_and_section_edit(),
     ]);
     specs.extend(formatting_specs.into_iter().map(CorpusSpec::from));
+    specs.extend(clashes::scenarios().into_iter().map(CorpusSpec::from));
 
     evaluate_corpus(specs)
 }
