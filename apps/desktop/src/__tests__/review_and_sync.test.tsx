@@ -1156,6 +1156,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
         onGoToSection={() => {}}
         onInspectTombstone={() => {}}
         onMarkReviewed={onMark}
+        onSettleClash={async () => {}}
       />
     );
     fireEvent.click(screen.getByRole("button", { name: /mark reviewed/i }));
@@ -1169,6 +1170,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
         onGoToSection={() => {}}
         onInspectTombstone={() => {}}
         onMarkReviewed={onMark}
+        onSettleClash={async () => {}}
       />
     );
     rejectMark(new Error("Stale doc-a failure"));
@@ -1303,6 +1305,7 @@ describe("ReviewDigestPanel, TombstoneModal, and LanSyncModal", () => {
         onGoToSection={() => {}}
         onInspectTombstone={() => {}}
         onMarkReviewed={async () => {}}
+        onSettleClash={async () => {}}
       />
     );
     const open = (name: RegExp) => {

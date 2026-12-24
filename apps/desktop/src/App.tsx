@@ -96,6 +96,7 @@ import { WindowDragProvider, useAppWindow } from "./useAppWindow";
 import { useStableActions } from "./useStableActions";
 import type {
   BodyBlock,
+  ClashChoice,
   DiffEntry,
   DocumentId,
   DocumentSummary,
@@ -1327,6 +1328,20 @@ export function App() {
     await refreshWorkspace();
   }
 
+  async function handleSettleClash(
+    docId: DocumentId,
+    nodeId: NodeId,
+    clashId: string,
+    choice: ClashChoice
+  ) {
+    try {
+      await weftClient.settleClash(docId, nodeId, clashId, choice);
+    } finally {
+      // Also after a refusal: it means the words changed, and the digest is out of date.
+      await refreshWorkspace();
+    }
+  }
+
   async function handleRefreshDigest(docId: DocumentId) {
     await weftClient.computeDigest(docId, null);
     await refreshWorkspace();
@@ -1397,6 +1412,7 @@ export function App() {
     addCheckpoint: handleAddRationaleCheckpoint,
     inspectTombstone: handleInspectTombstone,
     markReviewed: handleMarkReviewed,
+    settleClash: handleSettleClash,
     refreshDigest: handleRefreshDigest,
     goLive: (docId) => void handleGoLive(docId),
     showInvite: (docId) => void handleShowInvite(docId),

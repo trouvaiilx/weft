@@ -14,11 +14,18 @@
 //! applies the editor's deletions only to units that are still there, and places the editor's
 //! insertion where it was made (after the peer's insertion when both landed on one spot). It is
 //! deterministic, so the result never depends on timing.
+//!
+//! One word is not taken apart when that would make something nobody typed (`ADR-0013` §6): when
+//! both sides replaced the same letters of it, or it is a number, both words are kept side by
+//! side for the two people to see.
+
+use std::ops::Range;
 
 use crate::types::{BlockType, BodyBlock, InlineMarks, InlineSpan, ParentKind};
+use crate::words::{numbers, word_ranges};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Unit {
+pub(crate) enum Unit {
     Header {
         block_type: BlockType,
         level: Option<u8>,
@@ -49,7 +56,7 @@ fn to_units(blocks: &[BodyBlock]) -> Vec<Unit> {
     units
 }
 
-fn from_units(units: Vec<Unit>) -> Vec<BodyBlock> {
+pub(crate) fn from_units(units: Vec<Unit>) -> Vec<BodyBlock> {
     let mut blocks: Vec<BodyBlock> = Vec::new();
     for unit in units {
         match unit {
@@ -116,6 +123,90 @@ fn edit_between(base: &[Unit], other: &[Unit]) -> Edit {
     }
 }
 
+/// The word an edit is inside of, as a range of `base`, with the word it became. `None` when the
+/// edit is not to exactly one word.
+fn changed_word(base: &[Unit], edit: &Edit) -> Option<(Range<usize>, Vec<Unit>)> {
+    let edited: Vec<Unit> = [&base[..edit.lo], &edit.ins, &base[edit.hi..]].concat();
+    let end = edit.lo + edit.ins.len();
+    let (words, now) = (words_of(base), words_of(&edited));
+    let word = words.into_iter().find(|word| {
+        word.start <= edit.lo && edit.hi <= word.end && !is_blank(&base[word.clone()])
+    })?;
+    let became = now
+        .into_iter()
+        .find(|word| word.start <= edit.lo && end <= word.end)?;
+    let same_place =
+        became.start == word.start && edited.len() - became.end == base.len() - word.end;
+    let became = &edited[became];
+    (same_place && !is_blank(became)).then(|| (word, became.to_vec()))
+}
+
+fn words_of(units: &[Unit]) -> Vec<Range<usize>> {
+    let text = text_of(units);
+    let mut at = 0;
+    word_ranges(&text)
+        .into_iter()
+        .map(|word| {
+            let start = at;
+            at += text[word].chars().count();
+            start..at
+        })
+        .collect()
+}
+
+fn text_of(units: &[Unit]) -> String {
+    units
+        .iter()
+        .map(|unit| match unit {
+            Unit::Header { .. } => '\n',
+            Unit::Char(c, _) => *c,
+        })
+        .collect()
+}
+
+fn is_blank(units: &[Unit]) -> bool {
+    text_of(units).trim().is_empty()
+}
+
+/// The body with both sides' words side by side, when putting the letters of both into one word
+/// would make a third word or number.
+fn keep_both_words(base: &[Unit], remote: &Edit, local: &Edit) -> Option<Vec<Unit>> {
+    let (word, theirs) = changed_word(base, remote)?;
+    let (own_word, ours) = changed_word(base, local)?;
+    if word != own_word {
+        return None;
+    }
+    let same_letters = remote.lo < local.hi && local.lo < remote.hi;
+    let both_new = !remote.ins.is_empty() && !local.ins.is_empty();
+    let is_number = |units: &[Unit]| !numbers(&text_of(units)).is_empty();
+    let number = is_number(&theirs) && is_number(&ours);
+    (number || (same_letters && both_new)).then(|| {
+        let space = Unit::Char(' ', InlineMarks::default());
+        [
+            &base[..word.start],
+            &theirs,
+            &[space],
+            &ours,
+            &base[word.end..],
+        ]
+        .concat()
+    })
+}
+
+/// An edit to a word as an edit of the whole word, when the other side's edit reaches into that
+/// word from outside. Someone who changed `10` to `15` in a sentence another person removed
+/// leaves `15` behind, not a stray `5`.
+fn whole_word(base: &[Unit], edit: &Edit, other: &Edit) -> Option<Edit> {
+    let (word, ins) = changed_word(base, edit)?;
+    let reaches_in = other.lo < word.end && word.start < other.hi;
+    let inside = word.start <= other.lo && other.hi <= word.end;
+    (reaches_in && !inside).then_some(Edit {
+        lo: word.start,
+        hi: word.end,
+        ins,
+    })
+}
+
 /// Merges the editor's edit (`base` → `new`) into the document's body (`current`).
 ///
 /// All three are expected in the normalized form `rich_text::normalize_blocks` returns.
@@ -135,6 +226,13 @@ pub fn merge_body_blocks(
     let base_units = to_units(base);
     let local = edit_between(&base_units, &to_units(new));
     let remote = edit_between(&base_units, &to_units(current));
+
+    if let Some(units) = keep_both_words(&base_units, &remote, &local) {
+        return from_units(units);
+    }
+    let whole_local = whole_word(&base_units, &local, &remote);
+    let remote = whole_word(&base_units, &remote, &local).unwrap_or(remote);
+    let local = whole_local.unwrap_or(local);
 
     let m_lo = local.lo.min(remote.lo);
     let m_hi = local.hi.max(remote.hi);
@@ -257,6 +355,52 @@ mod tests {
         let current = vec![para("one 2 three")];
         let new = vec![para("one ")];
         assert_eq!(plain(&merge_body_blocks(&base, &current, &new)), "one 2");
+    }
+
+    #[test]
+    fn a_word_both_replaced_is_kept_twice() {
+        for (base, theirs, ours, merged) in [
+            // Numbers: any two changes to one would make a third.
+            (
+                "Order 10 chairs",
+                "Order 15 chairs",
+                "Order 20 chairs",
+                "Order 15 20 chairs",
+            ),
+            ("Order 10", "Order 100", "Order 15", "Order 100 15"),
+            ("At 9:00.", "At 9:30.", "At 8:00.", "At 9:30 8:00."),
+            // Words where both replaced the same letters.
+            ("On Friday", "On Monday", "On Tuesday", "On Monday Tuesday"),
+        ] {
+            let merge = merge_body_blocks(&[para(base)], &[para(theirs)], &[para(ours)]);
+            assert_eq!(plain(&merge), merged);
+        }
+    }
+
+    #[test]
+    fn changes_that_fit_into_one_word_are_joined() {
+        for (base, theirs, ours, merged) in [
+            // Two corrections in one word.
+            ("adress lsit", "address lsit", "adress list", "address list"),
+            ("recieveed", "receiveed", "recieved", "received"),
+            // Something else beside a number.
+            ("Order 10", "Order 10 chairs", "Order 15", "Order 15 chairs"),
+            ("Order 10", "Order 15", "Order 10.", "Order 15."),
+        ] {
+            let merge = merge_body_blocks(&[para(base)], &[para(theirs)], &[para(ours)]);
+            assert_eq!(plain(&merge), merged);
+        }
+    }
+
+    #[test]
+    fn a_word_changed_in_removed_text_is_left_whole() {
+        let base = [para("Keep. Order 10 chairs. End.")];
+        let changed = [para("Keep. Order 15 chairs. End.")];
+        let removed = [para("Keep. End.")];
+        for (theirs, ours) in [(&changed, &removed), (&removed, &changed)] {
+            let merge = merge_body_blocks(&base, theirs, ours);
+            assert_eq!(plain(&merge), "Keep. 15End.");
+        }
     }
 
     #[test]

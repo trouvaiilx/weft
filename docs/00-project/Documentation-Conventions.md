@@ -2,7 +2,7 @@
 title: Documentation Conventions
 status: Confirmed
 created: 2026-12-09
-updated: 2026-12-22
+updated: 2026-12-23
 tags:
   - weft
   - stage-0
@@ -67,7 +67,7 @@ Traceability across research, requirements, architecture, evaluation, and implem
 | `NFR-001`.. | Measurable non-functional requirements (Stage 2) | [[Non-Functional-Requirements]] |
 | `UC-001`.. | Actor-goal use cases (Stage 2) | [[Use-Case-Catalogue]] |
 | `AC-001`.. | Testable acceptance criteria (Stage 2) | [[Acceptance-Criteria]] |
-| `ADR-0001`..`ADR-0012` | Architecture Decision Records (Stage 3; `ADR-0009` Stage 6d; `ADR-0010` Stage 6e; `ADR-0011` Stage 6f; `ADR-0012` split view) | [[Architecture-Overview]] ([[ADR-0001-Template]]–[[ADR-0012-Split-View-Panes]]) |
+| `ADR-0001`..`ADR-0013` | Architecture Decision Records (Stage 3; `ADR-0009` Stage 6d; `ADR-0010` Stage 6e; `ADR-0011` Stage 6f; `ADR-0012` split view; `ADR-0013` clashing edits) | [[Architecture-Overview]] ([[ADR-0001-Template]]–[[ADR-0013-Clashing-Edits]]) |
 | `WBS-0`..`WBS-7` | Work Breakdown Structure packages (Stage 4; `WBS-5.6` Stage 6d; `WBS-5.7` Stage 6e; `WBS-5.8` Stage 6f) | [[Work-Breakdown-Structure]] |
 | `M0`..`M7` | Provisional delivery milestones (`M0`..`M7c`, Stage 4; `M7a.1` Stage 6d; `M7a.2` Stage 6e; `M7a.3` Stage 6f) | [[Milestones-and-Roadmap]] |
 | `RISK-01`..`RISK-18` | Technical, schedule, and study risks (Stage 4; `RISK-13` Stage 6d; `RISK-14` Stage 6e; `RISK-15`..`RISK-18` Stage 6f) | [[Risk-Register]] |

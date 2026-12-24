@@ -231,26 +231,28 @@ pub(crate) fn write_blocks(
 /// How a character is shown: its block's type, level and parents, and its marks. A `\n` in a
 /// plain body separates paragraphs, so it differs from a `\n` line break inside a rich block.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct CharFormat {
-    block: BlockFormat,
-    marks: InlineMarks,
-    paragraph_break: bool,
+pub(crate) struct CharFormat {
+    pub block: BlockFormat,
+    pub marks: InlineMarks,
+    pub paragraph_break: bool,
 }
 
 /// One element of a body's `Text` in order: a block marker, or some text.
-struct BodyElement {
-    id: ObjId,
+pub(crate) struct BodyElement {
+    pub id: ObjId,
     /// `None` for a block marker.
-    text: Option<ElementText>,
+    pub text: Option<ElementText>,
+    /// The block a marker starts; `None` for text.
+    pub block: Option<BlockFormat>,
     /// Where it ends in the plain projection, in UTF-16 code units.
-    end: u32,
+    pub end: u32,
 }
 
-struct ElementText {
-    text: String,
+pub(crate) struct ElementText {
+    pub text: String,
     /// Index into the interned formats.
-    format: usize,
-    start: u32,
+    pub format: usize,
+    pub start: u32,
 }
 
 impl ElementText {
@@ -261,9 +263,9 @@ impl ElementText {
 }
 
 /// A body's elements, and the formats they point into.
-struct BodyElements {
-    elements: Vec<BodyElement>,
-    formats: Vec<CharFormat>,
+pub(crate) struct BodyElements {
+    pub elements: Vec<BodyElement>,
+    pub formats: Vec<CharFormat>,
 }
 
 /// Every element of a body at `heads` in order, with the format of its characters, so the
@@ -271,13 +273,13 @@ struct BodyElements {
 ///
 /// `None` when the elements could not be lined up with the spans, which a well-formed body
 /// never causes.
-fn body_elements(
+pub(crate) fn body_elements(
     doc: &AutoCommit,
     body_obj: &ObjId,
     heads: &[ChangeHash],
 ) -> Result<Option<BodyElements>, WeftError> {
     enum Token {
-        Block,
+        Block(BlockFormat),
         Char(char, usize),
     }
     fn intern(formats: &mut Vec<CharFormat>, format: CharFormat) -> usize {
@@ -299,15 +301,11 @@ fn body_elements(
         match span {
             Span::Block(map) => {
                 block = block_from_map(&map);
-                tokens.push(Token::Block);
+                tokens.push(Token::Block(block_format(&block)));
             }
             Span::Text { text, marks } => {
                 let format = CharFormat {
-                    block: BlockFormat {
-                        block_type: block.block_type,
-                        level: block.level,
-                        parents: block.parents.clone(),
-                    },
+                    block: block_format(&block),
                     marks: marks_from_set(marks.as_deref()),
                     paragraph_break: false,
                 };
@@ -338,15 +336,16 @@ fn body_elements(
     for (value, id) in doc.values_at(body_obj, heads) {
         match value {
             Value::Object(_) => {
-                if !matches!(next.next(), Some(Token::Block)) {
+                let Some(Token::Block(block)) = next.next() else {
                     return Ok(None);
-                }
+                };
                 // The plain projection joins blocks with a line end.
                 at += u32::from(block_open);
                 block_open = true;
                 elements.push(BodyElement {
                     id,
                     text: None,
+                    block: Some(block.clone()),
                     end: at,
                 });
             }
@@ -379,6 +378,7 @@ fn body_elements(
                             format,
                             start,
                         }),
+                        block: None,
                         end: at,
                     });
                 }
@@ -745,6 +745,14 @@ fn push_span(spans: &mut Vec<InlineSpan>, text: String, marks: InlineMarks) {
     match spans.last_mut() {
         Some(last) if last.marks == marks => last.text.push_str(&text),
         _ => spans.push(InlineSpan { text, marks }),
+    }
+}
+
+fn block_format(block: &BodyBlock) -> BlockFormat {
+    BlockFormat {
+        block_type: block.block_type,
+        level: block.level,
+        parents: block.parents.clone(),
     }
 }
 

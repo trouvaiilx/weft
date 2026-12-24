@@ -1,9 +1,10 @@
 import { isAllowedLink } from "../links";
-import { MAX_PARENTS, plainText, projectWrite } from "../richText";
+import { MAX_PARENTS, plainBlocks, plainText, projectWrite } from "../richText";
 import type {
   BodyBlock,
   ChangedRange,
   CheckpointId,
+  ClashChoice,
   DiffDigest,
   DiscoveredPeer,
   DocumentId,
@@ -70,7 +71,7 @@ const SAMPLE_EDITED_BODY: BodyBlock[] = [
     parents: [],
     spans: [
       {
-        text: "Peers exchange session-shared document catalogs and multi-round Automerge sync frames over local TCP/WebSocket connections.",
+        text: "Peers exchange session-shared document catalogs and multi-round Automerge sync frames over local TCP/WebSocket connections. A silent transfer stops after 645 seconds.",
         marks: {},
       },
     ],
@@ -347,9 +348,10 @@ function createDefaultPreviewState(): PreviewState {
               facets: [
                 {
                   Edit: {
-                    before_excerpt: "Peers exchange sync frames over TCP.",
+                    before_excerpt:
+                      "Peers exchange sync frames over TCP. A silent transfer stops after 30 seconds.",
                     after_excerpt:
-                      "Peers exchange session-shared document catalogs and multi-round Automerge sync frames over local TCP/WebSocket connections.",
+                      "Peers exchange session-shared document catalogs and multi-round Automerge sync frames over local TCP/WebSocket connections. A silent transfer stops after 645 seconds.",
                     formatting_changed: true,
                     format_changes: [
                       {
@@ -366,6 +368,7 @@ function createDefaultPreviewState(): PreviewState {
                     changed_ranges: sampleRanges([
                       ["session-shared document catalogs and multi-round Automerge", "text"],
                       ["local TCP/WebSocket connections", "text"],
+                      ["645", "text"],
                       ["Interrupted transfers retain partial sync state safely.", "format"],
                     ]),
                     body_length: plainText(SAMPLE_EDITED_BODY).length,
@@ -402,6 +405,42 @@ function createDefaultPreviewState(): PreviewState {
                     },
                     created_at_ms: 1733801210000,
                   },
+                },
+              ],
+              clashes: [
+                {
+                  id: "c1a5b00000000001",
+                  kind: "number",
+                  before: "30",
+                  now: "645",
+                  versions: [
+                    {
+                      text: "45",
+                      contributors: [
+                        {
+                          actor_id_hex: "a418f2c091b3",
+                          short_id: "a418f2",
+                          display_label: "Elena Vance",
+                          is_unknown_actor: false,
+                          latest_timestamp_ms: null,
+                        },
+                      ],
+                      is_own: true,
+                    },
+                    {
+                      text: "60",
+                      contributors: [
+                        {
+                          actor_id_hex: "b820c144e902",
+                          short_id: "b820c1",
+                          display_label: "Marcus Lin",
+                          is_unknown_actor: false,
+                          latest_timestamp_ms: null,
+                        },
+                      ],
+                      is_own: false,
+                    },
+                  ],
                 },
               ],
             },
@@ -781,6 +820,30 @@ export const previewMock = {
     if (node) {
       node.title = title.trim();
     }
+  },
+
+  async settleClash(
+    docId: DocumentId,
+    nodeId: NodeId,
+    clashId: string,
+    choice: ClashChoice
+  ): Promise<void> {
+    const node = state.trees[docId]?.nodes[nodeId];
+    const entry = state.digests[docId]?.entries.find((e) => e.node_id === nodeId);
+    const clash = entry?.clashes?.find((c) => c.id === clashId);
+    const chosen = choice === "Both" ? clash?.both : clash?.versions[choice.Version]?.text;
+    if (!node || !entry || !clash || chosen === undefined) {
+      throw {
+        code: "InvalidOperation",
+        message: "These words have changed since the review opened.",
+        recoverable: true,
+      };
+    }
+    const blocks = structuredClone(node.body_blocks ?? plainBlocks(node.body));
+    const span = blocks.flatMap((b) => b.spans).find((s) => s.text.includes(clash.now));
+    if (span) span.text = span.text.replace(clash.now, chosen);
+    Object.assign(node, projectWrite(!!node.body_blocks, blocks));
+    entry.clashes = entry.clashes?.filter((c) => c !== clash);
   },
 
   async deleteNodeSubtree(docId: DocumentId, nodeId: NodeId): Promise<void> {

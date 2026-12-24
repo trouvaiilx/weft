@@ -17,7 +17,7 @@ related:
 
 # Versioning
 
-Weft has one version for the whole codebase. It is written once, as `version` under `[workspace.package]` in the root `Cargo.toml`. The current version is `0.2.0`.
+Weft has one version for the whole codebase. It is written once, as `version` under `[workspace.package]` in the root `Cargo.toml`. The current version is `0.3.0`.
 
 ## 1. Who Reads It
 
@@ -69,3 +69,4 @@ Stage 7 evidence names the frozen baseline commit ([[Development-Log]] §9), not
 |---|---|
 | `0.1.0` | Everything up to `60e5d90` on `main`: Stages 6a to 6f. Never tagged. |
 | `0.2.0` | The interface overhaul, split view, home page, change marks, one version for the codebase, and a licence. File format and protocols are those of `0.1.0`. |
+| `0.3.0` | Clashing edits in the review: words several people changed at once, with a choice between their versions. File format and protocols are those of `0.1.0`. |

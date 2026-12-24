@@ -10,6 +10,7 @@ use automerge::{
 use uuid::Uuid;
 
 use crate::attribution::{get_checkpoints_impl, ActorDirectory};
+use crate::clash;
 use crate::error::WeftError;
 use crate::projection::{
     crdt_err, get_field, normalize_line_endings, project_snapshot, root_map_id, validate_heads,
@@ -118,6 +119,11 @@ pub(crate) fn compute_digest_impl(
     let local_hex_set: HashSet<String> =
         local_actor_ids.iter().map(|a| a.to_hex_string()).collect();
 
+    let mut clashes = if clash::can_exist(&delta_changes, target_heads) {
+        clash::find(doc, last_seen_heads, target_heads, &obj_index, None)?
+    } else {
+        BTreeMap::new()
+    };
     let mut entries = Vec::new();
     let mut solo_local_nodes_excluded = 0usize;
 
@@ -203,6 +209,13 @@ pub(crate) fn compute_digest_impl(
             contributors,
             is_compound_or_conflict,
             rationales,
+            clashes: clashes
+                .remove(&node_id)
+                .filter(|_| !is_tombstoned)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|clash| clash.describe(&actor_dir, &local_hex_set))
+                .collect(),
         });
     }
 
@@ -356,7 +369,14 @@ fn toposort_changes(changes: Vec<Change>) -> Vec<Change> {
         .collect()
 }
 
-struct ObjIndex {
+/// The characters one change typed into a body and removed from it.
+#[derive(Debug, Default)]
+pub(crate) struct TextOps {
+    pub typed: Vec<ObjId>,
+    pub removed: Vec<ObjId>,
+}
+
+pub(crate) struct ObjIndex {
     nodes_objs: HashSet<legacy::ObjectId>,
     node_obj_to_id: HashMap<legacy::ObjectId, NodeId>,
     body_obj_to_id: HashMap<legacy::ObjectId, NodeId>,
@@ -364,7 +384,37 @@ struct ObjIndex {
 }
 
 impl ObjIndex {
-    fn from_snapshots(
+    /// The characters a change typed and removed, by section. Formatting is not text.
+    pub(crate) fn text_changed_by(&self, change: &Change) -> BTreeMap<NodeId, TextOps> {
+        let change = change.decode();
+        let mut changed: BTreeMap<NodeId, TextOps> = BTreeMap::new();
+        for (index, op) in change.operations.iter().enumerate() {
+            let Some(&node_id) = self.body_obj_to_id.get(&op.obj) else {
+                continue;
+            };
+            if op.insert {
+                if !matches!(
+                    op.action,
+                    legacy::OpType::MarkBegin(..) | legacy::OpType::MarkEnd(..)
+                ) {
+                    let id = change.start_op.get() + index as u64;
+                    changed.entry(node_id).or_default().typed.push(ObjId::Id(
+                        id,
+                        change.actor_id.clone(),
+                        0,
+                    ));
+                }
+            } else if let (legacy::OpType::Delete, legacy::Key::Seq(legacy::ElementId::Id(id))) =
+                (&op.action, &op.key)
+            {
+                let id = ObjId::Id(id.counter(), id.actor().clone(), 0);
+                changed.entry(node_id).or_default().removed.push(id);
+            }
+        }
+        changed
+    }
+
+    pub(crate) fn from_snapshots(
         doc: &AutoCommit,
         last_seen_heads: &[ChangeHash],
         target_heads: &[ChangeHash],
@@ -579,6 +629,10 @@ fn inspect_delta_changes(delta_changes: &[Change], obj_index: &mut ObjIndex) -> 
             }
 
             if let Some(&node_id) = obj_index.node_obj_to_id.get(&op.obj) {
+                // Saying that a clash is settled changes nothing to review.
+                if matches!(&op.key, legacy::Key::Map(k) if k.starts_with(clash::SETTLED_PREFIX)) {
+                    continue;
+                }
                 let trace = traces.entry(node_id).or_default();
                 NodeDeltaTrace::record_actor(&mut trace.actors, &actor_hex, ts_ms);
                 touched_in_change.insert(node_id);
@@ -1304,8 +1358,8 @@ fn resolve_ancestor_path(
     titles
 }
 
-/// The node's body `Text` object at `heads`, if the node had one then.
-fn body_obj_at(
+/// The node's own `Map` object at `heads`, if there was one then.
+pub(crate) fn node_obj_at(
     doc: &AutoCommit,
     node_id: NodeId,
     heads: &[ChangeHash],
@@ -1313,9 +1367,19 @@ fn body_obj_at(
     let Some(nodes_obj) = root_map_id(doc, NODES_KEY, Some(heads))? else {
         return Ok(None);
     };
-    let Some((Value::Object(ObjType::Map), node_obj)) =
-        get_field(doc, &nodes_obj, &node_id.to_string(), Some(heads))?
-    else {
+    match get_field(doc, &nodes_obj, &node_id.to_string(), Some(heads))? {
+        Some((Value::Object(ObjType::Map), node_obj)) => Ok(Some(node_obj)),
+        _ => Ok(None),
+    }
+}
+
+/// The node's body `Text` object at `heads`, if the node had one then.
+pub(crate) fn body_obj_at(
+    doc: &AutoCommit,
+    node_id: NodeId,
+    heads: &[ChangeHash],
+) -> Result<Option<ObjId>, WeftError> {
+    let Some(node_obj) = node_obj_at(doc, node_id, heads)? else {
         return Ok(None);
     };
     match get_field(doc, &node_obj, "body", Some(heads))? {

@@ -116,7 +116,7 @@ Weft is built with open-source libraries that are downloaded when it is built, n
 | [iroh](https://github.com/n0-computer/iroh) | MIT or Apache-2.0 |
 | [Tauri](https://github.com/tauri-apps/tauri) and its dialog and opener plugins | MIT or Apache-2.0 |
 | [Tokio](https://github.com/tokio-rs/tokio), [tokio-tungstenite](https://github.com/snapview/tokio-tungstenite) | MIT |
-| [mdns-sd](https://github.com/keepsimple1/mdns-sd), [Serde](https://github.com/serde-rs/serde), [serde_json](https://github.com/serde-rs/json), [thiserror](https://github.com/dtolnay/thiserror), [uuid](https://github.com/uuid-rs/uuid), [base64](https://github.com/marshallpierce/rust-base64), [futures-util](https://github.com/rust-lang/futures-rs) | MIT or Apache-2.0 |
+| [mdns-sd](https://github.com/keepsimple1/mdns-sd), [Serde](https://github.com/serde-rs/serde), [serde_json](https://github.com/serde-rs/json), [thiserror](https://github.com/dtolnay/thiserror), [uuid](https://github.com/uuid-rs/uuid), [base64](https://github.com/marshallpierce/rust-base64), [futures-util](https://github.com/rust-lang/futures-rs), [unicode-segmentation](https://github.com/unicode-rs/unicode-segmentation) | MIT or Apache-2.0 |
 | [BLAKE3](https://github.com/BLAKE3-team/BLAKE3) | CC0-1.0 or Apache-2.0 |
 | [React](https://github.com/facebook/react), [Tiptap](https://github.com/ueberdosis/tiptap), [ProseMirror](https://github.com/ProseMirror) | MIT |
 | [Lucide](https://github.com/lucide-icons/lucide) (icons) | ISC |

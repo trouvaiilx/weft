@@ -2,7 +2,7 @@
 title: Acceptance Criteria
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-22
+updated: 2026-12-23
 tags:
   - weft
   - stage-2
@@ -22,13 +22,14 @@ related:
   - "[[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]"
   - "[[ADR-0011-Live-Collaboration-over-iroh]]"
   - "[[ADR-0012-Split-View-Panes]]"
+  - "[[ADR-0013-Clashing-Edits]]"
 ---
 
 # Acceptance Criteria
 
-> **Status:** `Proposed` (Defines concrete `Given / When / Then` observable criteria `AC-001`..`AC-070` covering every requirement in [[Functional-Requirements]] and [[Non-Functional-Requirements]]; specific test cases and evaluation runs bind to these IDs in Stages 5–7.)
+> **Status:** `Proposed` (Defines concrete `Given / When / Then` observable criteria `AC-001`..`AC-072` covering every requirement in [[Functional-Requirements]] and [[Non-Functional-Requirements]]; specific test cases and evaluation runs bind to these IDs in Stages 5–7.)
 
-`AC-001`..`AC-032` verify `FR-001`..`FR-032` respectively; `AC-033`..`AC-044` verify `NFR-001`..`NFR-012` respectively. Stage 6d added `AC-045` and `AC-046` (verifying `FR-033`) and `AC-047` (verifying `FR-034`). Stage 6e amended `AC-006` and added `AC-048`..`AC-050` (verifying `FR-035`) and `AC-051` (verifying `FR-036`). Stage 6f added `AC-052`..`AC-061` (verifying `FR-037`..`FR-046` respectively) and `AC-062`..`AC-064` (verifying `NFR-013`..`NFR-015` respectively). The interface overhaul of `2026-12-22` added `AC-065` (verifying `FR-047`), and the user's review of it `AC-066`..`AC-070` (verifying `FR-048`..`FR-052` respectively) and amendments of `AC-029`, `AC-047`, `AC-051` and `AC-065`.
+`AC-001`..`AC-032` verify `FR-001`..`FR-032` respectively; `AC-033`..`AC-044` verify `NFR-001`..`NFR-012` respectively. Stage 6d added `AC-045` and `AC-046` (verifying `FR-033`) and `AC-047` (verifying `FR-034`). Stage 6e amended `AC-006` and added `AC-048`..`AC-050` (verifying `FR-035`) and `AC-051` (verifying `FR-036`). Stage 6f added `AC-052`..`AC-061` (verifying `FR-037`..`FR-046` respectively) and `AC-062`..`AC-064` (verifying `NFR-013`..`NFR-015` respectively). The interface overhaul of `2026-12-22` added `AC-065` (verifying `FR-047`), and the user's review of it `AC-066`..`AC-070` (verifying `FR-048`..`FR-052` respectively) and amendments of `AC-029`, `AC-047`, `AC-051` and `AC-065`. `AC-071` and `AC-072` (verifying `FR-053` and `FR-054`) were added on `2026-12-23`.
 
 ---
 
@@ -614,3 +615,23 @@ related:
 - **When:** The user starts Weft; opens a recent document; chooses New document and then Back; creates a document with a name and the Project plan sections, and tries one with a blank name; repeats the start in `SilentMerge`.
 - **Then:** Weft starts on the home page with a greeting that fits the clock, ready for a name; New document is marked as current only while the page shows; Back returns to the same section; the document has the plan's sections in order and the blank name creates nothing; the page offers the last split view until a document is opened; recent documents are newest first and only ids and times are stored; in `SilentMerge` the page differs only in the missing unreviewed counts.
 - **Verification Mode:** `apps/desktop` Vitest (`TEST-070`) + browser preview inspection.
+
+---
+
+## Clashing Edit Criteria (`AC-071`, `AC-072`)
+
+### AC-071: The Review Asks About the Words That Clash
+
+- **Verifies:** `FR-053` (`UC-055`)
+- **Given:** Peers A and B hold the same section and have not heard from each other; a third person has reviewed it.
+- **When:** A and B each change it: the same number, the same word, the same misspelling, the mark at the end, one removing a sentence the other extends, one adding "not" beside the other's addition; and in another section A and B correct different letters of one word, change different words and each add a sentence. All three then sync, and the third person opens the review.
+- **Then:** The entry lists each clash once with its kind, the words before and now, and each version with its author; the changes that fit together are not listed; A, B and the third person find the same clashes; after **Mark reviewed** they do not return; `SilentMerge` shows none of this and holds the same text.
+- **Verification Mode:** `weft-core` clash tests, `weft-eval` corpus Category I and property test, and `apps/desktop` Vitest (`TEST-075`) + browser preview inspection.
+
+### AC-072: A Kept Version Ends the Clash
+
+- **Verifies:** `FR-054` (`UC-055`)
+- **Given:** A clash in the review, with the section open in the editor.
+- **When:** The user keeps one version; in another clash keeps both; in a third keeps the sentence as it is; two people keep a version of the same clash before they sync; and the user chooses after someone changed the words.
+- **Then:** The text holds the chosen words and nothing else changed; the open editor shows them; after syncing nobody is asked about them again, except that two people who kept the same version at once may find it there twice and are then asked once more, with one version and **Keep one**; the late choice writes nothing and the review says that the words have changed.
+- **Verification Mode:** `weft-core` clash tests and property test, desktop command test, and `apps/desktop` Vitest (`TEST-075`) + browser preview inspection.
