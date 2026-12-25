@@ -22,6 +22,8 @@ import type {
   PeerPresence,
   PresenceUpdate,
   NodeId,
+  OpenedDocument,
+  OpenedFiles,
   PeerAddress,
   ProjectedTree,
   SharedDocSummary,
@@ -318,10 +320,15 @@ export const weftClient = {
     );
   },
 
-  importWeftArchive(path: string): Promise<DocumentId> {
+  importWeftArchive(path: string): Promise<OpenedDocument> {
     return callCommand("import_weft_archive", { path }, () =>
       previewMock.importWeftArchive()
     );
+  },
+
+  /** Opens the files that were opened with Weft from a file manager, each once. */
+  openWaitingFiles(): Promise<OpenedFiles> {
+    return callCommand("open_waiting_files", undefined, async () => ({ opened: [], failed: [] }));
   },
 
   setStudyMode(mode: StudyMode): Promise<StudyMode> {
@@ -401,6 +408,12 @@ export const weftClient = {
     return listen<{ unsaved: DocumentId[] }>("weft://save-state", (event) =>
       callback(event.payload.unsaved)
     );
+  },
+
+  /** Someone opened a file with Weft (`weft://files-waiting`); see `openWaitingFiles`. */
+  async onFilesWaiting(callback: () => void): Promise<() => void> {
+    if (!isTauriRuntime()) return () => {};
+    return listen("weft://files-waiting", () => callback());
   },
 
   /** How many documents `listDocuments` left out because they cannot be read. */

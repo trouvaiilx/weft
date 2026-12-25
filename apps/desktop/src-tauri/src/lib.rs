@@ -1,10 +1,12 @@
 pub mod commands;
 pub mod error;
 pub mod live;
+pub mod opened;
 pub mod saver;
 pub mod state;
 
-use std::path::Path;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub use error::{parse_heads_hex, IpcError};
@@ -12,6 +14,8 @@ pub use state::{AppState, StudyMode, WorkspaceSnapshot};
 
 use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 use weft_core::{PeerAddress, WeftError};
+
+use opened::{files_in_args, WaitingFiles};
 
 /// Sends events to the webview (`live::LIVE_EVENT`, `live::SYNC_APPLIED_EVENT`).
 struct TauriEmitter(tauri::AppHandle);
@@ -105,13 +109,28 @@ fn show_main_window(app: &tauri::AppHandle) {
     }
 }
 
+/// Keeps files to open for the window, and tells it that they are there.
+fn open_files(app: &tauri::AppHandle, files: Vec<PathBuf>) {
+    if app.state::<WaitingFiles>().add(files) {
+        let _ = app.emit(opened::FILES_WAITING_EVENT, ());
+    }
+}
+
 /// Launches the Tauri v2 desktop application shell over `AppState` and the typed IPC commands.
 pub fn run() {
+    let waiting = WaitingFiles::default();
+    waiting.add(files_in_args(
+        std::env::args_os(),
+        &std::env::current_dir().unwrap_or_default(),
+    ));
     let app = tauri::Builder::default()
         // First, so that a second Weft ends before it opens anything.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             show_main_window(app);
+            let args = args.into_iter().map(OsString::from);
+            open_files(app, files_in_args(args, Path::new(&cwd)));
         }))
+        .manage(waiting)
         .plugin(tauri_plugin_dialog::init())
         // Opens link targets in the system browser (Stage 6e, `ADR-0010` §6); the capability
         // scopes it to http, https and mailto URLs.
@@ -190,6 +209,7 @@ pub fn run() {
             commands::sync_with_peer,
             commands::export_weft_archive,
             commands::import_weft_archive,
+            commands::open_waiting_files,
             commands::set_study_mode,
             commands::get_projected_tree,
             commands::get_document_view,
@@ -214,6 +234,13 @@ pub fn run() {
     };
 
     app.run(|app_handle, event| {
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Opened { urls } = &event {
+            open_files(
+                app_handle,
+                urls.iter().filter_map(opened::file_of_url).collect(),
+            );
+        }
         if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit) {
             if let Some(state) = app_handle.try_state::<AppState>() {
                 state.close();

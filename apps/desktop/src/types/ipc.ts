@@ -15,6 +15,19 @@ export type ReviewState =
   | { Unreviewed: { unreviewed_change_count: number } }
   | "Synced";
 
+/** A document that was opened from a `.weft` file. */
+export interface OpenedDocument {
+  doc_id: DocumentId;
+  /** It was here before: this is that copy, and nothing in the file went into it. */
+  already_here: boolean;
+}
+
+/** What became of the files someone opened with Weft from their file manager. */
+export interface OpenedFiles {
+  opened: OpenedDocument[];
+  failed: { name: string; message: string }[];
+}
+
 export interface DocumentSummary {
   doc_id: DocumentId;
   title: string;
