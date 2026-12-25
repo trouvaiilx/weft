@@ -44,6 +44,7 @@ import { searchShortcuts } from "../shortcutList";
 import { useContextMenu } from "./ContextMenu";
 import { usePresence } from "./Presence";
 import { ShortcutRows, ShortcutsSettings } from "./ShortcutsSettings";
+import { WeftMark } from "./WeftMark";
 
 export type SettingsSectionId =
   | "profile"
@@ -901,7 +902,9 @@ export function SettingsDialog({
             id={id}
             label={meta.label}
             description="A local-first app for writing and reviewing structured documents together. Your documents are saved on this computer and work offline. Sharing is up to you, one document at a time: LAN Sync on your local network, or live editing, which also works over the internet."
-          />
+          >
+            <WeftMark size={48} />
+          </SettingRow>
         );
       case "version":
         return (

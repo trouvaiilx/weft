@@ -1,4 +1,4 @@
-# Weft
+# <picture><source media="(prefers-color-scheme: dark)" srcset="design/brand/lockup-dark.svg"><img src="design/brand/lockup.svg" alt="Weft" height="72"></picture>
 
 **Design and Evaluation of a Review-Oriented, Offline-First Synchronization Layer for Hierarchical Collaborative Documents Using Automerge in Rust**
 
