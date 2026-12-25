@@ -141,6 +141,12 @@ interface PaneChange {
   apply: (panes: PaneWorkspace, active: DocumentId | null) => PaneWorkspace;
 }
 
+/**
+ * What one pane's editor has saved of a section, and what it still has to save. It stays when
+ * everything is saved: the editor starts over from the saved body only when it is redrawn, and
+ * a key pressed before that must be merged against what was saved last, or the words saved just
+ * now would go in a second time.
+ */
 interface PendingNodeEdit {
   docId: DocumentId;
   latestSeq: number;
@@ -917,9 +923,7 @@ export function App() {
       }
     } finally {
       entry.inFlight = false;
-      if (entry.waiters.length === 0) {
-        pendingEditsRef.current.delete(key);
-      }
+      if (deletedDocIdsRef.current.has(docId)) pendingEditsRef.current.delete(key);
     }
   }
 
@@ -939,6 +943,10 @@ export function App() {
     const key = `${paneId}:${docId}:${nodeId}`;
     let entry = pendingEditsRef.current.get(key);
     if (!entry) {
+      // A pane has one editor, so what it had open before is done with once it is saved.
+      for (const [other, { inFlight }] of pendingEditsRef.current) {
+        if (other.startsWith(`${paneId}:`) && !inFlight) pendingEditsRef.current.delete(other);
+      }
       entry = {
         docId,
         latestSeq: 0,
