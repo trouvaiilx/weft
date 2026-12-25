@@ -1,0 +1,280 @@
+# Builds Weft for every system and processor, installs and starts what it built, and prepares a
+# release. docs/06-implementation/Releasing.md says how to make one.
+#
+# - A tag vX.Y.Z builds everything and leaves a draft release for a person to publish.
+# - A pull request that changes how Weft is packaged builds and tests the same, without a release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/**
+      - apps/desktop/src-tauri/*.json
+      - apps/desktop/src-tauri/Info.plist
+      - apps/desktop/src-tauri/icons/**
+      - apps/desktop/src-tauri/linux/**
+      - apps/desktop/src-tauri/windows/**
+  workflow_dispatch:
+
+# Nothing more for any job that builds, installs dependencies or runs what it built.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+  NODE_VERSION: 24
+  PNPM_VERSION: 12.30.1
+  RUST_VERSION: 1.100.1
+
+jobs:
+  # Stops at once when the tag, the version and the changelog do not agree.
+  check:
+    name: Check the version
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node scripts/release.mjs check "$GITHUB_REF_NAME"
+
+  windows:
+    name: Windows ${{ matrix.name }}
+    needs: check
+    if: ${{ !cancelled() && needs.check.result != 'failure' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: x64, runner: windows-latest, target: x86_64-pc-windows-msvc }
+          - { name: x86, runner: windows-latest, target: i686-pc-windows-msvc }
+          - { name: arm64, runner: windows-11-arm, target: aarch64-pc-windows-msvc }
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - run: npm install --global pnpm@$env:PNPM_VERSION
+      - run: |
+          rustup toolchain install $env:RUST_VERSION --profile minimal --target ${{ matrix.target }}
+          rustup default $env:RUST_VERSION
+      - run: pnpm install --frozen-lockfile
+        working-directory: apps/desktop
+      - run: pnpm tauri build --target ${{ matrix.target }} -- --locked
+        working-directory: apps/desktop
+      - run: |
+          New-Item packages -ItemType Directory | Out-Null
+          Copy-Item target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe packages
+      - name: Install, open a file, install over it, remove
+        run: |
+          $setup = (Get-ChildItem packages/*-setup.exe).FullName
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-windows-installer.ps1 -Setup $setup -Shot weft.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: picture-windows-${{ matrix.name }}
+          path: weft.png
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-windows-${{ matrix.name }}
+          path: packages
+          if-no-files-found: error
+
+  macos:
+    name: macOS
+    needs: check
+    if: ${{ !cancelled() && needs.check.result != 'failure' }}
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - run: npm install --global "pnpm@$PNPM_VERSION"
+      - run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+          rustup default "$RUST_VERSION"
+      - run: pnpm install --frozen-lockfile
+        working-directory: apps/desktop
+      # The third puts the programs of the first two into one app.
+      - run: |
+          for target in aarch64-apple-darwin x86_64-apple-darwin universal-apple-darwin; do
+            pnpm tauri build --target $target --bundles app,dmg -- --locked
+          done
+        working-directory: apps/desktop
+        env:
+          # Without a desktop session, the script that arranges the .dmg window cannot use Finder.
+          CI: true
+      - run: |
+          mkdir packages
+          cp target/*-apple-darwin/release/bundle/dmg/*.dmg packages
+          dmg=$(basename packages/*_universal.dmg _universal.dmg)
+          version=${dmg#Weft_}
+          # What an installed Weft replaces itself with.
+          COPYFILE_DISABLE=1 tar -czf "packages/Weft_${version}_universal.app.tar.gz" \
+            -C target/universal-apple-darwin/release/bundle/macos Weft.app
+          ls -l packages
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-macos
+          path: packages
+          if-no-files-found: error
+
+  macos-test:
+    name: Test on ${{ matrix.runner }}
+    needs: macos
+    if: ${{ !cancelled() && needs.macos.result == 'success' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-latest, name: aarch64 }
+          - { runner: macos-15-intel, name: x64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-macos
+          path: packages
+      - run: scripts/test-macos-app.sh packages/*_${{ matrix.name }}.dmg
+      - run: scripts/test-macos-app.sh packages/*_universal.dmg
+
+  linux:
+    name: Linux ${{ matrix.name }}
+    needs: check
+    if: ${{ !cancelled() && needs.check.result != 'failure' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        # `build` is the oldest system that the packages should run on.
+        include:
+          - { name: x64, runner: ubuntu-latest, build: "ubuntu:22.04" }
+          - { name: arm64, runner: ubuntu-24.04-arm, build: "ubuntu:22.04" }
+          - { name: x86, runner: ubuntu-latest, build: "debian:12" }
+          - { name: armv7, runner: ubuntu-latest, build: "debian:12" }
+          - { name: riscv64, runner: ubuntu-latest, build: "debian:13" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: >
+          docker run --rm -e CI=true -v "$PWD:/weft" -w /weft ${{ matrix.build }}
+          scripts/build-linux.sh ${{ matrix.name }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-linux-${{ matrix.name }}
+          path: packages
+          if-no-files-found: error
+
+  linux-test:
+    name: Test on ${{ matrix.image }}, ${{ matrix.name }}
+    needs: linux
+    if: ${{ !cancelled() && needs.linux.result == 'success' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # `platform` is a processor that the runner imitates. Weft is installed there, not started.
+        include:
+          - { name: x64, runner: ubuntu-latest, image: "debian:12", package: deb }
+          - { name: x64, runner: ubuntu-latest, image: "ubuntu:24.04", package: deb }
+          - { name: x64, runner: ubuntu-latest, image: "ubuntu:24.04", package: AppImage }
+          - { name: x64, runner: ubuntu-latest, image: "fedora:latest", package: rpm }
+          - { name: arm64, runner: ubuntu-24.04-arm, image: "ubuntu:24.04", package: deb }
+          - { name: arm64, runner: ubuntu-24.04-arm, image: "ubuntu:24.04", package: AppImage }
+          - { name: arm64, runner: ubuntu-24.04-arm, image: "fedora:latest", package: rpm }
+          - { name: x86, runner: ubuntu-latest, image: "i386/debian:12", package: deb }
+          - { name: armv7, runner: ubuntu-latest, image: "debian:12", package: deb, platform: linux/arm/v7 }
+          - { name: riscv64, runner: ubuntu-latest, image: "debian:13", package: deb, platform: linux/riscv64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-linux-${{ matrix.name }}
+          path: packages
+      - if: matrix.platform
+        run: docker run --rm --privileged tonistiigi/binfmt --install arm,riscv64
+      - run: >
+          docker run --rm -v "$PWD:/weft" -w /weft
+          ${{ matrix.platform && format('--platform {0} -e INSTALL_ONLY=1', matrix.platform) || '' }}
+          ${{ matrix.image }}
+          bash scripts/test-linux-package.sh packages/*.${{ matrix.package }}
+
+  # The only job with the key and the right to write. It builds nothing and runs no package's code
+  # apart from Tauri's signing tool.
+  draft:
+    name: Draft release
+    needs: [windows, macos, macos-test, linux, linux-test]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: write
+      # For the proof that these files were built here, from this commit.
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - run: npm install --global "pnpm@$PNPM_VERSION"
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: apps/desktop
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: packages-*
+          merge-multiple: true
+          path: release
+      - run: node scripts/release.mjs release
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/*
+      - run: >
+          gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag
+          --title "Weft ${GITHUB_REF_NAME#v}" --notes-file release-notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
