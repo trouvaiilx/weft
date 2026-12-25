@@ -59,7 +59,7 @@ jobs:
           - name: lint
             run: cargo clippy --workspace --all-targets --locked -- -D warnings
           - name: test
-            run: cargo test --workspace --locked
+            run: cargo test --workspace --locked --no-fail-fast
     defaults:
       run:
         shell: pwsh
@@ -109,7 +109,7 @@ jobs:
           path: ~/.cargo/bin/cargo-a*
           key: tools-${{ env.CARGO_ABOUT_VERSION }}-${{ env.CARGO_AUDIT_VERSION }}
       - run: |
-          command -v cargo-about || cargo install --locked "cargo-about@$CARGO_ABOUT_VERSION"
+          command -v cargo-about || cargo install --locked --features cli "cargo-about@$CARGO_ABOUT_VERSION"
           command -v cargo-audit || cargo install --locked "cargo-audit@$CARGO_AUDIT_VERSION"
       - run: pnpm install --frozen-lockfile --ignore-scripts
         working-directory: apps/desktop

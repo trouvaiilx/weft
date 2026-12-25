@@ -15,13 +15,21 @@ check() {
   if "${@:2}" > /dev/null 2>&1; then echo "  ok    $1"; else echo "  FAIL  $1"; failed=1; fi
 }
 not() { ! "$@"; }
+# apt goes on without a list that it could not fetch, and then says that packages are broken.
+update() {
+  for _ in 1 2 3 4 5; do
+    apt-get -qq -o APT::Update::Error-Mode=any update && return
+    sleep 10
+  done
+  return 1
+}
 export DEBIAN_FRONTEND=noninteractive
 tools="xvfb xauth nodejs dbus ca-certificates ${SHOT:+imagemagick}"
 
 echo "Install"
 case $package in
   *.deb)
-    apt-get -qq update
+    update
     apt-get -qq install --no-install-recommends "$package" > /dev/null
     [ -n "${INSTALL_ONLY:-}" ] || apt-get -qq install --no-install-recommends $tools shared-mime-info > /dev/null
     program=/usr/bin/weft-desktop
@@ -32,7 +40,7 @@ case $package in
     program=/usr/bin/weft-desktop
     remove() { dnf -yq remove "$(rpm -qp --qf '%{NAME}' "$package")" > /dev/null 2>&1; } ;;
   *.AppImage)
-    apt-get -qq update
+    update
     # What an AppImage expects of any desktop.
     apt-get -qq install --no-install-recommends $tools libgl1 libegl1 libgles2 libgbm1 libfontconfig1 libfribidi0 libharfbuzz0b libthai0 > /dev/null
     program=/tmp/weft.AppImage

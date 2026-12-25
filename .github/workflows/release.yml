@@ -77,7 +77,8 @@ jobs:
           rustup default $env:RUST_VERSION
       - run: pnpm install --frozen-lockfile
         working-directory: apps/desktop
-      - run: pnpm tauri build --target ${{ matrix.target }} -- --locked
+      # Without the quotes, PowerShell keeps the dashes to itself.
+      - run: pnpm tauri build --target ${{ matrix.target }} '--' --locked
         working-directory: apps/desktop
       - run: |
           New-Item packages -ItemType Directory | Out-Null

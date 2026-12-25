@@ -78,7 +78,7 @@ docker run --rm -v "$PWD:/weft" -w /weft debian:12 scripts/build-linux.sh armv7
 `THIRD-PARTY-LIBRARIES.txt` has every library inside Weft with its licence, and every package carries it. After changing a dependency:
 
 ```sh
-cargo install cargo-about --locked --version 0.9.3
+cargo install cargo-about --locked --features cli --version 0.9.3
 node scripts/notices.mjs
 ```
 
