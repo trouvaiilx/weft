@@ -32,6 +32,7 @@ import {
   useUnreadableCount,
   useUnsavedDocuments,
 } from "./components/WorkspaceAlerts";
+import { useWaitingFiles } from "./openedFiles";
 import { TombstoneModal } from "./components/TombstoneModal";
 import { TruncationTooltip } from "./components/TruncationTooltip";
 import { WindowControls, buildWindowMenu } from "./components/WindowControls";
@@ -107,6 +108,7 @@ import type {
   DocumentView,
   IpcError,
   NodeId,
+  OpenedFiles,
   SemanticFacet,
   StudyMode,
   TombstoneRecord,
@@ -264,6 +266,7 @@ export function App() {
   const [drawerWidth, setDrawerWidth] = usePanelWidth(DRAWER_PANEL);
   const { pinned: pinnedDocIds, togglePin, unpin } = usePinnedDocuments();
   const [errorBanner, setErrorBanner] = useState<IpcError | null>(null);
+  const [openedFiles, setOpenedFiles] = useState<OpenedFiles | null>(null);
   const [editorCommand, setEditorCommand] = useState<EditorCommand | null>(null);
   const editorCommandSeqRef = useRef(0);
 
@@ -552,6 +555,8 @@ export function App() {
   });
   const unreadableCount = useUnreadableCount(Boolean(snapshot?.local_profile));
 
+  useWaitingFiles(Boolean(snapshot?.local_profile), showOpenedFiles, reportError);
+
   const firstRunModalOpen = Boolean(snapshot && snapshot.local_profile === null);
   const otherModalOpen =
     firstRunModalOpen ||
@@ -668,14 +673,18 @@ export function App() {
     paneCommands.goToPane(panesRef.current.focused);
   }
 
+  /** A title being edited is saved when its field is left, which removing it skips. */
+  function leaveTitleField() {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active.closest(".pane")) active.blur();
+  }
+
   /**
    * New document: the focused pane goes to the home page, with its title field
    * ready. Back returns to what the pane showed.
    */
   function handleNewDocument() {
-    const active = document.activeElement;
-    // A title being edited is saved when its field is left, which removing it skips.
-    if (active instanceof HTMLElement && active.closest(".pane")) active.blur();
+    leaveTitleField();
     setFollowing(null);
     updatePanes((ws) => goHome(ws, ws.focused));
     const paneId = panesRef.current.focused;
@@ -1381,7 +1390,20 @@ export function App() {
     try {
       const path = await weftClient.pickImportPath();
       if (!path) return;
-      await weftClient.importWeftArchive(path);
+      const document = await weftClient.importWeftArchive(path);
+      await showOpenedFiles({ opened: [document], failed: [] });
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  /** Shows the last document that was opened from a file, and says what is not as expected. */
+  async function showOpenedFiles(files: OpenedFiles) {
+    setOpenedFiles(files);
+    if (files.opened.length === 0) return;
+    leaveTitleField();
+    setSettingsOpen(false);
+    try {
       await refreshAndShowActive();
     } catch (err) {
       reportError(err);
@@ -1608,6 +1630,8 @@ export function App() {
           unsaved={unsavedDocIds}
           documents={documents}
           unreadableCount={unreadableCount}
+          openedFiles={openedFiles}
+          onDismissOpenedFiles={() => setOpenedFiles(null)}
         />
       </div>
 

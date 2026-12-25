@@ -7,9 +7,11 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 use weft_core::{DocumentId, FsLocalStore, NodeId, PeerAddress, WeftService};
 use weft_desktop::commands::{
-    add_node_impl, create_document_impl, edit_node_body_impl, get_document_view_impl,
-    list_documents_impl, rename_node_impl, set_local_profile_impl,
+    add_node_impl, create_document_impl, edit_node_body_impl, export_weft_archive_impl,
+    get_document_view_impl, get_workspace_snapshot_impl, list_documents_impl,
+    open_waiting_files_impl, rename_node_impl, set_local_profile_impl,
 };
+use weft_desktop::opened::WaitingFiles;
 use weft_desktop::AppState;
 
 struct TempDir(PathBuf);
@@ -137,4 +139,67 @@ async fn a_failed_save_is_shown_and_tried_again() {
     state.shutdown();
     drop(state);
     assert_eq!(body_on_disk(&dir.0, doc_id, node), "Hall B");
+}
+
+#[tokio::test]
+async fn files_opened_with_weft_are_imported_once_and_never_merged() {
+    let (theirs, mine, files) = (TempDir::new(), TempDir::new(), TempDir::new());
+    let other = start(&theirs.0).await;
+    let (doc_id, node) = document_with_section(&other, "Plan");
+    let plan = files.0.join("plan.weft");
+    export_weft_archive_impl(&other, doc_id, plan.display().to_string(), false).expect("export");
+    edit_node_body_impl(&other, doc_id, node, "Hall B".into()).expect("edit");
+    let newer = files.0.join("newer.weft");
+    export_weft_archive_impl(&other, doc_id, newer.display().to_string(), false).expect("export");
+    let notes = files.0.join("notes.txt");
+    fs::write(&notes, "not a document").expect("write");
+
+    // Nobody gave their name yet: the file keeps waiting.
+    let state = AppState::bootstrap(
+        mine.0.clone(),
+        PeerAddress {
+            host: "127.0.0.1".into(),
+            port: 0,
+        },
+    )
+    .await
+    .expect("bootstrap");
+    let waiting = WaitingFiles::default();
+    waiting.add(vec![plan.clone()]);
+    let none = open_waiting_files_impl(&state, &waiting).expect("open");
+    assert!(none.opened.is_empty() && none.failed.is_empty());
+
+    set_local_profile_impl(&state, "Blair".into()).expect("profile");
+    let first = open_waiting_files_impl(&state, &waiting).expect("open");
+    assert_eq!(first.opened.len(), 1);
+    assert_eq!(first.opened[0].doc_id, doc_id);
+    assert!(!first.opened[0].already_here);
+    let again = open_waiting_files_impl(&state, &waiting).expect("open");
+    assert!(again.opened.is_empty(), "each file is opened once");
+
+    // The document in the second file is here already, with other text. The third is no document.
+    let (second_id, _) = document_with_section(&state, "Mine");
+    waiting.add(vec![newer.clone(), notes, files.0.join("gone.weft")]);
+    let later = open_waiting_files_impl(&state, &waiting).expect("open");
+    assert!(later.opened[0].already_here);
+    let snapshot = get_workspace_snapshot_impl(&state).expect("snapshot");
+    assert_eq!(snapshot.active_doc_id, Some(doc_id));
+    assert_ne!(snapshot.active_doc_id, Some(second_id));
+    let view = get_document_view_impl(&state, doc_id).expect("view");
+    assert_eq!(view.projected_tree.nodes[&node].body, "Hall A");
+    let failed: Vec<_> = later
+        .failed
+        .iter()
+        .map(|file| (file.name.as_str(), file.message.as_str()))
+        .collect();
+    assert_eq!(
+        failed,
+        [
+            (
+                "notes.txt",
+                "The file is not a Weft document, or it is damaged."
+            ),
+            ("gone.weft", "The file could not be read."),
+        ]
+    );
 }

@@ -19,6 +19,7 @@ import type {
   PresenceUpdate,
   RoomStatus,
   NodeId,
+  OpenedDocument,
   PeerAddress,
   ProjectedTree,
   SharedDocSummary,
@@ -1030,8 +1031,8 @@ export const previewMock = {
     return undefined;
   },
 
-  async importWeftArchive(): Promise<DocumentId> {
-    return state.docs[0]?.doc_id ?? nextSyntheticId("preview-doc");
+  async importWeftArchive(): Promise<OpenedDocument> {
+    return { doc_id: state.docs[0]?.doc_id ?? nextSyntheticId("preview-doc"), already_here: true };
   },
 
   async setStudyMode(mode: StudyMode): Promise<StudyMode> {

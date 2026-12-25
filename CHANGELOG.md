@@ -2,6 +2,18 @@
 
 What changed in Weft, for the people who use it. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/); [Versioning](docs/06-implementation/Versioning.md) says how they are chosen. How each change was built and checked is in the [Development Log](docs/06-implementation/Development-Log.md).
 
+## [Unreleased]
+
+### Added
+
+- Weft has a logo and an icon.
+- Open a `.weft` file from your file manager and it opens in Weft. If you already have that document, your copy opens and stays as it is.
+
+### Fixed
+
+- Importing a document that you already have opens your copy. It used to end in an error with a long number.
+- Error messages at the top of the window can be read in the dark theme.
+
 ## [0.3.1] - 2026-12-25
 
 Documents, `.weft` files, LAN Sync and live sessions work with 0.3.0.

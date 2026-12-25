@@ -2,7 +2,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -16,6 +16,7 @@ use weft_sync::live::{ActivityKind, Invite, LiveStart, PeerPresence, PresenceUpd
 use weft_sync::{format_endpoint, DiscoveredPeer, MdnsDiscovery};
 
 use crate::error::{listen_error, live_error, parse_heads_hex, IpcError};
+use crate::opened::WaitingFiles;
 use crate::state::{AppState, DocumentView, StudyMode, WorkspaceSnapshot};
 
 /// Far beyond any real document (2,000 sections with 10,000 edits take under 2 MB), and small
@@ -493,23 +494,92 @@ pub fn import_weft_archive_impl(state: &AppState, path: String) -> Result<Docume
     if path.trim().is_empty() {
         return Err(WeftError::InvalidOperation("import path cannot be blank".into()).into());
     }
+    let archive_bytes = read_archive(Path::new(&path))?;
+    Ok(import_archive(state, &archive_bytes)?)
+}
 
-    let failed = |_| IpcError::persistence("import_weft_archive");
-    if fs::metadata(&path).map_err(failed)?.len() > MAX_IMPORT_BYTES {
+fn read_archive(path: &Path) -> Result<Vec<u8>, IpcError> {
+    let failed = |_| IpcError {
+        message: "The file could not be read.".into(),
+        ..IpcError::persistence("import_weft_archive")
+    };
+    if fs::metadata(path).map_err(failed)?.len() > MAX_IMPORT_BYTES {
         return Err(WeftError::ArchiveDecodeError("too large".into()).into());
     }
-    let archive_bytes = fs::read(&path).map_err(failed)?;
+    fs::read(path).map_err(failed)
+}
 
+fn import_archive(state: &AppState, archive_bytes: &[u8]) -> Result<DocumentId, WeftError> {
     state.saver.save_all();
-    let doc_id = {
-        let mut svc = state.service();
-        svc.import_weft(&archive_bytes)?
-    };
+    let doc_id = state.service().import_weft(archive_bytes)?;
     *state
         .active_doc_id
         .lock()
-        .map_err(|_| IpcError::internal_lock("import_weft_archive_active_doc"))? = Some(doc_id);
+        .unwrap_or_else(PoisonError::into_inner) = Some(doc_id);
     Ok(doc_id)
+}
+
+/// A document that was opened from a `.weft` file.
+#[derive(Debug, Serialize)]
+pub struct OpenedDocument {
+    pub doc_id: DocumentId,
+    /// It was here before. This is that copy, and nothing in the file went into it.
+    pub already_here: bool,
+}
+
+/// What became of the files someone opened with Weft.
+#[derive(Debug, Default, Serialize)]
+pub struct OpenedFiles {
+    pub opened: Vec<OpenedDocument>,
+    pub failed: Vec<UnopenedFile>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct UnopenedFile {
+    pub name: String,
+    pub message: String,
+}
+
+/// Imports a `.weft` file, or opens the copy that is here already (`FR-031`).
+pub fn open_weft_file_impl(state: &AppState, path: &Path) -> Result<OpenedDocument, IpcError> {
+    match import_archive(state, &read_archive(path)?) {
+        Ok(doc_id) => Ok(OpenedDocument {
+            doc_id,
+            already_here: false,
+        }),
+        Err(WeftError::DocumentAlreadyExists(doc_id)) => {
+            open_document_impl(state, doc_id)?;
+            Ok(OpenedDocument {
+                doc_id,
+                already_here: true,
+            })
+        }
+        Err(err) => Err(err.into()),
+    }
+}
+
+/// Opens the files that are waiting (see [`crate::opened`]). Without a profile nothing can be
+/// imported, so until someone gave their name the files keep waiting.
+pub fn open_waiting_files_impl(
+    state: &AppState,
+    waiting: &WaitingFiles,
+) -> Result<OpenedFiles, IpcError> {
+    let mut files = OpenedFiles::default();
+    if state.service().get_local_profile()?.is_none() {
+        return Ok(files);
+    }
+    for path in waiting.take() {
+        let name = path.file_name().unwrap_or(path.as_os_str());
+        let name = name.to_string_lossy().into_owned();
+        match open_weft_file_impl(state, &path) {
+            Ok(document) => files.opened.push(document),
+            Err(err) => files.failed.push(UnopenedFile {
+                name,
+                message: err.message,
+            }),
+        }
+    }
+    Ok(files)
 }
 
 /// Toggles `Review` vs. `SilentMerge` study mode (`FR-031`, `NFR-012`).
@@ -982,8 +1052,16 @@ pub fn export_weft_archive(
 pub fn import_weft_archive(
     path: String,
     state: State<'_, AppState>,
-) -> Result<DocumentId, IpcError> {
-    import_weft_archive_impl(&state, path)
+) -> Result<OpenedDocument, IpcError> {
+    open_weft_file_impl(&state, Path::new(&path))
+}
+
+#[tauri::command]
+pub fn open_waiting_files(
+    state: State<'_, AppState>,
+    waiting: State<'_, WaitingFiles>,
+) -> Result<OpenedFiles, IpcError> {
+    open_waiting_files_impl(&state, &waiting)
 }
 
 #[tauri::command]

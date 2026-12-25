@@ -406,7 +406,9 @@ function buildFixtureState(overrides?: {
         return undefined;
       }
       case "import_weft_archive":
-        return doc2;
+        return { doc_id: doc2, already_here: false };
+      case "open_waiting_files":
+        return { opened: [], failed: [] };
       default:
         return undefined;
     }
