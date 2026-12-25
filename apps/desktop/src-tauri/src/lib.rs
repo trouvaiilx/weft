@@ -41,6 +41,10 @@ fn startup_error_text(workspace_dir: &Path, err: &WeftError) -> String {
         WeftError::WorkspaceInUse => "Weft is already open.\n\nYour documents can be open in \
             only one copy of Weft at a time. Close the other one, then start Weft again."
             .to_string(),
+        WeftError::WorkspaceTooNew => "Your documents were last used with a newer version of \
+            Weft, and this one could damage them. Nothing was changed.\n\nInstall the newest \
+            version of Weft, then start it again."
+            .to_string(),
         err => {
             let detail = match err {
                 WeftError::PersistenceError { detail, .. } => detail.clone(),
