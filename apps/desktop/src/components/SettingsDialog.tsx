@@ -39,6 +39,7 @@ import { dropletOriginFromEvent, type DropletOrigin } from "../themeTransition";
 import type { ThemePreference } from "../theme";
 import { weftClient } from "../api/weftClient";
 import { openLink } from "../links";
+import type { Updates } from "../updates";
 import type { LocalProfile, StudyMode } from "../types/ipc";
 import { searchShortcuts } from "../shortcutList";
 import { useContextMenu } from "./ContextMenu";
@@ -98,6 +99,7 @@ type RowId =
   | "lan-sync"
   | "about"
   | "version"
+  | "daily-update-check"
   | "license"
   | "font-credits";
 
@@ -158,7 +160,12 @@ const ROW_META: Record<RowId, RowMeta> = {
   },
   "lan-sync": { section: "network", label: "LAN Sync", keywords: "share peers catalog mdns" },
   about: { section: "about", label: "Weft", keywords: "about local-first offline lan live sharing" },
-  version: { section: "about", label: "Desktop version", keywords: "release update number" },
+  version: { section: "about", label: "Desktop version", keywords: "release update number new" },
+  "daily-update-check": {
+    section: "about",
+    label: "Look for updates daily",
+    keywords: "update automatic new version release github internet",
+  },
   license: { section: "about", label: "License", keywords: "copyright polyform noncommercial terms" },
   "font-credits": {
     section: "about",
@@ -189,7 +196,7 @@ const SECTION_LAYOUT: Record<
   review: [{ title: "Review", rows: ["study-mode"] }],
   network: [{ title: "Local network", rows: ["listen-endpoint", "lan-sync"] }],
   about: [
-    { title: "About", rows: ["about", "version", "license"] },
+    { title: "About", rows: ["about", "version", "daily-update-check", "license"] },
     { title: "Bundled fonts", rows: ["font-credits"] },
   ],
 };
@@ -350,6 +357,23 @@ function SettingsSwitch({
   );
 }
 
+/** One button: it looks for an update, or offers the one there is. */
+function UpdateCheck({ updates, onUpdate }: { updates: Updates; onUpdate: () => void }) {
+  if (updates.version) {
+    return (
+      <button type="button" className="btn btn-sm" aria-haspopup="dialog" onClick={onUpdate}>
+        Update to {updates.version}
+      </button>
+    );
+  }
+  const checking = updates.status === "checking";
+  return (
+    <button type="button" className="btn btn-sm" disabled={checking} onClick={updates.check}>
+      {checking ? "Looking…" : "Look for updates"}
+    </button>
+  );
+}
+
 function SettingRow({
   id,
   label,
@@ -461,6 +485,8 @@ export interface SettingsDialogProps {
   /** Null until something has been shared. */
   localListenAddr: string | null;
   onOpenLanSync: () => void;
+  updates: Updates;
+  onUpdate: () => void;
 }
 
 export function SettingsDialog({
@@ -477,6 +503,8 @@ export function SettingsDialog({
   onUpdateDisplayName,
   localListenAddr,
   onOpenLanSync,
+  updates,
+  onUpdate,
 }: SettingsDialogProps) {
   const [section, setSection] = useState<SettingsSectionId>(page.section);
   const [query, setQuery] = useState("");
@@ -908,8 +936,38 @@ export function SettingsDialog({
         );
       case "version":
         return (
-          <SettingRow key={id} id={id} label={meta.label}>
+          <SettingRow
+            key={id}
+            id={id}
+            label={meta.label}
+            description={
+              updates.way !== "none" && (
+                <span role="status">
+                  {updates.status === "current" ? "This is the newest version." : updates.error}
+                </span>
+              )
+            }
+          >
             <span className="settings-value tabular-nums">{appVersion}</span>
+            {updates.way !== "none" && <UpdateCheck updates={updates} onUpdate={onUpdate} />}
+          </SettingRow>
+        );
+      case "daily-update-check":
+        // A Weft that was not installed cannot be updated.
+        if (updates.way === "none") return null;
+        return (
+          <SettingRow
+            key={id}
+            id={id}
+            label={meta.label}
+            description="Asks GitHub. Nothing is downloaded until you say so."
+          >
+            <SettingsSwitch
+              id={id}
+              described
+              checked={preferences.dailyUpdateCheck}
+              onChange={(dailyUpdateCheck) => onChangePreferences({ dailyUpdateCheck })}
+            />
           </SettingRow>
         );
       case "license":

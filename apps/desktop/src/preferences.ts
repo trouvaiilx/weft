@@ -24,6 +24,8 @@ export interface DisplayPreferences {
   contrast: ContrastPreference;
   relaxedSpacing: boolean;
   rowActions: RowActionsVisibility;
+  /** Ask once a day whether there is a newer Weft (`FR-057`). */
+  dailyUpdateCheck: boolean;
 }
 
 export const PREFERENCES_STORAGE_KEY = "weft.displayPreferences";
@@ -37,6 +39,7 @@ export const DEFAULT_PREFERENCES: DisplayPreferences = {
   contrast: "system",
   relaxedSpacing: false,
   rowActions: "hover",
+  dailyUpdateCheck: true,
 };
 
 export interface FontOption<T extends string> {
@@ -159,6 +162,7 @@ export function loadPreferences(): DisplayPreferences {
     contrast: pick(raw.contrast, ["system", "standard", "more"], d.contrast),
     relaxedSpacing: raw.relaxedSpacing === true,
     rowActions: pick(raw.rowActions, ["hover", "always"], d.rowActions),
+    dailyUpdateCheck: raw.dailyUpdateCheck !== false,
   };
 }
 

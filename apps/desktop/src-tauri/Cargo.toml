@@ -22,6 +22,7 @@ rfd = { version = "0.18", default-features = false }
 tauri-plugin-dialog = "2.9.0"
 tauri-plugin-opener = "2.7.3"
 tauri-plugin-single-instance = "2.5.5"
+tauri-plugin-updater = "2.14.1"
 tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "macros"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 weft-core = { path = "../../../crates/weft-core" }
