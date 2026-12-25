@@ -6633,7 +6633,7 @@ dependencies = [
 
 [[package]]
 name = "weft-core"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "automerge",
  "base64 0.22.1",
@@ -6647,7 +6647,7 @@ dependencies = [
 
 [[package]]
 name = "weft-desktop"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "automerge",
  "rfd",
@@ -6667,7 +6667,7 @@ dependencies = [
 
 [[package]]
 name = "weft-eval"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "automerge",
  "criterion",
@@ -6680,7 +6680,7 @@ dependencies = [
 
 [[package]]
 name = "weft-sync"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "automerge",
  "base64 0.22.1",

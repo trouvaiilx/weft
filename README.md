@@ -9,8 +9,14 @@ Underneath is an offline-first, review-oriented synchronization layer built in R
 ## Project Status
 
 - **Current Stage:** Stage 6 implementation is complete (the Rust crates and the desktop app, including document rename and local delete), followed by a UX polish pass and Stage 6e: section text with basic formatting (headings, lists, quotes, bold, italic, strikethrough, code and links that open in your browser on Ctrl+click), stored and synced as Automerge marks and reviewed as part of an edit. Stage 6f (not yet tried between two real computers) adds opt-in live collaboration over the local network and the internet: invite people with a code, see their cursors with first names, who is here and where, and their changes as they type; it also fixes a bug where a colleague's sync did not show up in your review drawer until you synced back. The interface has since been overhauled, with a home page to start from and a split view for working in up to four sections or documents at once, and the review now shows where several people changed the same words and lets you choose which version to keep. Stage 7, the evaluation, is next. See [docs/00-Home.md](docs/00-Home.md) for details.
-- **Version:** `0.3.1` ([CHANGELOG.md](CHANGELOG.md)). It is written once, in the root `Cargo.toml`; [Versioning](docs/06-implementation/Versioning.md) says when it changes.
+- **Version:** `0.4.0` ([CHANGELOG.md](CHANGELOG.md)). It is written once, in the root `Cargo.toml`; [Versioning](docs/06-implementation/Versioning.md) says when it changes.
 - **Context:** BIT304 Final Year Project I (`E2400077`, `E2400067`, `E2400072`)
+
+## Installing Weft
+
+Get it from the [release page](https://github.com/trouvaiilx/weft/releases/latest), once the first release is there. There are packages for Windows, macOS and Linux, on every processor that Weft can be built for. They are not signed with a paid certificate, so Windows and macOS warn at the first start: [Installing Weft](docs/guides/Installing-Weft.md) says what to do, and how to check that a file is genuine.
+
+An installed Weft looks for a newer version once a day and installs it when you say so. Removing Weft keeps your documents.
 
 ## Repository Layout
 
@@ -18,11 +24,13 @@ Underneath is an offline-first, review-oriented synchronization layer built in R
 - `crates/weft-sync`: direct LAN transport (WebSocket sync, optional mDNS discovery).
 - `crates/weft-eval`: benchmarks, probes and evaluation harnesses.
 - `apps/desktop`: the desktop app; a React + Vite frontend in `src/` and the Tauri v2 shell in `src-tauri/` (crate `weft-desktop`).
-- `docs/`: the Obsidian vault (requirements, architecture, plans, logs).
+- `docs/`: the Obsidian vault (requirements, architecture, plans, logs) and, in `docs/guides/`, help for people who use Weft.
+- `design/brand/`: the logo and the icons.
+- `scripts/`: building, testing and publishing the packages.
 - `samples/`: documents for trying the app.
-- `.github/`: the checks that run on every pull request, and the forms for issues and pull requests.
+- `.github/`: the checks that run on every pull request, the workflow that makes a release, and the forms for issues and pull requests.
 
-## Running the Desktop App
+## Running the Desktop App from Source
 
 **You need:** Rust (stable; developed on `1.100.1`), Node.js (`24`) with pnpm, and the Tauri v2 system prerequisites for your OS (on Windows, WebView2, which Windows 11 already has).
 
@@ -48,7 +56,7 @@ Then run the app with two terminals, both from the repository root:
 
 A debug build of `weft-desktop` loads its interface from the dev server, so start step 1 first. Frontend edits reload in the window straight away; after Rust changes, stop step 2 and run it again.
 
-`pnpm tauri dev` does not work here: the Tauri CLI (`@tauri-apps/cli`) is not a project dependency, so there is no `tauri` command. The two commands above do the same job.
+`pnpm tauri dev`, in `apps/desktop`, does both in one terminal. `pnpm tauri build` makes the packages for the system you are on; [Packaging](docs/06-implementation/Packaging.md) has the others.
 
 **Browser-only preview:** with just the dev server running, open `http://localhost:1420` in a browser. Outside the native window the app runs on a built-in mock workspace with sample documents and no Rust backend, so nothing is saved. That is handy for UI work, and it is where to use the browser's developer tools: the app window has them, and the webview's other shortcuts, turned off (`devtools` and `browserAcceleratorKeys` in `apps/desktop/src-tauri/tauri.conf.json`; set `devtools` to `true` locally if you need to inspect the native window). Add `?expand=all` to the address to open every outline section.
 
@@ -127,7 +135,7 @@ pnpm --dir apps/desktop test
 pnpm --dir apps/desktop build
 ```
 
-The same checks run on GitHub for every pull request and on `main` (`.github/workflows/checks.yml`): the frontend on Linux, the Rust workspace on Windows.
+The same checks run on GitHub for every pull request and on `main` (`.github/workflows/checks.yml`): the frontend on Linux, the Rust workspace on Windows, macOS and Linux. There, the libraries are also checked for known faults and for a complete `THIRD-PARTY-LIBRARIES.txt`. A pull request that touches the packaging also builds and tries every package (`.github/workflows/release.yml`).
 
 ## License
 
@@ -141,6 +149,8 @@ The bundled fonts keep their own license, the SIL Open Font License 1.1, which h
 
 ## Key Documentation
 
+- **Installing Weft:** [docs/guides/Installing-Weft.md](docs/guides/Installing-Weft.md)
+- **Packaging and Releasing:** [Packaging](docs/06-implementation/Packaging.md), [Releasing](docs/06-implementation/Releasing.md)
 - **Obsidian Vault Entry Point:** [docs/00-Home.md](docs/00-Home.md)
 - **Approved System Design Specification:** [docs/superpowers/specs/2026-12-09-weft-design.md](docs/superpowers/specs/2026-12-09-weft-design.md)
 - **Confirmed Project Outline Reference:** [docs/00-project/Project-Outline-Reference.md](docs/00-project/Project-Outline-Reference.md)

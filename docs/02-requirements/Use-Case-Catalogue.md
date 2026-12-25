@@ -33,11 +33,11 @@ related:
 
 > **Status:** `Proposed` (Five purely core authoring/CRDT-convergence use cases—`UC-004`..`UC-007` and `UC-021`—reflect `Approved` [[Project-Charter]] mandates and `[User decision]` rules with zero `Proposed` dependencies; all remaining use cases carry `Proposed` status because they rely on `Proposed` requirements, `Proposed` system actors `ACT-3`/`ACT-4`, or unresolved Stage 3–7 open questions `OQ-01`..`OQ-08` per [[Requirements-Overview]] §6.)
 
-This catalogue defines **55 distinct, non-duplicative actor-goal use cases (`UC-001`..`UC-055`)** aligned with [[Stakeholders-and-Actors]] (`ACT-1`..`ACT-5`), [[Functional-Requirements]] (`FR-001`..`FR-054`), [[Non-Functional-Requirements]] (`NFR-001`..`NFR-015`), and [[Acceptance-Criteria]] (`AC-001`..`AC-072`). Domain 6 (`UC-037`..`UC-039`) was added in Stage 6d (`2026-12-17`), Domain 7 (`UC-040`..`UC-042`) in Stage 6e (`2026-12-21`), Domain 8 (`UC-043`..`UC-051`) in Stage 6f (`2026-12-21`), Domain 9 (`UC-052`..`UC-054`) with the interface overhaul (`2026-12-22`) and Domain 10 (`UC-055`) on `2026-12-23`. Visual system-boundary grouping appears in [[Use-Case-Diagram]], and forward traceability is compiled in [[Requirements-Traceability-Matrix]].
+This catalogue defines **58 distinct, non-duplicative actor-goal use cases (`UC-001`..`UC-058`)** aligned with [[Stakeholders-and-Actors]] (`ACT-1`..`ACT-5`), [[Functional-Requirements]] (`FR-001`..`FR-057`), [[Non-Functional-Requirements]] (`NFR-001`..`NFR-015`), and [[Acceptance-Criteria]] (`AC-001`..`AC-075`). Domain 6 (`UC-037`..`UC-039`) was added in Stage 6d (`2026-12-17`), Domain 7 (`UC-040`..`UC-042`) in Stage 6e (`2026-12-21`), Domain 8 (`UC-043`..`UC-051`) in Stage 6f (`2026-12-21`), Domain 9 (`UC-052`..`UC-054`) with the interface overhaul (`2026-12-22`), Domain 10 (`UC-055`) on `2026-12-23` and Domain 11 (`UC-056`..`UC-058`) on `2026-12-25`. Visual system-boundary grouping appears in [[Use-Case-Diagram]], and forward traceability is compiled in [[Requirements-Traceability-Matrix]].
 
 ---
 
-## Use-Case Index (`UC-001`..`UC-055`)
+## Use-Case Index (`UC-001`..`UC-058`)
 
 | Domain | ID Range | Count | Focus & Primary Actors |
 |---|---|---|---|
@@ -51,6 +51,7 @@ This catalogue defines **55 distinct, non-duplicative actor-goal use cases (`UC-
 | **8. Live Collaboration** | `UC-043`..`UC-051` | 9 | Going live and inviting, joining, real-time co-editing, carets and outline presence, following, connection details, activity and checkpoint notices, stop/re-invite/resume, and seeing a peer's on-demand sync (`ACT-1`..`ACT-4`) |
 | **9. Workspace** | `UC-052`..`UC-054` | 3 | Working in several panes at once: splitting, moving, resizing, closing and restoring; starting from the home page; working by keyboard and looking shortcuts up (`ACT-1`, `ACT-3`) |
 | **10. Clashing Edits** | `UC-055` | 1 | Choosing which version of words to keep when several people changed them at once (`ACT-1`, `ACT-2`) |
+| **11. Installing and Updating** | `UC-056`..`UC-058` | 3 | Installing and removing Weft, opening a `.weft` file from the file manager, installing a newer version (`ACT-1`, `ACT-3`) |
 
 ---
 
@@ -1265,3 +1266,74 @@ This catalogue defines **55 distinct, non-duplicative actor-goal use cases (`UC-
 - **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
 - **11. Acceptance Criteria:** `AC-071`, `AC-072`
 - **12. Notes and Assumptions:** `UC-021` covers how the text itself converges; that is unchanged. In `SilentMerge` the same text results and nobody is asked.
+
+---
+
+## Domain 11: Installing and Updating (`UC-056`..`UC-058`)
+
+### UC-056: Install or remove Weft
+
+- **1. ID and Name:** `UC-056` — Install or remove Weft
+- **2. Goal and Description:** Allow `ACT-1` to have Weft on their computer like any other app, and to take it off again without losing what they wrote.
+- **3. Primary and Supporting Actors:** Primary: `ACT-1`; Supporting: `ACT-3` (whose files stay)
+- **4. Trigger:** `ACT-1` opens a downloaded package, or removes Weft in the system's settings.
+- **5. Preconditions:** The package fits the system and the processor ([[Packaging]] §1).
+- **6. Main Success Flow:**
+  1. `ACT-1` opens the package and allows it, since Weft has no paid certificate ([[Installing-Weft]]).
+  2. The system installs Weft and puts it in the menu (`FR-055`).
+  3. `ACT-1` starts Weft from there.
+- **7. Alternate and Exception Flows:**
+  - `1a.` *An older Weft is installed:* It is replaced; the documents stay.
+  - `1b.` *Weft is running:* It saves and closes first.
+  - `1c.` *A newer Weft is installed:* Windows keeps it and says why.
+  - `3a.` *Removing Weft:* The program goes; the documents stay.
+  - `3b.` *Removing the documents too (Windows):* `ACT-1` ticks the box and says Yes to one more question.
+- **8. Postconditions:** Weft is installed, or gone; the documents are as they were unless `ACT-1` chose otherwise.
+- **9. Related FR and NFR:** `FR-055`; `NFR-004`, `NFR-009`
+- **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
+- **11. Acceptance Criteria:** `AC-073`
+- **12. Notes and Assumptions:** macOS and an AppImage have no installer: the app is copied, and deleted to remove it.
+
+### UC-057: Open a `.weft` file from the file manager
+
+- **1. ID and Name:** `UC-057` — Open a `.weft` file from the file manager
+- **2. Goal and Description:** Allow `ACT-1` to open a document someone sent them by opening the file.
+- **3. Primary and Supporting Actors:** Primary: `ACT-1`; Supporting: `ACT-3`
+- **4. Trigger:** `ACT-1` double-clicks a `.weft` file, or chooses Weft under Open with.
+- **5. Preconditions:** Weft is installed.
+- **6. Main Success Flow:**
+  1. The system starts Weft, or shows the one that is running.
+  2. The system imports the document and opens it (`FR-056`, `FR-031`).
+- **7. Alternate and Exception Flows:**
+  - `2a.` *The document is on this computer already:* The copy that is here opens, with a line that says so. Nothing from the file is added.
+  - `2b.` *The file is damaged or no Weft document:* A message says that it cannot be opened; everything else stays as it is.
+  - `1a.` *Another program opens `.weft` files:* It keeps them. `ACT-1` chooses Weft under Open with.
+- **8. Postconditions:** The document is open in Weft, or nothing has changed.
+- **9. Related FR and NFR:** `FR-056`, `FR-031`; `NFR-004`
+- **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
+- **11. Acceptance Criteria:** `AC-074`
+- **12. Notes and Assumptions:** `UC-034` is the same from inside Weft.
+
+### UC-058: Install a newer version
+
+- **1. ID and Name:** `UC-058` — Install a newer version
+- **2. Goal and Description:** Allow `ACT-1` to learn of a newer Weft and to have it with one confirmation.
+- **3. Primary and Supporting Actors:** Primary: `ACT-1`; Supporting: `ACT-3`
+- **4. Trigger:** The day's look at the release page finds a newer version, or `ACT-1` looks for one in **Settings → About**.
+- **5. Preconditions:** Weft is installed and there is an internet connection.
+- **6. Main Success Flow:**
+  1. The sidebar shows **Update to** with the version (`FR-057`).
+  2. `ACT-1` chooses it and confirms.
+  3. The system downloads the update, checks the signature and saves every document.
+  4. The system installs it and starts again as the new version.
+- **7. Alternate and Exception Flows:**
+  - `1a.` *There is none, or GitHub cannot be reached:* The daily look says nothing; the one that `ACT-1` asked for says so.
+  - `2a.` *A package manager owns Weft:* The download page opens instead.
+  - `3a.` *`ACT-1` cancels, or the download breaks off:* Nothing is installed.
+  - `3b.` *The file is damaged or not from Weft's authors:* It is thrown away, with a message.
+  - `3c.` *A document cannot be saved:* Weft is not updated, and says why.
+- **8. Postconditions:** The new version runs with the same documents, or the installed one goes on as before.
+- **9. Related FR and NFR:** `FR-057`; `NFR-004`, `NFR-010`
+- **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
+- **11. Acceptance Criteria:** `AC-075`
+- **12. Notes and Assumptions:** GitHub sees the IP address of whoever looks, as with any page there. **Settings → About** turns the daily look off.

@@ -27,7 +27,7 @@ related:
 
 **No critical or high finding is open.** The audit found one critical and nine high ones. Each was reproduced, measured or traced in the code, then fixed, and has a test or a check in the real window.
 
-**The code is ready to be packaged. Weft is not yet ready to be given to the public:** there is no installer, no update path and no collected library notices, the app has never run on Linux, and live collaboration has not had its full check between two computers (§4). Those belong to the packaging and release phases.
+**The code is ready to be packaged. Weft is not yet ready to be given to the public:** there is no installer, no update path and no collected library notices, the app has never run on Linux, and live collaboration has not had its full check between two computers (§4). Those belong to the packaging and release phases; the end of §4 says what became of them.
 
 ## 2. What Was Checked
 
@@ -75,6 +75,17 @@ Finding 10 was measured on two different sets of documents: `6.6 s` before, on o
 | Low | No log file or crash report ([[Known-Limitations]] §23) | Decide with the installer |
 | Low | Four libraries are no longer maintained: `chrono` (`RUSTSEC-2026-0543`), `zbus_names` (`-0371`), `zvariant` (`-0370`), `zvariant_derive` (`-0372`). None has a known vulnerability; all come with other libraries, the last three on Linux only | Update when the libraries that use them do |
 | Low | GitHub does not check dependencies for new advisories | Add it with the release workflows |
+
+**Since then, on `packaging` (`2026-12-25`, version `0.4.0`, [[Development-Log]] §8.17):**
+
+| Risk above | Now |
+|---|---|
+| Notices of the libraries | Closed: `THIRD-PARTY-LIBRARIES.txt` is in every package, and GitHub checks that it is complete |
+| Linux neither built nor started | Built for five processors, installed and started in clean containers. Not tried on a real Linux desktop |
+| Installers not signed | As decided. [[Installing-Weft]] explains the warnings; updates have a signature of their own |
+| No format number in the workspace | Closed: a Weft that finds a newer format leaves the folder alone ([[Persistence-and-Transport]] §1.4) |
+| No check for new advisories | Closed: on every pull request and once a week |
+| Live collaboration between two real computers | Still open, and should be done before a release is published |
 
 ## 5. Test Results
 

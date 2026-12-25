@@ -133,7 +133,7 @@ This specification defines 15 verifiable non-functional requirements (`NFR-001`.
 ### NFR-010: Local-First Privacy and Safe Diagnostics
 
 - **Category:** Privacy & Diagnostic Hygiene
-- **Statement:** The system shall store all workspace documents, histories, and review checkpoints strictly on user-controlled local storage without outbound cloud connections or background external telemetry, and shall omit plain-text node `body` and `title` content from default diagnostic log output.
+- **Statement:** The system shall store all workspace documents, histories, and review checkpoints strictly on user-controlled local storage without outbound cloud connections or background external telemetry, and shall omit plain-text node `body` and `title` content from default diagnostic log output. *Amended `2026-12-25`: the one connection Weft makes by itself is the daily look for a newer version (`FR-057`), which sends nothing about the user or their documents and can be turned off.*
 - **Rationale / Source:** Protects local-first user privacy (`OBJ-1`, `OBJ-4`, `[SRC-01]`) while still allowing safe troubleshooting during Stage 6–7 evaluation.
 - **MoSCoW Priority:** `Should` — Strengthens local-first privacy posture beyond eliminating cloud storage (Release Tier: `Evaluation / Extended`).
 - **Verification Method:** Static inspection of outbound network endpoints (confirming only LAN transport listeners/targets configured by the user) plus automated logging assertions verifying default log traces emit IDs/hashes/counts without leaking node text payloads.

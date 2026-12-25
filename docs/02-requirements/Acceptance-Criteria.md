@@ -27,9 +27,9 @@ related:
 
 # Acceptance Criteria
 
-> **Status:** `Proposed` (Defines concrete `Given / When / Then` observable criteria `AC-001`..`AC-072` covering every requirement in [[Functional-Requirements]] and [[Non-Functional-Requirements]]; specific test cases and evaluation runs bind to these IDs in Stages 5–7.)
+> **Status:** `Proposed` (Defines concrete `Given / When / Then` observable criteria `AC-001`..`AC-075` covering every requirement in [[Functional-Requirements]] and [[Non-Functional-Requirements]]; specific test cases and evaluation runs bind to these IDs in Stages 5–7.)
 
-`AC-001`..`AC-032` verify `FR-001`..`FR-032` respectively; `AC-033`..`AC-044` verify `NFR-001`..`NFR-012` respectively. Stage 6d added `AC-045` and `AC-046` (verifying `FR-033`) and `AC-047` (verifying `FR-034`). Stage 6e amended `AC-006` and added `AC-048`..`AC-050` (verifying `FR-035`) and `AC-051` (verifying `FR-036`). Stage 6f added `AC-052`..`AC-061` (verifying `FR-037`..`FR-046` respectively) and `AC-062`..`AC-064` (verifying `NFR-013`..`NFR-015` respectively). The interface overhaul of `2026-12-22` added `AC-065` (verifying `FR-047`), and the user's review of it `AC-066`..`AC-070` (verifying `FR-048`..`FR-052` respectively) and amendments of `AC-029`, `AC-047`, `AC-051` and `AC-065`. `AC-071` and `AC-072` (verifying `FR-053` and `FR-054`) were added on `2026-12-23`.
+`AC-001`..`AC-032` verify `FR-001`..`FR-032` respectively; `AC-033`..`AC-044` verify `NFR-001`..`NFR-012` respectively. Stage 6d added `AC-045` and `AC-046` (verifying `FR-033`) and `AC-047` (verifying `FR-034`). Stage 6e amended `AC-006` and added `AC-048`..`AC-050` (verifying `FR-035`) and `AC-051` (verifying `FR-036`). Stage 6f added `AC-052`..`AC-061` (verifying `FR-037`..`FR-046` respectively) and `AC-062`..`AC-064` (verifying `NFR-013`..`NFR-015` respectively). The interface overhaul of `2026-12-22` added `AC-065` (verifying `FR-047`), and the user's review of it `AC-066`..`AC-070` (verifying `FR-048`..`FR-052` respectively) and amendments of `AC-029`, `AC-047`, `AC-051` and `AC-065`. `AC-071` and `AC-072` (verifying `FR-053` and `FR-054`) were added on `2026-12-23`. `AC-073`..`AC-075` (verifying `FR-055`..`FR-057` respectively) were added on `2026-12-25`.
 
 ---
 
@@ -373,7 +373,7 @@ related:
 - **Verifies:** `NFR-010` (`UC-012`, `UC-015`, `UC-020`)
 - **Given:** Standard application execution with diagnostic logging enabled during editing, offline failures, and LAN sync.
 - **When:** Diagnostic logs and outbound socket connections are inspected.
-- **Then:** Zero network connections occur to non-user-selected external addresses, and default diagnostic logs contain IDs, `ChangeHash` prefixes, and operation counts without printing raw node `title` or `body` text.
+- **Then:** Zero network connections occur to non-user-selected external addresses, other than the daily look at Weft's release page while it is on (`FR-057`), and default diagnostic logs contain IDs, `ChangeHash` prefixes, and operation counts without printing raw node `title` or `body` text.
 - **Verification Mode:** Automated log-redaction test + network endpoint audit.
 
 ### AC-043: Seeded Deterministic Replay and Locked Dependency Verification
@@ -635,3 +635,31 @@ related:
 - **When:** The user keeps one version; in another clash keeps both; in a third keeps the sentence as it is; two people keep a version of the same clash before they sync; and the user chooses after someone changed the words.
 - **Then:** The text holds the chosen words and nothing else changed; the open editor shows them; after syncing nobody is asked about them again, except that two people who kept the same version at once may find it there twice and are then asked once more, with one version and **Keep one**; the late choice writes nothing and the review says that the words have changed.
 - **Verification Mode:** `weft-core` clash tests and property test, desktop command test, and `apps/desktop` Vitest (`TEST-075`) + browser preview inspection.
+
+---
+
+## Installing and Updating Criteria (`AC-073`..`AC-075`)
+
+### AC-073: Installing and Removing Leaves Documents Alone
+
+- **Verifies:** `FR-055` (`UC-056`)
+- **Given:** A computer without Weft, and a package for its system and processor.
+- **When:** The user installs it, writes something, installs a newer version while Weft is open with text typed a moment ago, and removes Weft; and on Windows removes it once more with the box for the documents ticked, first answering No and then Yes.
+- **Then:** Windows asks for no administrator; Weft is in the menu of the system; the newer version has the text; an older version does not install over it; after removing, the program, its entries and its shortcuts are gone and the documents are there; they go only after the box and a Yes.
+- **Verification Mode:** `scripts/test-windows-installer.ps1`, `scripts/test-linux-package.sh` and `scripts/test-macos-app.sh` (`TEST-077`), and looking at every page of the installer.
+
+### AC-074: A `.weft` File Opens in Weft
+
+- **Verifies:** `FR-056` (`UC-057`)
+- **Given:** An installed Weft, and a `.weft` file.
+- **When:** The user opens the file with Weft closed, with Weft open, and again after changing the document; opens a damaged file; and installs Weft where another program already opens `.weft` files.
+- **Then:** The document opens each time, in the window that is there; the second time their changed copy opens with a line that says it was already here; the damaged file is refused with a message; the other program still opens `.weft` files, and Weft is among the choices.
+- **Verification Mode:** Unit and desktop tests (`TEST-078`), the package scripts of `AC-073`.
+
+### AC-075: Only a Genuine Update Is Installed
+
+- **Verifies:** `FR-057` (`UC-058`)
+- **Given:** An installed Weft, and a release page that offers in turn: the same version, an older one, none, a broken answer, a newer one with a damaged file, one signed with another key, one whose signature names another version, one that breaks off, and a good one.
+- **When:** The day's look runs, or the user looks for updates in **Settings → About**, agrees to what is offered, cancels once, and turns the daily look off.
+- **Then:** Without a newer version nothing appears and the daily look stays silent about errors; every bad file is refused with a reason and the installed Weft goes on; cancelling leaves everything as it was; the good one is installed, Weft starts again as the new version, and text typed just before is there; with the daily look off, nothing is asked of GitHub until the user does.
+- **Verification Mode:** `apps/desktop` Vitest and Rust unit tests (`TEST-079`), and the installed app against a server that gives each of these answers.
