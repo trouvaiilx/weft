@@ -217,7 +217,9 @@ jobs:
           - { name: arm64, runner: ubuntu-24.04-arm, image: "ubuntu:24.04", package: deb }
           - { name: arm64, runner: ubuntu-24.04-arm, image: "ubuntu:24.04", package: AppImage }
           - { name: arm64, runner: ubuntu-24.04-arm, image: "fedora:latest", package: rpm }
-          - { name: x86, runner: ubuntu-latest, image: "i386/debian:12", package: deb }
+          # Docker 29.4.2, which ubuntu-latest has, gives 32-bit programs no network
+          # (actions/runner-images#14790).
+          - { name: x86, runner: ubuntu-24.04, image: "i386/debian:12", package: deb }
           - { name: armv7, runner: ubuntu-latest, image: "debian:12", package: deb, platform: linux/arm/v7 }
           - { name: riscv64, runner: ubuntu-latest, image: "debian:13", package: deb, platform: linux/riscv64 }
     steps:
