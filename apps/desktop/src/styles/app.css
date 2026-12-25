@@ -2231,6 +2231,7 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  overflow-x: hidden;
   overflow-y: auto;
   font-size: var(--text-ui);
   color: var(--ink-secondary);
