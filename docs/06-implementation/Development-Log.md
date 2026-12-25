@@ -592,7 +592,7 @@ What says *no* is built and tried by `release.yml` on GitHub's own Macs and ARM 
 - A bare `file:` address is the topmost folder on Linux and macOS, and Weft tried to open it (`d1978c2`).
 - PowerShell keeps a `--` for itself, so the Windows builds were refused an argument. It is quoted now.
 - `cargo-about` installs nothing without its feature `cli`, and calls that a success.
-- The 32-bit test lost the network, went on without a list of packages and called them broken. It tries again now, and then says what is wrong. The same package passes on this computer.
+- The 32-bit test has no network on GitHub's newest Ubuntu: its Docker 29.4.2 blocks the call that 32-bit programs make for it (`actions/runner-images#14790`). It runs on Ubuntu 24.04 until that is fixed. The script also went on without a list of packages and called them broken; it stops there now and says why. The same package passes on this computer.
 
 **Baseline:** unchanged, `55b2468`.
 
