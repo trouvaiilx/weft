@@ -2,7 +2,7 @@
 title: Component Design
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-23
+updated: 2026-12-25
 tags:
   - weft
   - stage-3
@@ -967,6 +967,8 @@ impl LanSyncServerHandle {
 
 impl<S: LocalStore + 'static> LanSyncServer<S> {
     pub async fn bind(addr: PeerAddress, service: Arc<Mutex<WeftService<S>>>) -> Result<Self, WeftError>;
+    /// As `bind`, for callers that are not async. Call it inside a Tokio runtime.
+    pub fn listen(addr: PeerAddress, service: Arc<Mutex<WeftService<S>>>) -> Result<Self, WeftError>;
     pub fn local_addr(&self) -> &PeerAddress;
     /// Accepts incoming WebSocket connections, dispatches catalog queries via `shared_doc_summaries()`,
     /// and drives `WeftService::open_inbound_sync_session` round-trips over `tokio_tungstenite::WebSocketStream`.
@@ -1051,7 +1053,8 @@ pub struct WorkspaceSnapshot {
     /// Optional default `start_heads` frontier tracked per document (`WeftService::checkpoint_baselines`), hex-encoded.
     pub checkpoint_baseline_heads: Option<Vec<String>>,
     pub study_mode: StudyMode,
-    pub local_listen_addr: String,
+    /// Where peers reach LAN Sync here; `None` until something has been shared.
+    pub local_listen_addr: Option<String>,
     pub mdns_enabled: bool,
 }
 
@@ -1066,13 +1069,16 @@ pub struct IpcError {
 pub struct AppState {
     pub service: Arc<Mutex<weft_core::WeftService<FsLocalStore>>>,
     pub sync_client: LanSyncClient,
-    pub sync_server: Mutex<Option<LanSyncServerHandle>>,
     pub mdns: Mutex<MdnsDiscovery>,
     pub active_doc_id: Mutex<Option<DocumentId>>,
     pub study_mode: Mutex<StudyMode>,
-    pub local_listen_addr: String,
+    pub saver: Saver,
+    listener: Mutex<Option<LanSyncServerHandle>>,
+    _workspace_lock: WorkspaceLock,
 }
 ```
+
+*Since `2026-12-25`* ([[Production-Readiness]]): `AppState` holds the workspace lock ([[Persistence-and-Transport]] §1.2); `AppState::listen()` opens the LAN listener on the first share or discovery; and `Saver` owns every save: after typing, right after other changes, again every 3 s for a document that could not be written, and at close, where the app asks before losing anything.
 
 *Stage 6f:* `AppState` also holds `live: LiveHub`, which creates the `LiveNode` lazily on the first Go live or join, keeps `<workspace>/live/` files, commits live typing every 100 ms, resumes at startup the rooms that were live, and keeps stopped sessions for the next Go live; `AppState::service()` locks the service through `WeftService::lock_shared`, and `AppState::close()` (window close and exit) flushes, says goodbye to live peers within 500 ms, then shuts down; and an `EventBridge` that forwards `LiveEvent`s to the webview as `weft://live` and turns the LAN server's diagnostics for an inbound session that changed a document into `weft://sync-applied` (`FR-045`).
 
@@ -1083,10 +1089,10 @@ pub struct AppState {
 | IPC Command (`#[tauri::command]`) | Core / Sync Delegation | Purpose & Requirement Mapping |
 |---|---|---|
 | `get_workspace_snapshot(state: State<'_, AppState>)` | `WeftService` + `AppState::active_doc_id` + `StudyMode` | Returns active `WorkspaceSnapshot` including `checkpoint_baseline_heads` and `study_mode: Review \| SilentMerge` (`FR-002`, `FR-031`) |
-| `list_documents(state: State<'_, AppState>)` | `WeftService::list_documents` | Lists isolated workspace documents (`DocumentSummary`) with `ReviewState` (`FR-002`, `FR-004`) |
+| `list_documents(state: State<'_, AppState>)` | `WeftService::list_documents` | Lists isolated workspace documents (`DocumentSummary`) with `ReviewState` (`FR-002`, `FR-004`). It keeps what it worked out about each until its heads, review or author change, and leaves out documents it cannot read; `count_unreadable_documents()` says how many those are |
 | `create_document(title: String, state: State<'_, AppState>)` | `WeftService::create_document` | Creates a new hierarchical document, sets `active_doc_id`, and updates `WorkspaceSnapshot` (`FR-001`) |
-| `rename_document(doc_id: DocumentId, title: String, state)` | `AppState::flush_if_pending` + `WeftService::rename_document` | Commits pending debounced edits, then writes an attributed, synced `root.title`; returns the stored (trimmed) title. Blank titles return `InvalidOperation` ("Document title cannot be blank.") without echoing the title (`FR-033`, `NFR-010`, Stage 6d) |
-| `delete_document(doc_id: DocumentId, state)` | `AppState::cancel_debounce` + `WeftService::delete_document` | Removes the document from this computer only: unshares it, deletes its stored files and clears `active_doc_id` when it was open; peers keep their copies (`FR-034`, `ADR-0009`, Stage 6d) |
+| `rename_document(doc_id: DocumentId, title: String, state)` | `Saver` + `WeftService::rename_document` | Commits pending debounced edits, then writes an attributed, synced `root.title`; returns the stored (trimmed) title. Blank titles return `InvalidOperation` ("Document title cannot be blank.") without echoing the title (`FR-033`, `NFR-010`, Stage 6d) |
+| `delete_document(doc_id: DocumentId, state)` | `Saver::forget` + `WeftService::delete_document` | Removes the document from this computer only: unshares it, deletes its stored files and clears `active_doc_id` when it was open; peers keep their copies (`FR-034`, `ADR-0009`, Stage 6d) |
 | `open_document(doc_id: DocumentId, state: State<'_, AppState>)` | `WeftService::open_document` | Loads persisted Automerge document, sets `active_doc_id`, and restores `last_seen_heads` (`FR-002`) |
 | `add_node(doc_id, parent_id, title, body, after_sibling, state)` | `WeftService::add_node` | Adds root or child node (`FR-005`) |
 | `edit_node_body(doc_id, node_id, body, state)` | `WeftService::edit_node_body` | Updates Automerge `Text` `body` and schedules debounced auto-commit (`FR-006`, `FR-011`). Since Stage 6e a rich body returns `InvalidOperation` ("This section has formatting; edit it in the section editor."), so a plain write never drops formatting |
@@ -1112,7 +1118,7 @@ pub struct AppState {
 | `settle_clash(doc_id, node_id, clash_id: String, choice: ClashChoice, state)` | `WeftService::settle_clash` | Clashing edits (`FR-054`, [[ADR-0013-Clashing-Edits]]): commits what is being typed, writes the chosen version over the words of one clash and commits it; `InvalidOperation` when the words have changed since the digest was opened |
 | `live_go(doc_id, fresh, state) -> LiveSession` | `LiveHub::ensure_node` + `LiveNode::go_live` | Stage 6f (`FR-037`, `FR-038`, `FR-046`): starts the live endpoint on first use, continues the document's earlier session or opens a new one (always new when `fresh`), and returns the invite code, how it started, who gave the code and how many people were met in it; no code when that code was replaced; needs a display name |
 | `live_join(code, state) -> DocumentId` | `LiveNode::join` | Stage 6f (`FR-038`): connects to the inviter, proves the secret, copies the document and opens it; a failure leaves nothing behind and says whether the code no longer works (`LiveCodeExpired`) or the document is not live right now (`LiveNotLive`) |
-| `live_stop(doc_id, state)` | `AppState::flush_if_pending` + `LiveHub::stop` | Stage 6f (`FR-046`): closes the room and keeps its session; the document stays local |
+| `live_stop(doc_id, state)` | `Saver` + `LiveHub::stop` | Stage 6f (`FR-046`): closes the room and keeps its session; the document stays local |
 | `live_invite(doc_id, state) -> Option<String>` | `LiveNode::invite` | Stage 6f (`FR-038`): the current invite code |
 | `live_reset_invite(doc_id, state) -> String` | `LiveNode::reset_invite` | Stage 6f (`FR-038`): replaces the secret; earlier codes stop working and current links close |
 | `preview_invite(code, state) -> InvitePreview` | `Invite::decode` | Stage 6f (`FR-038`): title, inviter and whether the document is already here, without connecting |

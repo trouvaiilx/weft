@@ -116,6 +116,11 @@ impl From<&WeftError> for IpcError {
                 recoverable: false,
             },
             WeftError::PersistenceError { operation, .. } => Self::persistence(operation),
+            WeftError::WorkspaceInUse => Self {
+                code: "WorkspaceInUse".to_string(),
+                message: "These documents are open in another Weft.".to_string(),
+                recoverable: false,
+            },
             WeftError::ArchiveDecodeError(_) => Self {
                 code: "ArchiveDecodeError".to_string(),
                 message: "The selected .weft archive could not be decoded or validated.".to_string(),
@@ -259,6 +264,15 @@ fn safe_invalid_operation_message(raw: &str) -> &'static str {
         }
         "document is not live" => "This document is not live.",
         _ => "The requested operation is invalid in the current state.",
+    }
+}
+
+/// Maps a failure to open the LAN Sync listener.
+pub fn listen_error(_: WeftError) -> IpcError {
+    IpcError {
+        code: "ListenFailed".to_string(),
+        message: "This computer did not let Weft open a port for LAN Sync.".to_string(),
+        recoverable: true,
     }
 }
 

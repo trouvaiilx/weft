@@ -2,7 +2,7 @@
 title: "ADR-0008: LAN Transport Protocol, Optional mDNS, and Frontend Stack"
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-25
 tags:
   - weft
   - stage-3
@@ -100,7 +100,7 @@ Meanwhile, `automerge_repo` (`0.3.0`) and `samod-core` (`0.16.0`) were evaluated
 `LanSyncClient` implements `weft_core::SyncTransport`, and `LanSyncServer<S>` accepts inbound peer sessions over `tokio_tungstenite`:
 
 - **Endpoint Addressing & Connection Timeout (`FR-013`, `FR-016`):**
-  - `LanSyncServer::bind` listens on TCP (`0.0.0.0:<port>` or user-chosen interface) and exposes `local_addr(&self) -> &PeerAddress`.
+  - `LanSyncServer::bind` listens on TCP (`0.0.0.0:<port>` or user-chosen interface) and exposes `local_addr(&self) -> &PeerAddress`. Since `2026-12-25` the app calls it on the first share or discovery instead of at launch, and the server refuses browsers ([[Persistence-and-Transport]] §4).
   - `LanSyncClient::new(connect_timeout_ms)` enforces bounded TCP + WebSocket handshake timeouts; refused or timed-out connections return `Err(WeftError::PeerUnreachable { endpoint, detail })` promptly without blocking local authoring (`AC-013`).
 - **Framed WebSocket Message Envelope (`ws://<host>:<port>/weft/v1`):**
   - **Control / Catalog Frames (`Message::Text` UTF-8 JSON):**

@@ -921,15 +921,26 @@
 }
 
 /* Something went wrong: over the work, not above it, so nothing jumps. */
-.workspace-alert {
+.workspace-alerts {
   position: absolute;
   top: calc(var(--header-height) + 8px);
   left: 50%;
   z-index: var(--z-notice);
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: min(560px, calc(100% - 32px));
+  transform: translateX(-50%);
+}
+
+.workspace-alert {
+  display: flex;
   align-items: center;
   gap: 12px;
-  max-width: min(560px, calc(100% - 32px));
+  max-width: 100%;
+  min-height: 40px;
   padding: 6px 6px 6px 12px;
   border: 1px solid var(--danger-border);
   border-radius: var(--radius-md);
@@ -937,7 +948,6 @@
   color: var(--danger-ink);
   font-size: var(--text-ui);
   box-shadow: var(--shadow-popover);
-  transform: translateX(-50%);
   animation: weft-fade-in var(--dur-menu) var(--ease-out);
 }
 
@@ -946,6 +956,10 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+}
+
+.workspace-alert-body:last-child {
+  padding-right: 8px;
 }
 
 .workspace-alert-body svg {
@@ -961,4 +975,44 @@
   margin-left: 8px;
   font-family: var(--font-sans);
   opacity: 0.7;
+}
+
+/* The window after drawing it failed (CrashScreen.tsx). */
+.crash {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 100vh;
+  padding: 48px;
+  text-align: center;
+  color: var(--ink-secondary);
+}
+
+.crash h1 {
+  margin: 0;
+  font-size: var(--text-title);
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.crash p {
+  margin: 0 0 8px;
+}
+
+.crash code {
+  max-width: 60ch;
+  max-height: 20vh;
+  margin-top: 24px;
+  overflow: auto;
+  font-size: var(--text-caption);
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+
+.crash-drag {
+  position: fixed;
+  inset: 0 0 auto;
+  height: var(--header-height);
 }

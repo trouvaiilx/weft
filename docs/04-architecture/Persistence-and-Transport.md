@@ -2,7 +2,7 @@
 title: Persistence and Transport
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-22
+updated: 2026-12-25
 tags:
   - weft
   - stage-3
@@ -43,6 +43,7 @@ Platform user-data directory discovery (e.g., via Tauri path resolution) occurs 
 
 ```text
 <workspace_root>/
+├── in-use.lock                               # Empty; locked by the operating system while a Weft has the workspace open (§1.2)
 ├── local_profile.json                        # LocalProfile JSON (local_user_id, actor_id_hex, display_name, updated_at_ms)
 ├── live/                                     # Stage 6f, written by apps/desktop/src-tauri (LiveHub), created on first Go live or join
 │   ├── identity.key                          # iroh endpoint secret key (32 bytes); never leaves this computer
@@ -63,6 +64,21 @@ Platform user-data directory discovery (e.g., via Tauri path resolution) occurs 
 
 - **Multi-Document Isolation (`FR-004`, `AC-004`):** Reads and writes for `doc_id` touch solely `docs/<doc_id_uuid>/...`. Creating, editing, syncing, or reviewing `DocA` never touches `DocB` files.
 - **Bijective `peer_key` Encoding (`NFR-009`):** Peer keys commonly originate from endpoints like `192.168.1.42:9000` or `[::1]:9000` containing characters forbidden on Windows NTFS (`:`, `/`, `\`, `?`, `*`). `FsLocalStore` encodes every `peer_key` deterministically as lowercase hexadecimal bytes of its UTF-8 representation (`<peer_key_hex>.bin`), guaranteeing collision-free, cross-OS valid filenames across Windows, macOS, and Linux.
+
+### 1.2 One Weft per Workspace (`2026-12-25`)
+
+Each Weft keeps open documents in memory and replaces whole files when it saves, so two on one workspace would each undo the other's edits. `AppState` therefore takes `WorkspaceLock::acquire(root_dir)` before it reads anything, and holds it until it ends. The lock is the operating system's, on an open `in-use.lock`: it goes away with the process, also after a crash, so a leftover file means nothing. A second Weft gets `WeftError::WorkspaceInUse`; the desktop app does not come that far, because a second start only brings the first window to the front.
+
+### 1.3 Damaged Files (`2026-12-25`)
+
+| File | What Weft does |
+|---|---|
+| `doc.automerge`, `changes.log` | Leaves the document out of the list, says how many are missing, and changes none of its files. The others open as usual. |
+| `last_seen.json` | Reads it as absent: the document counts as not reviewed here. A head in it that the document does not have is skipped, so more shows as unreviewed, never less. |
+| `local_profile.json` | Renames it to `local_profile.damaged.json` and asks for a name again. |
+| `live/rooms.json` | Renames it to `rooms.damaged.json` and starts with no sessions. One that cannot be read just then, or an `identity.key` like that, is an error instead: replacing either would break the invite codes already given out. |
+
+Some malformed bytes make Automerge panic instead of returning an error. Opening a document, importing an archive and receiving a sync message each contain that and return an error (`ArchiveDecodeError`, `ProtocolError`); after a bad sync message the document is rebuilt from what it held before. An archive is read only up to 256 MiB.
 
 ---
 
@@ -99,7 +115,7 @@ flowchart TD
 *Figure 1: Strict three-stage persistence flush pipeline (`doc.automerge` -> `sync_state` -> `last_seen.json`) ensuring crashes between stages never produce `InvalidHeads` pointers or silently skipped unreviewed changes (`FR-014`, `FR-020`, `NFR-004`).*
 
 - **Before Stage 1, the first time a document is saved:** its `actor` ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]] §6). A crash in between leaves a folder with only that file, which is not listed, and the next copy to arrive replaces it. The other way round, a copy could be left without its actor and be edited as the profile's.
-- **Debounced Auto-Commit Flush (`FR-011`, `UC-010`):** Local mutations update `WeftDocument` in memory immediately; the outer desktop scheduler triggers `WeftDocument::flush_commit()` + Stage 1 (`save_doc_bytes`) after an idle debounce window, and **immediately** before `add_rationale_checkpoint`, `open_outbound_sync_session`, `open_inbound_sync_session`, `export_weft`, or clean shutdown (`ADR-0004` §1).
+- **Debounced Auto-Commit Flush (`FR-011`, `UC-010`):** Local mutations update `WeftDocument` in memory immediately; the desktop's `Saver` (`apps/desktop/src-tauri/src/saver.rs`) triggers `WeftDocument::flush_commit()` + Stage 1 (`save_doc_bytes`) after an idle debounce window (600 ms), tries again every 3 s while a document cannot be written, tells the window which ones those are (`weft://save-state`), and **immediately** before `add_rationale_checkpoint`, `open_outbound_sync_session`, `open_inbound_sync_session`, `export_weft`, or clean shutdown (`ADR-0004` §1).
 - **Corrupted `sync_states/<peer_key_hex>.bin` Recovery (`UC-014` `7b`):** If `sync::State::decode` returns an error on load, `WeftService` emits a redacted warning (`doc_id`, sanitized `peer_key`), discards the corrupt cache, and initializes `sync::State::new()` without touching `doc.automerge` or `last_seen.json`.
 
 ### 2.3 Local Document Delete (`FR-034`, Stage 6d)
@@ -177,6 +193,8 @@ Verified by the unit tests in `crates/weft-core/src/change_log.rs`, `crates/weft
 
 `LanSyncClient` and `LanSyncServer<S>` communicate over TCP/WebSocket at `ws://<host>:<port>/weft/v1` using `tokio-tungstenite 0.30.0` (`[SRC-22]`):
 
+Since `2026-12-25` the desktop app listens only once a document is shared or discovery is turned on (`AppState::listen`), and then until it closes. The server answers a request that carries an `Origin` header with `403`: browsers always send one and Weft never does, so a web page cannot reach a shared document through the browser of someone on the network. It serves 32 connections at a time and drops more; a failed accept is tried again after 100 ms instead of ending the listener.
+
 ### 4.1 Message Envelope (`Message::Text` Control JSON + `Message::Binary` Sync Payloads)
 
 Control messages serialize as UTF-8 `Message::Text` frames tagged by `"type"`; Automerge sync rounds travel as raw `Message::Binary` frames (`automerge::sync::Message::encode()`):
@@ -231,7 +249,7 @@ Cross-platform verification targets (`Windows`, `macOS`, `Linux` per `NFR-009`, 
 
 ### 7.1 Local files
 
-- `live/identity.key`, `live/port` and `live/rooms.json` (§1) are written with a temp-file-and-rename pattern. `rooms.json` holds the room secret of each live or stopped session in plain form: confidentiality at rest relies on the OS account, as for every other workspace file (`NFR-013`, [[Known-Limitations]]).
+- `live/identity.key`, `live/port` and `live/rooms.json` (§1) are written like every other file (§2.1); §1.3 says what happens when one cannot be read. `rooms.json` holds the room secret of each live or stopped session in plain form: confidentiality at rest relies on the OS account, as for every other workspace file (`NFR-013`, [[Known-Limitations]]).
 - `rooms.json` records carry `live` (resumed at the next start), `invited_by` (endpoint id and name of who gave the code) and `expired` (that code was replaced) since `2026-12-22`; a record without them loads as a live session started here. A record is removed when its document is deleted.
 - A live document's bytes and its links' `sync::State`s use the ordinary `docs/<doc_id>/` files. Live commits go to the change log every 100 ms, before they are sent (§2.4), and the whole document is written once a second when it changed. A crash of Weft loses about the last tenth of a second of typing; a power loss may take the last few seconds when no one was linked. Neither can lose an edit that a collaborator received.
 - A join stages the document in memory and writes nothing until `complete_live_join`; a failed or refused join leaves no `docs/<doc_id>/` directory.

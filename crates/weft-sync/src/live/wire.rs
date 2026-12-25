@@ -14,6 +14,9 @@ use super::{ActivityKind, PresenceField};
 /// Largest frame accepted, as for the LAN transport (`DEFAULT_MAX_MESSAGE_BYTES`).
 pub(crate) const MAX_FRAME_BYTES: usize = crate::protocol::DEFAULT_MAX_MESSAGE_BYTES;
 
+/// Largest [`Hello`] accepted. A real one takes about 1 KiB: a proof, a name and some addresses.
+const MAX_HELLO_BYTES: usize = 64 * 1024;
+
 const KIND_HELLO: u8 = 0x01;
 const KIND_WELCOME: u8 = 0x02;
 const KIND_REJECT: u8 = 0x03;
@@ -149,6 +152,18 @@ impl Frame {
 
 /// Reads one frame; `Ok(None)` when the peer finished the stream cleanly.
 pub(crate) async fn read_frame(recv: &mut RecvStream) -> Result<Option<Frame>, WeftError> {
+    read_frame_up_to(recv, MAX_FRAME_BYTES).await
+}
+
+/// Reads the first frame of someone who has not shown that they were invited yet.
+pub(crate) async fn read_hello(recv: &mut RecvStream) -> Result<Option<Frame>, WeftError> {
+    read_frame_up_to(recv, MAX_HELLO_BYTES).await
+}
+
+async fn read_frame_up_to(
+    recv: &mut RecvStream,
+    max_bytes: usize,
+) -> Result<Option<Frame>, WeftError> {
     let mut len = [0u8; 4];
     match recv.read_exact(&mut len).await {
         Ok(()) => {}
@@ -156,7 +171,7 @@ pub(crate) async fn read_frame(recv: &mut RecvStream) -> Result<Option<Frame>, W
         Err(err) => return Err(interrupted(err)),
     }
     let len = u32::from_be_bytes(len) as usize;
-    if len == 0 || len > MAX_FRAME_BYTES {
+    if len == 0 || len > max_bytes {
         return Err(WeftError::ProtocolError(
             "live frame size out of bounds".into(),
         ));

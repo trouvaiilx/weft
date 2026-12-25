@@ -1,15 +1,17 @@
 pub mod commands;
 pub mod error;
 pub mod live;
+pub mod saver;
 pub mod state;
 
+use std::path::Path;
 use std::sync::Arc;
 
 pub use error::{parse_heads_hex, IpcError};
 pub use state::{AppState, StudyMode, WorkspaceSnapshot};
 
 use tauri::{Emitter, Manager, RunEvent, WindowEvent};
-use weft_core::PeerAddress;
+use weft_core::{PeerAddress, WeftError};
 
 /// Sends events to the webview (`live::LIVE_EVENT`, `live::SYNC_APPLIED_EVENT`).
 struct TauriEmitter(tauri::AppHandle);
@@ -20,9 +22,96 @@ impl live::UiEmitter for TauriEmitter {
     }
 }
 
+/// Says in a system dialog why Weft cannot start: an installed Weft has no console to print to.
+fn show_startup_error(text: &str) {
+    eprintln!("[weft-desktop] {text}");
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title("Weft")
+        .set_description(text)
+        .show();
+}
+
+fn startup_error_text(workspace_dir: &Path, err: &WeftError) -> String {
+    match err {
+        WeftError::WorkspaceInUse => "Weft is already open.\n\nYour documents can be open in \
+            only one copy of Weft at a time. Close the other one, then start Weft again."
+            .to_string(),
+        err => {
+            let detail = match err {
+                WeftError::PersistenceError { detail, .. } => detail.clone(),
+                other => other.to_string(),
+            };
+            format!(
+                "Weft could not open your documents.\n\nThey are kept in this folder, and \
+                 nothing in it was changed:\n{}\n\n{detail}",
+                workspace_dir.display()
+            )
+        }
+    }
+}
+
+/// Asks what to do about documents that cannot be saved, when the window is being closed.
+///
+/// Not with the dialog plugin, which reports closing the question with Escape or its X as the
+/// second button. Only choosing to lose the edits may lose them.
+fn ask_before_losing_edits(window: &tauri::Window, titles: &[String]) {
+    const KEEP: &str = "Keep Weft open";
+    const DISCARD: &str = "Close without saving";
+    let names = titles
+        .iter()
+        .map(|title| format!("\u{201c}{title}\u{201d}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    // Enter presses the first button. GTK reports only which of the two it was, and Escape as
+    // the second.
+    let (first, second) = if cfg!(windows) {
+        (KEEP, DISCARD)
+    } else {
+        (DISCARD, KEEP)
+    };
+    let question = rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Warning)
+        .set_title("Weft")
+        .set_description(format!(
+            "Your latest changes to {names} are not saved. The disk may be full, or another \
+             program may be using the file.\n\nWeft keeps trying to save while it is open."
+        ))
+        .set_buttons(rfd::MessageButtons::OkCancelCustom(
+            first.to_string(),
+            second.to_string(),
+        ))
+        .set_parent(window);
+    let window = window.clone();
+    // The answer may take a while, and saving goes on meanwhile.
+    std::thread::spawn(move || {
+        let discard = match question.show() {
+            rfd::MessageDialogResult::Custom(label) => label == DISCARD,
+            rfd::MessageDialogResult::Ok => first == DISCARD,
+            _ => false,
+        };
+        if discard {
+            let _ = window.destroy();
+        }
+    });
+}
+
+/// Brings the window to the front, for someone who started Weft while it was running.
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
 /// Launches the Tauri v2 desktop application shell over `AppState` and the typed IPC commands.
 pub fn run() {
     let app = tauri::Builder::default()
+        // First, so that a second Weft ends before it opens anything.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main_window(app);
+        }))
         .plugin(tauri_plugin_dialog::init())
         // Opens link targets in the system browser (Stage 6e, `ADR-0010` §6); the capability
         // scopes it to http, https and mailto URLs.
@@ -31,12 +120,23 @@ pub fn run() {
             let app_data_dir = app.path().app_data_dir()?;
             let workspace_dir = app_data_dir.join("workspace");
             let state = tauri::async_runtime::block_on(AppState::bootstrap(
-                workspace_dir,
+                workspace_dir.clone(),
                 PeerAddress {
                     host: "0.0.0.0".to_string(),
                     port: 0,
                 },
-            ))?;
+            ));
+            let state = match state {
+                Ok(state) => state,
+                Err(err) => {
+                    // Returning the error would make Tauri panic, which nobody would see.
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.hide();
+                    }
+                    show_startup_error(&startup_error_text(&workspace_dir, &err));
+                    std::process::exit(1);
+                }
+            };
             state
                 .events
                 .attach(Arc::new(TauriEmitter(app.handle().clone())));
@@ -51,15 +151,22 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { .. } = event {
+            if let WindowEvent::CloseRequested { api, .. } = event {
                 if let Some(state) = window.try_state::<AppState>() {
-                    state.close();
+                    let unsaved = state.saver.save_all();
+                    if unsaved.is_empty() {
+                        state.close();
+                    } else {
+                        api.prevent_close();
+                        ask_before_losing_edits(window, &unsaved);
+                    }
                 }
             }
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_workspace_snapshot,
             commands::list_documents,
+            commands::count_unreadable_documents,
             commands::create_document,
             commands::rename_document,
             commands::delete_document,
@@ -101,8 +208,8 @@ pub fn run() {
     let app = match app {
         Ok(app) => app,
         Err(err) => {
-            eprintln!("[weft-desktop] application startup error: {err}");
-            return;
+            show_startup_error(&format!("Weft could not start.\n\n{err}"));
+            std::process::exit(1);
         }
     };
 

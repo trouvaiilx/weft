@@ -15,10 +15,25 @@ use weft_core::{
 use weft_sync::live::{ActivityKind, Invite, LiveStart, PeerPresence, PresenceUpdate, RoomStatus};
 use weft_sync::{format_endpoint, DiscoveredPeer, MdnsDiscovery};
 
-use crate::error::{live_error, parse_heads_hex, IpcError};
+use crate::error::{listen_error, live_error, parse_heads_hex, IpcError};
 use crate::state::{AppState, DocumentView, StudyMode, WorkspaceSnapshot};
 
+/// Far beyond any real document (2,000 sections with 10,000 edits take under 2 MB), and small
+/// enough to read into memory: whatever was picked by mistake must not use all of it.
+const MAX_IMPORT_BYTES: u64 = 256 * 1024 * 1024;
+
 static EXPORT_TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// A document as it is now. Reading it leaves typing that is not committed yet open (`FR-011`),
+/// and an edit whose save failed counts as uncommitted.
+fn current_tree(
+    svc: &mut WeftService<FsLocalStore>,
+    doc_id: DocumentId,
+) -> Result<ProjectedTree, WeftError> {
+    let mut tree = svc.project_tree(doc_id, None)?;
+    tree.has_uncommitted_ops = svc.has_unsaved_edits(doc_id);
+    Ok(tree)
+}
 
 /// A document's outline, unreviewed changes and checkpoint baseline, as one consistent read.
 fn document_view(
@@ -26,8 +41,7 @@ fn document_view(
     doc_id: DocumentId,
     review: bool,
 ) -> Result<DocumentView, IpcError> {
-    // `project_tree(&self, ...)` reads live state without closing debounced transactions (`FR-011`).
-    let projected_tree = svc.project_tree(doc_id, None)?;
+    let projected_tree = current_tree(svc, doc_id)?;
     let checkpoint_baseline_heads = svc.checkpoint_baseline_heads(doc_id);
     let review_digest = if review && !projected_tree.heads.is_empty() {
         let committed_heads = parse_heads_hex(&projected_tree.heads)?;
@@ -40,6 +54,22 @@ fn document_view(
         review_digest,
         checkpoint_baseline_heads,
     })
+}
+
+/// Makes a change to a document and saves it, with any typing that was waiting to be saved. The
+/// typing is saved even when the change is refused.
+///
+/// A failed save does not undo the change, so it is not an error here: `Saver` tells the user and
+/// tries again.
+fn change<T>(
+    state: &AppState,
+    doc_id: DocumentId,
+    change: impl FnOnce(&mut WeftService<FsLocalStore>) -> Result<T, WeftError>,
+) -> Result<T, IpcError> {
+    let changed = change(&mut state.service());
+    state.saver.save(doc_id);
+    state.live.notify_change(doc_id);
+    Ok(changed?)
 }
 
 /// Returns active `WorkspaceSnapshot` including `checkpoint_baseline_heads` and `study_mode`.
@@ -81,7 +111,7 @@ pub fn get_workspace_snapshot_impl(state: &AppState) -> Result<WorkspaceSnapshot
         review_digest,
         checkpoint_baseline_heads,
         study_mode,
-        local_listen_addr: state.local_listen_addr.clone(),
+        local_listen_addr: state.listen_addr().as_ref().map(format_endpoint),
         mdns_enabled,
     })
 }
@@ -92,9 +122,14 @@ pub fn list_documents_impl(state: &AppState) -> Result<Vec<DocumentSummary>, Ipc
     Ok(svc.list_documents()?)
 }
 
+/// How many documents the last [`list_documents_impl`] left out because they cannot be read.
+pub fn count_unreadable_documents_impl(state: &AppState) -> usize {
+    state.service().unreadable_documents().len()
+}
+
 /// Creates a new hierarchical document, flushes any prior debounced doc, and sets `active_doc_id`.
 pub fn create_document_impl(state: &AppState, title: String) -> Result<DocumentId, IpcError> {
-    state.flush_all_pending();
+    state.saver.save_all();
     let doc_id = {
         let mut svc = state.service();
         svc.create_document(&title)?
@@ -113,25 +148,19 @@ pub fn rename_document_impl(
     doc_id: DocumentId,
     title: String,
 ) -> Result<String, IpcError> {
-    state.flush_if_pending(doc_id)?;
-    let stored = {
-        let mut svc = state.service();
-        svc.rename_document(doc_id, &title)?
-    };
-    state.live.notify_change(doc_id);
-    Ok(stored)
+    change(state, doc_id, |svc| svc.rename_document(doc_id, &title))
 }
 
 /// Removes a document from this computer only (`FR-034`, `ADR-0009`): cancels its debounce
 /// timer, unshares it, deletes every stored file, and clears `active_doc_id` if it was open.
 /// Peers keep their copies.
 pub fn delete_document_impl(state: &AppState, doc_id: DocumentId) -> Result<(), IpcError> {
-    state.cancel_debounce(doc_id);
     state.live.forget(doc_id);
     {
         let mut svc = state.service();
         svc.delete_document(doc_id)?;
     }
+    state.saver.forget(doc_id);
     let mut active = state
         .active_doc_id
         .lock()
@@ -144,7 +173,7 @@ pub fn delete_document_impl(state: &AppState, doc_id: DocumentId) -> Result<(), 
 
 /// Loads persisted Automerge document, flushes any prior debounced doc, and sets `active_doc_id`.
 pub fn open_document_impl(state: &AppState, doc_id: DocumentId) -> Result<ProjectedTree, IpcError> {
-    state.flush_all_pending();
+    state.saver.save_all();
     let tree = {
         let mut svc = state.service();
         svc.open_document(doc_id)?
@@ -165,13 +194,9 @@ pub fn add_node_impl(
     body: String,
     after_sibling: Option<NodeId>,
 ) -> Result<NodeId, IpcError> {
-    state.cancel_debounce(doc_id);
-    let mut svc = state.service();
-    let node_id = svc.add_node(doc_id, parent_id, title, body, after_sibling)?;
-    svc.flush_document(doc_id)?;
-    drop(svc);
-    state.live.notify_change(doc_id);
-    Ok(node_id)
+    change(state, doc_id, |svc| {
+        svc.add_node(doc_id, parent_id, title, body, after_sibling)
+    })
 }
 
 /// Updates Automerge `Text` `body` and schedules ~600ms debounced auto-commit (`FR-006`, `FR-011`).
@@ -185,7 +210,7 @@ pub fn edit_node_body_impl(
         let mut svc = state.service();
         svc.edit_node_body(doc_id, node_id, &body)?;
     }
-    state.schedule_debounced_flush(doc_id);
+    state.typed(doc_id);
     Ok(())
 }
 
@@ -213,7 +238,7 @@ pub fn edit_node_body_blocks_impl(
             }
         }
     };
-    state.schedule_debounced_flush(doc_id);
+    state.typed(doc_id);
     Ok(merged)
 }
 
@@ -224,13 +249,7 @@ pub fn rename_node_impl(
     node_id: NodeId,
     title: String,
 ) -> Result<(), IpcError> {
-    state.cancel_debounce(doc_id);
-    let mut svc = state.service();
-    svc.rename_node(doc_id, node_id, title)?;
-    svc.flush_document(doc_id)?;
-    drop(svc);
-    state.live.notify_change(doc_id);
-    Ok(())
+    change(state, doc_id, |svc| svc.rename_node(doc_id, node_id, title))
 }
 
 /// Makes the words of a clash in the review what the user chose (`FR-054`) and commits cleanly.
@@ -241,14 +260,9 @@ pub fn settle_clash_impl(
     clash_id: String,
     choice: ClashChoice,
 ) -> Result<(), IpcError> {
-    state.cancel_debounce(doc_id);
-    let mut svc = state.service();
-    let settled = svc.settle_clash(doc_id, node_id, &clash_id, choice);
-    // Typing that waited for the debounce is saved either way.
-    svc.flush_document(doc_id)?;
-    drop(svc);
-    state.live.notify_change(doc_id);
-    Ok(settled?)
+    change(state, doc_id, |svc| {
+        svc.settle_clash(doc_id, node_id, &clash_id, choice)
+    })
 }
 
 /// Sets `deleted = true` tombstone on a node and its subtree (`FR-008`) and commits cleanly.
@@ -257,13 +271,9 @@ pub fn delete_node_subtree_impl(
     doc_id: DocumentId,
     node_id: NodeId,
 ) -> Result<(), IpcError> {
-    state.cancel_debounce(doc_id);
-    let mut svc = state.service();
-    svc.delete_node_subtree(doc_id, node_id)?;
-    svc.flush_document(doc_id)?;
-    drop(svc);
-    state.live.notify_change(doc_id);
-    Ok(())
+    change(state, doc_id, |svc| {
+        svc.delete_node_subtree(doc_id, node_id)
+    })
 }
 
 /// Reparents node under `new_parent` or root (`FR-009`) and commits cleanly.
@@ -274,13 +284,9 @@ pub fn move_node_impl(
     new_parent: Option<NodeId>,
     after_sibling: Option<NodeId>,
 ) -> Result<(), IpcError> {
-    state.cancel_debounce(doc_id);
-    let mut svc = state.service();
-    svc.move_node(doc_id, node_id, new_parent, after_sibling)?;
-    svc.flush_document(doc_id)?;
-    drop(svc);
-    state.live.notify_change(doc_id);
-    Ok(())
+    change(state, doc_id, |svc| {
+        svc.move_node(doc_id, node_id, new_parent, after_sibling)
+    })
 }
 
 /// Updates sibling fractional `order_key` (`FR-010`) and commits cleanly.
@@ -291,13 +297,9 @@ pub fn reorder_node_impl(
     prev_sibling: Option<NodeId>,
     next_sibling: Option<NodeId>,
 ) -> Result<(), IpcError> {
-    state.cancel_debounce(doc_id);
-    let mut svc = state.service();
-    svc.reorder_node(doc_id, node_id, prev_sibling, next_sibling)?;
-    svc.flush_document(doc_id)?;
-    drop(svc);
-    state.live.notify_change(doc_id);
-    Ok(())
+    change(state, doc_id, |svc| {
+        svc.reorder_node(doc_id, node_id, prev_sibling, next_sibling)
+    })
 }
 
 /// Configures local `display_name` + `ActorId` (`FR-015`).
@@ -326,16 +328,17 @@ pub fn add_rationale_checkpoint_impl(
     let parsed_start = start_heads.as_deref().map(parse_heads_hex).transpose()?;
     let parsed_end = end_heads.as_deref().map(parse_heads_hex).transpose()?;
 
-    let cp_id = {
-        let mut svc = state.service();
-        svc.add_rationale_checkpoint(
-            doc_id,
-            parsed_start.as_deref(),
-            parsed_end.as_deref(),
-            note.clone(),
-        )?
-    };
-    state.cancel_debounce(doc_id);
+    let added = state.service().add_rationale_checkpoint(
+        doc_id,
+        parsed_start.as_deref(),
+        parsed_end.as_deref(),
+        note.clone(),
+    );
+    if added.is_err() {
+        // It may have failed after committing typing that is now to be saved without it.
+        state.saver.save_after_typing(doc_id);
+    }
+    let cp_id = added?;
     // Live: the checkpoint reaches every collaborator's digest at once, with a notice
     // (`FR-043`).
     if let Some(node) = state.live.node().filter(|n| n.is_live(doc_id)) {
@@ -357,14 +360,8 @@ pub fn compute_digest_impl(
     target_heads: Option<Vec<String>>,
 ) -> Result<DiffDigest, IpcError> {
     let parsed_target = target_heads.as_deref().map(parse_heads_hex).transpose()?;
-    let digest = {
-        let mut svc = state.service();
-        svc.compute_digest(doc_id, parsed_target.as_deref())?
-    };
-    if parsed_target.is_none() {
-        state.cancel_debounce(doc_id);
-    }
-    Ok(digest)
+    let mut svc = state.service();
+    Ok(svc.compute_digest(doc_id, parsed_target.as_deref())?)
 }
 
 /// Advances local `last_seen_heads` strictly to `target_heads` (`FR-030`).
@@ -385,13 +382,11 @@ pub fn set_doc_shared_impl(
     doc_id: DocumentId,
     shared: bool,
 ) -> Result<(), IpcError> {
-    {
-        let mut svc = state.service();
-        svc.set_doc_shared(doc_id, shared)?;
-    }
     if shared {
-        state.flush_if_pending(doc_id)?;
+        state.listen().map_err(listen_error)?;
+        state.saver.save(doc_id);
     }
+    state.service().set_doc_shared(doc_id, shared)?;
     Ok(())
 }
 
@@ -424,7 +419,8 @@ pub fn toggle_mdns_impl(state: &AppState, enabled: bool) -> Result<bool, IpcErro
         return Ok(true);
     }
 
-    let discovery = MdnsDiscovery::new_enabled(&instance_name, state.listen_port())?;
+    let port = state.listen().map_err(listen_error)?.port;
+    let discovery = MdnsDiscovery::new_enabled(&instance_name, port)?;
     let is_active = discovery.is_enabled();
     let mut mdns = state
         .mdns
@@ -459,7 +455,6 @@ pub async fn sync_with_peer_impl(
     peer: PeerAddress,
     doc_id: DocumentId,
 ) -> Result<SyncSessionOutcome, IpcError> {
-    state.cancel_debounce(doc_id);
     let peer_key = format_endpoint(&peer);
     let outcome = WeftService::sync_with_peer(
         &Arc::clone(&state.service),
@@ -483,11 +478,11 @@ pub fn export_weft_archive_impl(
         return Err(WeftError::InvalidOperation("export path cannot be blank".into()).into());
     }
 
-    state.cancel_debounce(doc_id);
     let archive_bytes = {
         let mut svc = state.service();
         svc.export_weft(doc_id, include_last_seen)?
     };
+    state.saver.save(doc_id);
 
     atomic_write_export(Path::new(&path), &archive_bytes)
         .map_err(|_| IpcError::persistence("export_weft_archive"))
@@ -499,10 +494,13 @@ pub fn import_weft_archive_impl(state: &AppState, path: String) -> Result<Docume
         return Err(WeftError::InvalidOperation("import path cannot be blank".into()).into());
     }
 
-    let archive_bytes =
-        fs::read(&path).map_err(|_| IpcError::persistence("import_weft_archive"))?;
+    let failed = |_| IpcError::persistence("import_weft_archive");
+    if fs::metadata(&path).map_err(failed)?.len() > MAX_IMPORT_BYTES {
+        return Err(WeftError::ArchiveDecodeError("too large".into()).into());
+    }
+    let archive_bytes = fs::read(&path).map_err(failed)?;
 
-    state.flush_all_pending();
+    state.saver.save_all();
     let doc_id = {
         let mut svc = state.service();
         svc.import_weft(&archive_bytes)?
@@ -530,8 +528,7 @@ pub fn get_projected_tree_impl(
     state: &AppState,
     doc_id: DocumentId,
 ) -> Result<ProjectedTree, IpcError> {
-    let svc = state.service();
-    Ok(svc.project_tree(doc_id, None)?)
+    Ok(current_tree(&mut state.service(), doc_id)?)
 }
 
 /// What an editor pane shows of a document, whichever document was opened last (`FR-047`). Reading
@@ -587,17 +584,13 @@ pub async fn live_go_impl(
     doc_id: DocumentId,
     fresh: bool,
 ) -> Result<LiveSession, IpcError> {
-    state.flush_if_pending(doc_id)?;
+    state.saver.save(doc_id);
     let title = {
-        let mut svc = state.service();
+        let svc = state.service();
         if svc.get_local_profile()?.is_none() {
             return Err(WeftError::MissingLocalProfile.into());
         }
-        svc.list_documents()?
-            .into_iter()
-            .find(|d| d.doc_id == doc_id)
-            .map(|d| d.title)
-            .ok_or(WeftError::DocumentNotFound(doc_id))?
+        svc.document_title(doc_id)?
     };
     let node = state.live.ensure_node().await.map_err(live_error)?;
     let live = node
@@ -616,7 +609,7 @@ pub async fn live_go_impl(
 
 /// Joins a live document from an invite code and opens it (`FR-038`).
 pub async fn live_join_impl(state: &AppState, code: String) -> Result<DocumentId, IpcError> {
-    state.flush_all_pending();
+    state.saver.save_all();
     {
         let svc = state.service();
         if svc.get_local_profile()?.is_none() {
@@ -636,7 +629,7 @@ pub async fn live_join_impl(state: &AppState, code: String) -> Result<DocumentId
 /// Takes a document off live; it stays here, can still be synced on demand, and continues the
 /// same session when it goes live again.
 pub fn live_stop_impl(state: &AppState, doc_id: DocumentId) -> Result<(), IpcError> {
-    state.flush_if_pending(doc_id)?;
+    state.saver.save(doc_id);
     state.live.stop(doc_id);
     Ok(())
 }
@@ -783,6 +776,11 @@ pub fn get_workspace_snapshot(state: State<'_, AppState>) -> Result<WorkspaceSna
 #[tauri::command]
 pub fn list_documents(state: State<'_, AppState>) -> Result<Vec<DocumentSummary>, IpcError> {
     list_documents_impl(&state)
+}
+
+#[tauri::command]
+pub fn count_unreadable_documents(state: State<'_, AppState>) -> usize {
+    count_unreadable_documents_impl(&state)
 }
 
 #[tauri::command]
