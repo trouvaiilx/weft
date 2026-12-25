@@ -38,6 +38,24 @@ fn show_startup_error(text: &str) {
         .show();
 }
 
+/// Opens the window that `tauri.conf.json` describes.
+fn open_window(app: &tauri::App) -> tauri::Result<()> {
+    for config in &app.config().app.windows {
+        tauri::WebviewWindowBuilder::from_config(app, config)?.build()?;
+    }
+    Ok(())
+}
+
+fn window_error_text(err: &tauri::Error) -> String {
+    let help = if cfg!(windows) {
+        "Restart the computer and try again. If that does not help, install Microsoft Edge \
+         WebView2 again: Weft draws its window with it."
+    } else {
+        "Restart the computer and try again."
+    };
+    format!("Weft could not open its window. Your documents are unchanged.\n\n{help}\n\n{err}")
+}
+
 fn startup_error_text(workspace_dir: &Path, err: &WeftError) -> String {
     match err {
         WeftError::WorkspaceInUse => "Weft is already open.\n\nYour documents can be open in \
@@ -166,6 +184,11 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updates::Updates::default())
         .setup(|app| {
+            // Made here and not by Tauri, which panics when it cannot.
+            if let Err(err) = open_window(app) {
+                show_startup_error(&window_error_text(&err));
+                std::process::exit(1);
+            }
             let app_data_dir = app.path().app_data_dir()?;
             let workspace_dir = app_data_dir.join("workspace");
             let state = match open_workspace(&workspace_dir) {
