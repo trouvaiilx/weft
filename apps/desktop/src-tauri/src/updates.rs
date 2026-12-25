@@ -121,7 +121,7 @@ fn failed(err: &Error) -> IpcError {
 }
 
 /// Ends this Weft and starts the one that is installed now, without the files this one was opened
-/// with.
+/// with. Not on a thread of the async runtime, like [`AppState::close`].
 fn restart(app: &AppHandle) -> ! {
     app.state::<AppState>().close();
     // Or the new one would take this one for running, hand over to it and end.
@@ -193,18 +193,22 @@ pub async fn install_update(app: AppHandle, updates: State<'_, Updates>) -> Resu
             recoverable: true,
         });
     }
-    // It waits for the installer, and for a password on a Mac where Weft is for everyone.
-    let installed = tauri::async_runtime::spawn_blocking(move || update.install(bytes)).await;
-    let result = match installed {
-        Ok(result) => result.map_err(|err| failed(&err)),
+    // Installing waits, for a password on a Mac where Weft is for everyone, and so does closing
+    // the documents. Neither may happen on a thread that other tasks need.
+    let installed = tauri::async_runtime::spawn_blocking(move || {
+        let result = update.install(bytes);
+        // Windows never gets here with an update: Weft has ended for the installer, which starts
+        // it again. When the installer did not start, this Weft has closed its documents already
+        // and has to start again as well.
+        if result.is_ok() || CLOSED.load(Ordering::SeqCst) {
+            restart(&app);
+        }
+        result
+    });
+    match installed.await {
+        Ok(result) => result.map(|()| true).map_err(|err| failed(&err)),
         Err(_) => Err(failed(&Error::PackageInstallFailed)),
-    };
-    // Windows is not here any more: Weft ended for the installer, which starts it again. If the
-    // installer did not start, this Weft has closed its documents and must start again as well.
-    if result.is_ok() || CLOSED.load(Ordering::SeqCst) {
-        restart(&app);
     }
-    result.map(|()| true)
 }
 
 #[cfg(test)]
