@@ -33,7 +33,9 @@ import {
   useUnsavedDocuments,
 } from "./components/WorkspaceAlerts";
 import { useWaitingFiles } from "./openedFiles";
+import { useUpdates } from "./updates";
 import { TombstoneModal } from "./components/TombstoneModal";
+import { UpdateDialog } from "./components/UpdateDialog";
 import { TruncationTooltip } from "./components/TruncationTooltip";
 import { WindowControls, buildWindowMenu } from "./components/WindowControls";
 import { WorkspaceSidebar } from "./components/WorkspaceSidebar";
@@ -243,6 +245,8 @@ export function App() {
   /** The invite being shown for a live document (Stage 6f). */
   const [invite, setInvite] = useState<{ docId: DocumentId; code: string } | null>(null);
   const [joinOpen, setJoinOpen] = useState(false);
+  const updates = useUpdates(preferences.dailyUpdateCheck);
+  const [updateOpen, setUpdateOpen] = useState(false);
   /** A live document whose code its giver has replaced. */
   const [expiredCode, setExpiredCode] = useState<{
     docId: DocumentId;
@@ -564,7 +568,8 @@ export function App() {
     tombstoneInspect !== null ||
     deleteTarget !== null ||
     invite !== null ||
-    joinOpen;
+    joinOpen ||
+    updateOpen;
   const hasBlockingModal = otherModalOpen || expiredCode !== null;
   const settingsDialogOpen = settingsOpen && !hasBlockingModal;
   const workspaceInert = hasBlockingModal || settingsDialogOpen;
@@ -1309,14 +1314,18 @@ export function App() {
     setLanSyncOpen(true);
   }, []);
 
-  const handleOpenLanSyncFromSettings = useCallback(() => {
-    // Settings unmounts on the way; hand focus back to its trigger afterwards.
+  /** Settings unmounts on the way to another dialog; focus goes back to its trigger afterwards. */
+  const leaveSettings = useCallback(() => {
     modalReturnFocusRef.current = document.querySelector<HTMLElement>(
       "[data-settings-trigger='true']"
     );
     setSettingsOpen(false);
-    setLanSyncOpen(true);
   }, []);
+
+  const handleOpenLanSyncFromSettings = useCallback(() => {
+    leaveSettings();
+    setLanSyncOpen(true);
+  }, [leaveSettings]);
 
   function handleSetBranchExpanded(paneId: PaneId, rootId: NodeId | null, expanded: boolean) {
     updatePanes((ws) => {
@@ -1478,6 +1487,11 @@ export function App() {
             onUpdateDisplayName={handleSaveProfile}
             localListenAddr={snapshot?.local_listen_addr ?? null}
             onOpenLanSync={handleOpenLanSyncFromSettings}
+            updates={updates}
+            onUpdate={() => {
+              leaveSettings();
+              setUpdateOpen(true);
+            }}
           />
         )}
       </Presence>
@@ -1513,6 +1527,11 @@ export function App() {
           localProfile={snapshot?.local_profile ?? null}
           settingsOpen={settingsOpen}
           onToggleSettings={toggleSettings}
+          updateVersion={updates.version}
+          onUpdate={() => {
+            rememberReturnFocus();
+            setUpdateOpen(true);
+          }}
           getWindowMenu={getWindowMenu}
           documents={documents}
           pinnedDocIds={pinnedDocIds}
@@ -1677,6 +1696,17 @@ export function App() {
             onCodeChange={(code) => setInvite({ docId: shown.docId, code })}
             onStopLive={() => void handleStopLive(shown.docId)}
             onClose={() => setInvite(null)}
+            returnFocusTo={modalReturnFocusRef.current}
+          />
+        )}
+      </Presence>
+
+      <Presence value={updateOpen ? updates.version : null}>
+        {(version) => (
+          <UpdateDialog
+            version={version}
+            updates={updates}
+            onClose={() => setUpdateOpen(false)}
             returnFocusTo={modalReturnFocusRef.current}
           />
         )}

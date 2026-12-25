@@ -18,6 +18,7 @@
     "linux": {
       "deb": {
         "section": "editors",
+        "depends": ["ca-certificates"],
         "files": {
           "/usr/share/mime/packages/io.weft.desktop.xml": "linux/io.weft.desktop.xml",
           "/usr/share/icons/hicolor/16x16/mimetypes/application-vnd.weft.document.png": "icons/document/16x16.png",
@@ -31,6 +32,7 @@
         }
       },
       "rpm": {
+        "depends": ["ca-certificates"],
         "files": {
           "/usr/share/mime/packages/io.weft.desktop.xml": "linux/io.weft.desktop.xml",
           "/usr/share/icons/hicolor/16x16/mimetypes/application-vnd.weft.document.png": "icons/document/16x16.png",

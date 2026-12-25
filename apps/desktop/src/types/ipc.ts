@@ -28,6 +28,15 @@ export interface OpenedFiles {
   failed: { name: string; message: string }[];
 }
 
+/** Whether this copy of Weft installs updates itself, only finds them, or neither. */
+export type UpdateWay = "install" | "download" | "none";
+
+/** How much of an update is here, in bytes. */
+export interface UpdateProgress {
+  received: number;
+  total: number | null;
+}
+
 export interface DocumentSummary {
   doc_id: DocumentId;
   title: string;

@@ -8,6 +8,7 @@ What changed in Weft, for the people who use it. The format follows [Keep a Chan
 
 - Weft has a logo and an icon.
 - Weft can be installed, on Windows, macOS and Linux and on every processor it can be built for. Removing it keeps your documents unless you say otherwise.
+- Weft looks for a newer version once a day and installs it when you say so. It takes only files that its authors signed. **Settings → About** turns the daily look off.
 - Open a `.weft` file from your file manager and it opens in Weft. If you already have that document, your copy opens and stays as it is.
 
 ### Fixed

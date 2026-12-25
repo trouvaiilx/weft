@@ -4,10 +4,12 @@ pub mod live;
 pub mod opened;
 pub mod saver;
 pub mod state;
+pub mod updates;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 pub use error::{parse_heads_hex, IpcError};
 pub use state::{AppState, StudyMode, WorkspaceSnapshot};
@@ -120,6 +122,27 @@ fn open_files(app: &tauri::AppHandle, files: Vec<PathBuf>) {
     }
 }
 
+/// After an update, the new Weft starts while the old one is still ending, so documents that are
+/// in use get a moment to be let go.
+fn open_workspace(workspace_dir: &Path) -> Result<AppState, WeftError> {
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let state = tauri::async_runtime::block_on(AppState::bootstrap(
+            workspace_dir.to_path_buf(),
+            PeerAddress {
+                host: "0.0.0.0".to_string(),
+                port: 0,
+            },
+        ));
+        match state {
+            Err(WeftError::WorkspaceInUse) if Instant::now() < until => {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            state => return state,
+        }
+    }
+}
+
 /// Launches the Tauri v2 desktop application shell over `AppState` and the typed IPC commands.
 pub fn run() {
     let waiting = WaitingFiles::default();
@@ -139,17 +162,13 @@ pub fn run() {
         // Opens link targets in the system browser (Stage 6e, `ADR-0010` §6); the capability
         // scopes it to http, https and mailto URLs.
         .plugin(tauri_plugin_opener::init())
+        // Only `updates` uses it: the window has no permission to.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Updates::default())
         .setup(|app| {
             let app_data_dir = app.path().app_data_dir()?;
             let workspace_dir = app_data_dir.join("workspace");
-            let state = tauri::async_runtime::block_on(AppState::bootstrap(
-                workspace_dir.clone(),
-                PeerAddress {
-                    host: "0.0.0.0".to_string(),
-                    port: 0,
-                },
-            ));
-            let state = match state {
+            let state = match open_workspace(&workspace_dir) {
                 Ok(state) => state,
                 Err(err) => {
                     // Returning the error would make Tauri panic, which nobody would see.
@@ -226,6 +245,10 @@ pub fn run() {
             commands::live_overview,
             commands::live_presence,
             commands::live_update_presence,
+            updates::update_way,
+            updates::check_for_update,
+            updates::install_update,
+            updates::cancel_update,
         ])
         .build(tauri::generate_context!());
 

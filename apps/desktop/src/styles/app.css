@@ -3142,6 +3142,20 @@ kbd {
   margin-top: 8px;
 }
 
+.update-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--text-caption);
+  color: var(--ink-secondary);
+}
+
+.update-progress progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
+}
+
 .modal-panel--wide {
   max-width: 560px;
 }
@@ -3860,6 +3874,7 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  gap: 12px;
 }
 
 .settings-row--stacked .settings-row-control {

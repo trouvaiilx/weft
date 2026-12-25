@@ -1,6 +1,6 @@
 Libraries built into Weft
 
-566 libraries of other people are part of Weft, on one system or another. Each stays under
+576 libraries of other people are part of Weft, on one system or another. Each stays under
 its own licence, printed below after the libraries that use it. The address behind a library
 is where its source code is. Weft uses all of them unchanged.
 
@@ -2398,6 +2398,7 @@ MIT
   syn 3.0.10 (https://github.com/dtolnay/syn)
   thiserror 2.0.21 (https://github.com/dtolnay/thiserror)
   thiserror-impl 2.0.21 (https://github.com/dtolnay/thiserror)
+  typed-path 0.13.0 (https://github.com/chipsenkbeil/typed-path)
   typeid 1.0.3 (https://github.com/dtolnay/typeid)
   unicode-ident 1.0.27 (https://github.com/dtolnay/unicode-ident)
   wmi 0.18.4 (https://github.com/ohadravid/wmi-rs)
@@ -2773,6 +2774,7 @@ MIT
   iroh-dns 1.7.0 (https://github.com/n0-computer/iroh)
   iroh-metrics-derive 1.0.1 (https://github.com/n0-computer/iroh-metrics)
   iroh-relay 1.7.0 (https://github.com/n0-computer/iroh)
+  minisign-verify 0.3.2 (https://github.com/jedisct1/rust-minisign-verify)
   n0-error-macros 1.0.3 (https://github.com/n0-computer/n0-error)
   netlink-packet-core 0.9.0 (https://github.com/rust-netlink/netlink-packet-core)
   netlink-proto 0.13.0 (https://github.com/rust-netlink/netlink-proto)
@@ -2785,6 +2787,7 @@ MIT
   objc2-encode 4.1.0 (https://github.com/madsmtm/objc2)
   objc2-exception-helper 0.1.1 (https://github.com/madsmtm/objc2)
   objc2-foundation 0.3.2 (https://github.com/madsmtm/objc2)
+  objc2-osa-kit 0.3.2 (https://github.com/madsmtm/objc2)
   objc2-quartz-core 0.3.2 (https://github.com/madsmtm/objc2)
   objc2-system-configuration 0.3.2 (https://github.com/madsmtm/objc2)
   objc2-uniform-type-identifiers 0.3.2 (https://github.com/madsmtm/objc2)
@@ -2794,6 +2797,7 @@ MIT
   tauri-plugin-fs 2.8.0 (https://github.com/tauri-apps/plugins-workspace)
   tauri-plugin-opener 2.7.3 (https://github.com/tauri-apps/plugins-workspace)
   tauri-plugin-single-instance 2.5.5 (https://github.com/tauri-apps/plugins-workspace)
+  tauri-plugin-updater 2.14.1 (https://github.com/tauri-apps/plugins-workspace)
   webview2-com 0.39.1 (https://github.com/wravery/webview2-rs)
   webview2-com-macros 0.8.1 (https://github.com/wravery/webview2-rs)
   webview2-com-sys 0.39.1 (https://github.com/wravery/webview2-rs)
@@ -3159,6 +3163,7 @@ SOFTWARE.
 MIT
 
   cfg-if 1.0.5 (https://github.com/rust-lang/cfg-if)
+  filetime 0.2.30 (https://github.com/alexcrichton/filetime)
   openssl-probe 0.2.2 (https://github.com/rustls/openssl-probe)
   socket2 0.6.5 (https://github.com/rust-lang/socket2)
 ================================================================================
@@ -6176,6 +6181,34 @@ DEALINGS IN THE SOFTWARE.
 ================================================================================
 MIT
 
+  nix 0.32.0 (https://github.com/nix-rust/nix)
+================================================================================
+
+The MIT License (MIT)
+
+Copyright (c) 2015 Carl Lerche + nix-rust Authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+================================================================================
+MIT
+
   noq 1.7.0 (https://github.com/n0-computer/noq)
   noq-proto 1.7.0 (https://github.com/n0-computer/noq)
   noq-udp 1.7.0 (https://github.com/n0-computer/noq)
@@ -6274,6 +6307,38 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+================================================================================
+MIT
+
+  osakit 0.3.1 (https://github.com/mdevils/rust-osakit)
+================================================================================
+
+Copyright (c) 2024 Marat Dulin
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 MIT
@@ -7551,6 +7616,7 @@ MIT
   spin 0.10.1 (https://github.com/mvdnes/spin-rs.git)
   spin 0.9.9 (https://github.com/mvdnes/spin-rs.git)
   tracing-core 0.1.36 (https://github.com/tokio-rs/tracing)
+  zip 9.10.1 (https://github.com/zip-rs/zip2)
 ================================================================================
 
 The MIT License (MIT)
@@ -7774,6 +7840,38 @@ DEALINGS IN THE SOFTWARE.
 ================================================================================
 MIT
 
+  tar 0.4.47 (https://github.com/composefs/tar-rs)
+================================================================================
+
+Copyright (c) The tar-rs Project Contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+================================================================================
+MIT
+
   tauri 2.13.0 (https://github.com/tauri-apps/tauri)
   tauri-codegen 2.8.0 (https://github.com/tauri-apps/tauri)
   tauri-macros 2.8.0 (https://github.com/tauri-apps/tauri)
@@ -7808,6 +7906,7 @@ SOFTWARE.
 MIT
 
   tempfile 3.27.0 (https://github.com/Stebalien/tempfile)
+  xattr 1.7.0 (https://github.com/Stebalien/xattr)
 ================================================================================
 
 Copyright (c) 2015 Steven Allen

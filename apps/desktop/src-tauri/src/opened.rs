@@ -13,6 +13,10 @@ use tauri::Url;
 /// Webview event: files are waiting.
 pub const FILES_WAITING_EVENT: &str = "weft://files-waiting";
 
+/// Comes last when the Windows installer starts an updated Weft with the arguments of the old one,
+/// whose files were opened already.
+pub const AFTER_UPDATE_ARG: &str = "--after-update";
+
 /// Files to open, in the order they were asked for.
 #[derive(Default)]
 pub struct WaitingFiles(Mutex<Vec<PathBuf>>);
@@ -37,8 +41,11 @@ impl WaitingFiles {
 /// The files among a program's arguments, the first of which is the program itself. Relative
 /// ones are looked for in `cwd`, the folder that Weft was started in.
 pub fn files_in_args(args: impl IntoIterator<Item = OsString>, cwd: &Path) -> Vec<PathBuf> {
+    let args: Vec<OsString> = args.into_iter().skip(1).collect();
+    if args.iter().any(|arg| arg == AFTER_UPDATE_ARG) {
+        return Vec::new();
+    }
     args.into_iter()
-        .skip(1)
         .filter(|arg| !arg.is_empty() && !arg.to_string_lossy().starts_with('-'))
         .filter_map(
             |arg| match arg.to_str().filter(|a| a.starts_with("file:")) {
@@ -71,6 +78,7 @@ mod tests {
             |name: &str| Path::new(if cfg!(windows) { r"C:\notes" } else { "/notes" }).join(name);
         assert!(files(&[]).is_empty());
         assert!(files(&["weft.weft"]).is_empty());
+        assert!(files(&["weft", "plan.weft", AFTER_UPDATE_ARG]).is_empty());
         assert_eq!(
             files(&["weft", "--quiet", "", "my plan.weft", "-psn_0_1", "b.weft"]),
             [here("my plan.weft"), here("b.weft")]
