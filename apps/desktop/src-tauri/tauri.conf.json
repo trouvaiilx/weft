@@ -40,12 +40,17 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "publisher": "The Weft Authors",
+    "homepage": "https://github.com/trouvaiilx/weft",
+    "category": "Productivity",
+    "license": "PolyForm-Noncommercial-1.0.0",
     "copyright": "Copyright © 2026 The Weft Authors",
-    "shortDescription": "A local-first app for writing and reviewing structured documents together",
+    "shortDescription": "Write and review structured documents together",
+    "longDescription": "Weft is a local-first app for writing and reviewing structured documents together. Documents are saved on your computer and work offline. Sharing is up to you, one document at a time.",
     "resources": {
       "../../../LICENSE.md": "LICENSE.md",
-      "../../../THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md"
+      "../../../THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md",
+      "../../../THIRD-PARTY-LIBRARIES.txt": "THIRD-PARTY-LIBRARIES.txt"
     },
     "icon": [
       "icons/32x32.png",

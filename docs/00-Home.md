@@ -80,6 +80,7 @@ related:
   - "[[Development-Log]]"
   - "[[Known-Limitations]]"
   - "[[Versioning]]"
+  - "[[Packaging]]"
   - "[[Production-Readiness]]"
   - "[[ADR-0011-Live-Collaboration-over-iroh]]"
   - "[[ADR-0012-Split-View-Panes]]"
@@ -197,6 +198,7 @@ related:
 | [[Development-Log]] | Stage 6a (`weft-core` & `weft-eval`), Stage 6b (`weft-sync`), Stage 6c (`apps/desktop`), Stage 6d (document rename & local delete) and Stage 6e (rich section text, built on its branch) implementation history, commit mapping, and verified Rust/frontend/Impeccable gate outputs (`Cargo.lock` & `apps/desktop/pnpm-lock.yaml` pins) | `Active` |
 | [[Production-Readiness]] | The audit of `2026-12-25`: what was found and fixed, open risks, test results | `Active` |
 | [[Versioning]] | One version for the codebase (`0.3.1`): where it is written, who reads it, when it changes, and the format numbers that are separate from it | `Active` |
+| [[Packaging]] | The packages for each system and processor, what Weft changes in Tauri's installers and why, and how to test one | `Active` |
 | [[Known-Limitations]] | Confirmed Stage 6a–6c implementation boundaries (`automerge 0.12.0` timestamps, `W_2000_*` snapshot lookup, `ASM-02` `ws://`, `ASM-05` mDNS fallback, `inbound:{ip}` keying, Windows-only desktop verification, and `window.__TAURI_INTERNALS__` preview fallback) and pending Stage 7 scope | `Active` |
 
 ---

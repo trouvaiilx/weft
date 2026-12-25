@@ -121,6 +121,11 @@ impl From<&WeftError> for IpcError {
                 message: "These documents are open in another Weft.".to_string(),
                 recoverable: false,
             },
+            WeftError::WorkspaceTooNew => Self {
+                code: "WorkspaceTooNew".to_string(),
+                message: "A newer Weft was used with these documents.".to_string(),
+                recoverable: false,
+            },
             WeftError::ArchiveDecodeError(_) => Self {
                 code: "ArchiveDecodeError".to_string(),
                 message: "The file is not a Weft document, or it is damaged.".to_string(),

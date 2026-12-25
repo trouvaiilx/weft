@@ -7,12 +7,14 @@ What changed in Weft, for the people who use it. The format follows [Keep a Chan
 ### Added
 
 - Weft has a logo and an icon.
+- Weft can be installed, on Windows, macOS and Linux and on every processor it can be built for. Removing it keeps your documents unless you say otherwise.
 - Open a `.weft` file from your file manager and it opens in Weft. If you already have that document, your copy opens and stays as it is.
 
 ### Fixed
 
 - Importing a document that you already have opens your copy. It used to end in an error with a long number.
 - Error messages at the top of the window can be read in the dark theme.
+- An older Weft does not open documents that a newer one has changed in a way it could damage.
 
 ## [0.3.1] - 2026-12-25
 
