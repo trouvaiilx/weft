@@ -256,7 +256,7 @@ related:
 ## 24. Packages and Updates (`2026-12-25`)
 
 - **No certificate:** Windows and macOS warn at the first start, and a Windows with Smart App Control on refuses Weft. [[Installing-Weft]] says what to do; a certificate costs money each year ([[Releasing]] §5).
-- **macOS, and ARM64 on Windows and Linux,** can only be built and tried on GitHub, which has not happened yet. ARMv7 and RISC-V were installed on an imitated processor and not started. [[Development-Log]] §8.17 says for each system what was tried.
+- **macOS, and ARM64 on Windows and Linux,** can only be built and tried on GitHub. ARM64 installs and opens a document there; on macOS the first try found a fault, whose fix is still to be tried there. ARMv7 and RISC-V were installed on an imitated processor and not started. [[Development-Log]] §8.17 says for each system what was tried.
 - **Nobody has used Weft on a real Mac or Linux desktop.** Tests see that it starts and opens a document. They do not see how scrolling, the title bar, input methods or the file dialogs feel.
 - **An AppImage** adds no menu entry and no `.weft` type. Weft replaces the file it was started from, so that file must be in a folder the user can write to.
 - **`.deb` and `.rpm` do not update themselves,** since the system's package manager owns them. There is no package repository.

@@ -135,7 +135,7 @@ related:
 | [[Acceptance-Criteria]] | 75 `Given / When / Then` observable pass/fail criteria (`AC-001`..`AC-075`) verifying `FR-001`..`FR-057` and `NFR-001`..`NFR-015` | `Proposed` |
 | [[Use-Case-Catalogue]] | 58 distinct actor-goal use cases (`UC-001`..`UC-058`; 5 `Approved`, 53 `Proposed`) across 11 domains with all 12 fields | `Proposed` |
 | [[Use-Case-Diagram]] | Obsidian Mermaid system-boundary diagram (`ACT-1`..`ACT-5`, `UC-001`..`UC-058`), `includes`/`extends` graph, and UML limitation note | `Proposed` |
-| [[Requirements-Traceability-Matrix]] | End-to-end `OBJ-1..7 -> ACT-1..5 -> UC-001..058 -> FR/NFR -> AC-001..075 -> ADR-0002..0013 -> TEST-001..080 -> Eval` matrix and Stage 0–5 audit (extended for Stages 6d, 6e and 6f) | `Proposed` |
+| [[Requirements-Traceability-Matrix]] | End-to-end `OBJ-1..7 -> ACT-1..5 -> UC-001..058 -> FR/NFR -> AC-001..075 -> ADR-0002..0013 -> TEST-001..081 -> Eval` matrix and Stage 0–5 audit (extended for Stages 6d, 6e and 6f) | `Proposed` |
 
 ---
 
@@ -184,7 +184,7 @@ related:
 
 | Note | Purpose | Status |
 |---|---|---|
-| [[Test-Strategy]] | Five-tier verification pyramid, workspace quality gates, and complete `TEST-001`..`TEST-080` matrix covering 100% of `FR-001`..`FR-057`, `NFR-001`..`NFR-015`, and `AC-001`..`AC-075` | `Proposed` |
+| [[Test-Strategy]] | Five-tier verification pyramid, workspace quality gates, and complete `TEST-001`..`TEST-081` matrix covering 100% of `FR-001`..`FR-057`, `NFR-001`..`NFR-015`, and `AC-001`..`AC-075` | `Proposed` |
 | [[Correctness-Evaluation]] | `proptest 1.12.0` 10-action state-machine generators (`Add`..`InterruptedSync`, `RenameDocument` added in Stage 6d), symbolic shrinking, fixed-seed replay, 6 structural invariants, and diff/attribution oracles | `Proposed` |
 | [[Performance-Evaluation]] | `criterion 0.8.2` 3x3 graduated benchmark matrix (`50 / 500 / 2,000` nodes × `100 / 1,000 / 10,000` changes), Track A CPU vs. Track B LAN transport separation, isolated RSS/disk probes, and zero fabricated cutoffs | `Proposed` |
 | [[Diff-Accuracy-Evaluation]] | Authored ground-truth corpus (`Categories A–F`), multi-label `(NodeId, FacetLabel)` precision/recall/F1 matching rules, and explicit ambiguity taxonomy | `Proposed` |

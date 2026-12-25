@@ -41,7 +41,7 @@ Not made:
 | File, in `apps/desktop/src-tauri/` | What it holds |
 |---|---|
 | `tauri.conf.json` | What is the same everywhere: name, identifier, icons, publisher, licence files |
-| `tauri.windows.conf.json`, `tauri.macos.conf.json`, `tauri.linux.conf.json` | What only that system has. Tauri adds the right one by itself |
+| `tauri.windows.conf.json`, `tauri.macos.conf.json`, `tauri.linux.conf.json` | What only that system has. Tauri adds the right one by itself. A list in it replaces the shared one: the window of macOS is described there in full |
 | `windows/hooks.nsh`, `windows/English.nsh` | What the Windows installer does beyond Tauri's, and its words |
 | `Info.plist` | The `.weft` type and why Weft asks for the local network on a Mac |
 | `linux/io.weft.desktop.xml` | The `.weft` type on Linux |
