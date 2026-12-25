@@ -5,6 +5,7 @@ import "./styles/app.css";
 import "./styles/shell.css";
 import "./styles/home.css";
 import { App } from "./App";
+import { CrashScreen } from "./components/CrashScreen";
 
 const rootElement = document.getElementById("root");
 if (!rootElement) {
@@ -13,6 +14,8 @@ if (!rootElement) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <App />
+    <CrashScreen>
+      <App />
+    </CrashScreen>
   </StrictMode>
 );
