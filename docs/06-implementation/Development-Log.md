@@ -576,8 +576,8 @@ On `packaging`, cut from `production-readiness`; not pushed. The user chose the 
 |---|---|---|---|
 | Windows x64 | yes | yes, on Windows 11 | yes |
 | Windows x86 | yes | yes, on 64-bit Windows 11 | no |
-| Windows ARM64 | no | no | no |
-| macOS, both processors | no | no | no |
+| Windows ARM64 | yes, on GitHub | yes, on GitHub: Windows 11 | no |
+| macOS, both processors | yes, on GitHub | the first try found the fault below | no |
 | Linux x64 | yes | yes: Debian 12, Ubuntu 24.04, Fedora | yes, the AppImage |
 | Linux x86 | yes | yes: Debian 12 | leads to the download page |
 | Linux ARMv7, RISC-V | yes | installed with all it needs, not started: this computer only imitates them | leads to the download page |
@@ -587,8 +587,9 @@ What says *no* is built and tried by `release.yml` on GitHub's own Macs and ARM 
 
 **Gates (`2026-12-25`, `Confirmed`):** `cargo fmt` and `cargo clippy --workspace --all-targets -D warnings` clean; 256 Rust tests and 259 interface tests pass; type check and build of the interface pass; `weft-core` has no Tauri, network or async library; the licence list is current; `actionlint` and `pnpm audit` find nothing. Both fixes at the end were tried on Windows x64, and the typing fix also on Linux x64. The packages of the other processors were built before them.
 
-**The first run on GitHub (`2026-12-26`)** built and tried all Linux packages, and found four things that Windows on one computer could not show:
+**The first runs on GitHub (`2026-12-26`)** built every package, tried all but those of macOS with success, and found five things that Windows on one computer could not show:
 
+- **Weft did not start on macOS:** it said that a window `main` already exists. `99e1d57` has Weft open its window itself, but `tauri.macos.conf.json` replaces the whole list of windows, and there Tauri still opened it too. The same settings in a Windows build give the same error, and none after the fix. Weft now also leaves a window alone that Tauri has opened, and `TEST-081` compares the files.
 - A bare `file:` address is the topmost folder on Linux and macOS, and Weft tried to open it (`d1978c2`).
 - PowerShell keeps a `--` for itself, so the Windows builds were refused an argument. It is quoted now.
 - `cargo-about` installs nothing without its feature `cli`, and calls that a success.

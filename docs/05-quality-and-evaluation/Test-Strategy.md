@@ -40,7 +40,7 @@ related:
 
 # Test Strategy
 
-> **Status:** `Proposed` (Defines Weft's five-tier verification pyramid, workspace quality gates, and exhaustive `TEST-001`..`TEST-080` traceability matrix covering 100% of `FR-001`..`FR-057`, `NFR-001`..`NFR-015`, and `AC-001`..`AC-075` ahead of Stage 6 implementation `WBS-5.1`–`WBS-5.8` and Stage 7 execution `WBS-6.1`–`WBS-6.5`.)
+> **Status:** `Proposed` (Defines Weft's five-tier verification pyramid, workspace quality gates, and exhaustive `TEST-001`..`TEST-081` traceability matrix covering 100% of `FR-001`..`FR-057`, `NFR-001`..`NFR-015`, and `AC-001`..`AC-075` ahead of Stage 6 implementation `WBS-5.1`–`WBS-5.8` and Stage 7 execution `WBS-6.1`–`WBS-6.5`.)
 
 Weft's test architecture leverages the strict core/UI separation established in [[Architecture-Overview]] and [[Component-Design]]: all domain, CRDT, projection, diff, attribution, and local-store logic is verifiable headlessly in `crates/weft-core` and `crates/weft-eval` without instantiating Tauri, while network framing (`crates/weft-sync`), desktop IPC (`apps/desktop`), and human evaluation (`OQ-05`) occupy isolated outer verification tiers.
 
@@ -86,7 +86,7 @@ Every Stage 6 pull request / task commit and Stage 7 release freeze enforces the
 
 ---
 
-## 3. Master Verification & Test Traceability Matrix (`TEST-001`..`TEST-080`)
+## 3. Master Verification & Test Traceability Matrix (`TEST-001`..`TEST-081`)
 
 `TEST-001`..`TEST-032` map 1:1 to `FR-001`..`FR-032` (`AC-001`..`AC-032`), `TEST-033`..`TEST-044` map 1:1 to `NFR-001`..`NFR-012` (`AC-033`..`AC-044`), and `TEST-045`..`TEST-048` bind cross-cutting Stage 3 ADR edge cases (`H_A || H_C` multi-peer DAGs, `ServiceSyncSession` lock-free concurrency, `SyncTurnIdle` mutual-quiescence wire protocol, and equal-key/`Author` corner cases). `TEST-049`..`TEST-053` (Stage 6d) verify `FR-033` and `FR-034` (`AC-045`..`AC-047`). `TEST-054`..`TEST-059` (Stage 6e) verify the amended `FR-006` (`AC-006`), `FR-035` and `FR-036` (`AC-048`..`AC-051`). `TEST-060`..`TEST-066` (Stage 6f) verify `FR-037`..`FR-046` and `NFR-013`..`NFR-015` (`AC-052`..`AC-064`); the cross-network behaviour of `AC-052` and the Stage 7 measurements of `AC-063`/`AC-064` are outside the automated suites (§5). `TEST-067`..`TEST-069` verify `FR-047` (`AC-065`); `TEST-070`..`TEST-074` verify `FR-048`..`FR-052` (`AC-066`..`AC-070`) and the `2026-12-22` amendments of `FR-034` and `FR-036`. `TEST-075` verifies `FR-053` and `FR-054` (`AC-071`, `AC-072`). `TEST-076` covers the fixes of [[Production-Readiness]], and `TEST-077`..`TEST-079` verify `FR-055`..`FR-057` (`AC-073`..`AC-075`). `TEST-080` verifies `FR-044` (`AC-059`) for fast typing.
 
@@ -172,6 +172,7 @@ Every Stage 6 pull request / task commit and Stage 7 release freeze enforces the
 | **TEST-078** | `apps/desktop/src-tauri/src/opened.rs` and `crates/weft-core/src/workspace_lock.rs` unit tests, `apps/desktop/src-tauri/tests/workspace_safety_tests.rs`, `apps/desktop/src/__tests__/workspace_alerts.test.tsx` | Unit + Desktop | `FR-056`, `AC-074` | Packaging (`2026-12-25`) | Paths and `file:` addresses are taken from the arguments and options are not; a file for a document that is here opens the copy and changes nothing; a folder written by a newer Weft is refused untouched. |
 | **TEST-079** | `apps/desktop/src-tauri/src/updates.rs` unit tests, `apps/desktop/src/__tests__/updates.test.tsx`, `scripts/release.mjs` | Unit + Desktop | `FR-057`, `NFR-010`, `AC-075` | Updates (`2026-12-25`) | The look runs once a day at most and not at all when off, and is silent about errors; nothing is downloaded before a yes; progress, cancelling and refusals are shown; a package manager's Weft leads to the download page; a release is refused when a file, a signature or the key does not fit. |
 | **TEST-080** | `apps/desktop/src/__tests__/live.test.tsx` ("typing between a change and the redraw that follows it") | Desktop Integration (Vitest) | `FR-044`, `FR-039`, `AC-059` | Typing fix (`2026-12-25`) | Keys pressed at any moment around a save, with answers that come at once or late, are saved exactly once; what a collaborator writes at the same moments stays; the editor ends with what weft-core holds. |
+| **TEST-081** | `apps/desktop/src/__tests__/window_config.test.ts` | Unit (Vitest) | `FR-055`, `NFR-009`, `AC-073` | macOS fix (`2026-12-26`) | On every system the one window is left to Weft to open, and macOS has the same window as the others apart from its frame. |
 
 ---
 

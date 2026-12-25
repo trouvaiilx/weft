@@ -38,9 +38,11 @@ fn show_startup_error(text: &str) {
         .show();
 }
 
-/// Opens the window that `tauri.conf.json` describes.
+/// Opens the window that `tauri.conf.json` describes, or on macOS `tauri.macos.conf.json`. One
+/// without `"create": false` is there already: Tauri opened it.
 fn open_window(app: &tauri::App) -> tauri::Result<()> {
-    for config in &app.config().app.windows {
+    let windows = &app.config().app.windows;
+    for config in windows.iter().filter(|config| !config.create) {
         tauri::WebviewWindowBuilder::from_config(app, config)?.build()?;
     }
     Ok(())
