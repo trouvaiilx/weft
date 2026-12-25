@@ -133,6 +133,7 @@ pub fn weft_error_code(err: &WeftError) -> &'static str {
         WeftError::MissingLocalProfile => "MissingLocalProfile",
         WeftError::CrdtError(_) => "CrdtError",
         WeftError::PersistenceError { .. } => "PersistenceError",
+        WeftError::WorkspaceInUse => "WorkspaceInUse",
         WeftError::ArchiveDecodeError(_) => "ArchiveDecodeError",
         WeftError::UnsupportedArchiveVersion { .. } => "UnsupportedArchiveVersion",
         WeftError::PeerUnreachable { .. } => "PeerUnreachable",

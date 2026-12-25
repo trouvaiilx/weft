@@ -22,6 +22,8 @@ use weft_sync::live::{
 };
 use weft_sync::{SyncDiagnosticEvent, SyncDiagnosticSink};
 
+use crate::saver::SAVE_STATE_EVENT;
+
 /// Webview event carrying a [`LiveEvent`].
 pub const LIVE_EVENT: &str = "weft://live";
 /// Webview event sent after a peer's on-demand sync changed a document here.
@@ -53,6 +55,11 @@ impl EventBridge {
         }
     }
 
+    /// Lists the documents whose latest edits are not on disk (see [`crate::saver`]).
+    pub(crate) fn send_unsaved(&self, unsaved: &BTreeSet<DocumentId>) {
+        self.send(SAVE_STATE_EVENT, &SaveState { unsaved });
+    }
+
     fn send<T: Serialize>(&self, event: &str, payload: &T) {
         let target = self.target.read().ok().and_then(|t| t.clone());
         if let (Some(target), Ok(value)) = (target, serde_json::to_value(payload)) {
@@ -65,6 +72,11 @@ impl LiveEventSink for EventBridge {
     fn emit(&self, event: LiveEvent) {
         self.send(LIVE_EVENT, &event);
     }
+}
+
+#[derive(Serialize)]
+struct SaveState<'a> {
+    unsaved: &'a BTreeSet<DocumentId>,
 }
 
 #[derive(Serialize)]

@@ -116,6 +116,11 @@ impl From<&WeftError> for IpcError {
                 recoverable: false,
             },
             WeftError::PersistenceError { operation, .. } => Self::persistence(operation),
+            WeftError::WorkspaceInUse => Self {
+                code: "WorkspaceInUse".to_string(),
+                message: "These documents are open in another Weft.".to_string(),
+                recoverable: false,
+            },
             WeftError::ArchiveDecodeError(_) => Self {
                 code: "ArchiveDecodeError".to_string(),
                 message: "The selected .weft archive could not be decoded or validated.".to_string(),

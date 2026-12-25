@@ -1,12 +1,13 @@
 //! Stateful `WeftService<S>` orchestrating documents, persistence, checkpoints, and peer sync (`Component-Design.md` §2.5).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::str::FromStr;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use automerge::{ActorId, ChangeHash};
 
-use crate::document::WeftDocument;
+use crate::document::{contain_panic, WeftDocument};
 use crate::error::WeftError;
 use crate::fs_store::encode_peer_key_hex;
 use crate::projection::current_epoch_ms;
@@ -29,6 +30,8 @@ pub struct WeftService<S: LocalStore> {
     synced_docs: BTreeSet<DocumentId>,
     /// Documents changed by live sync since they were last written to disk (Stage 6f).
     live_dirty: BTreeSet<DocumentId>,
+    /// Documents on disk that the last [`Self::list_documents`] could not read.
+    unreadable: BTreeSet<DocumentId>,
 }
 
 /// What applying one live sync message did (Stage 6f, `ADR-0011` §3).
@@ -50,6 +53,7 @@ impl<S: LocalStore> WeftService<S> {
             checkpoint_baselines: BTreeMap::new(),
             synced_docs: BTreeSet::new(),
             live_dirty: BTreeSet::new(),
+            unreadable: BTreeSet::new(),
         })
     }
 
@@ -79,19 +83,55 @@ impl<S: LocalStore> WeftService<S> {
     }
 
     fn recover_after_panic(&mut self) {
-        for (doc_id, doc) in std::mem::take(&mut self.active_docs) {
-            match doc.rebuilt() {
-                Some(doc) => {
-                    // Its last edits may not be on disk yet.
-                    self.live_dirty.insert(doc_id);
-                    self.active_docs.insert(doc_id, doc);
-                }
-                None => {
-                    eprintln!("[weft-core] reloading doc_id={doc_id} from disk after a panic");
-                    self.drop_from_memory(doc_id);
-                }
+        let doc_ids: Vec<DocumentId> = self.active_docs.keys().copied().collect();
+        for doc_id in doc_ids {
+            self.recover_doc_after_panic(doc_id);
+        }
+    }
+
+    fn recover_doc_after_panic(&mut self, doc_id: DocumentId) {
+        let Some(doc) = self.active_docs.remove(&doc_id) else {
+            return;
+        };
+        match doc.rebuilt() {
+            Some(doc) => {
+                // Its last edits may not be on disk yet.
+                self.live_dirty.insert(doc_id);
+                self.active_docs.insert(doc_id, doc);
+            }
+            None => {
+                eprintln!("[weft-core] reloading doc_id={doc_id} from disk after a panic");
+                self.drop_from_memory(doc_id);
             }
         }
+    }
+
+    /// Applies a peer's sync message to a document in memory.
+    ///
+    /// Some malformed messages make Automerge panic. That ends the exchange with an error like
+    /// any other message that makes no sense: the document is put right, and `sync_state` stays
+    /// as it was.
+    fn receive_sync_message(
+        &mut self,
+        doc_id: DocumentId,
+        sync_state: &mut automerge::sync::State,
+        msg_bytes: &[u8],
+    ) -> Result<(), WeftError> {
+        let doc = self
+            .active_docs
+            .get_mut(&doc_id)
+            .ok_or(WeftError::DocumentNotFound(doc_id))?;
+        let mut next_state = sync_state.clone();
+        let received = catch_unwind(AssertUnwindSafe(|| {
+            doc.receive_sync_message(&mut next_state, msg_bytes)
+        }));
+        let Ok(received) = received else {
+            self.recover_doc_after_panic(doc_id);
+            return Err(WeftError::ProtocolError("unreadable sync message".into()));
+        };
+        received?;
+        *sync_state = next_state;
+        Ok(())
     }
 
     /// Forgets what is in memory of a document, so that its next use reads it from disk.
@@ -160,35 +200,57 @@ impl<S: LocalStore> WeftService<S> {
     }
 
     /// Lists all isolated documents in local storage along with `ReviewState` (`FR-002`, `FR-004`).
+    ///
+    /// One that cannot be read is left out, and its files as they are, so that damage to it does
+    /// not keep anyone from the others. [`Self::unreadable_documents`] has those.
     pub fn list_documents(&mut self) -> Result<Vec<DocumentSummary>, WeftError> {
         let doc_ids = self.store.list_document_ids()?;
         let profile_actor = self.optional_local_actor()?;
         let mut summaries = Vec::with_capacity(doc_ids.len());
+        let mut unreadable = BTreeSet::new();
 
         for doc_id in doc_ids {
-            let summary = if let Some(active_doc) = self
-                .active_docs
-                .get(&doc_id)
-                .filter(|d| !d.last_committed_heads().is_empty())
-            {
-                let mut transient = active_doc.clone();
-                self.build_summary_from_doc(doc_id, &mut transient, profile_actor.as_ref())?
-            } else {
+            match self.summarize(doc_id, profile_actor.as_ref()) {
+                Ok(summary) => summaries.push(summary),
+                Err(err) => {
+                    if !self.unreadable.contains(&doc_id) {
+                        eprintln!("[weft-core] cannot read doc_id={doc_id}: {err}");
+                    }
+                    unreadable.insert(doc_id);
+                }
+            }
+        }
+
+        self.unreadable = unreadable;
+        Ok(summaries)
+    }
+
+    /// The documents stored here that the last [`Self::list_documents`] could not read.
+    pub fn unreadable_documents(&self) -> &BTreeSet<DocumentId> {
+        &self.unreadable
+    }
+
+    fn summarize(
+        &mut self,
+        doc_id: DocumentId,
+        profile_actor: Option<&(LocalProfile, ActorId)>,
+    ) -> Result<DocumentSummary, WeftError> {
+        let mut doc = match self
+            .active_docs
+            .get(&doc_id)
+            .filter(|d| !d.last_committed_heads().is_empty())
+        {
+            Some(open) => open.clone(),
+            None => {
                 let bytes = self
                     .store
                     .load_doc_bytes(&doc_id)?
                     .ok_or(WeftError::DocumentNotFound(doc_id))?;
-                let actor = profile_actor
-                    .as_ref()
-                    .map(|(_, a)| a.clone())
-                    .unwrap_or_else(placeholder_actor);
-                let mut doc = WeftDocument::open_document(doc_id, &bytes, actor)?;
-                self.build_summary_from_doc(doc_id, &mut doc, profile_actor.as_ref())?
-            };
-            summaries.push(summary);
-        }
-
-        Ok(summaries)
+                let actor = profile_actor.map_or_else(placeholder_actor, |(_, a)| a.clone());
+                WeftDocument::open_document(doc_id, &bytes, actor)?
+            }
+        };
+        contain_panic(|| self.build_summary_from_doc(doc_id, &mut doc, profile_actor))
     }
 
     /// Marks or unmarks `doc_id` as visible in the current LAN session's shared catalog (`FR-018`).
@@ -437,6 +499,7 @@ impl<S: LocalStore> WeftService<S> {
             .load_last_seen(&doc_id, &profile.local_user_id)?
             .unwrap_or_default();
         self.mutate_doc(doc_id, |doc| {
+            let last_seen = known_heads(doc, Some(last_seen)).unwrap_or_default();
             doc.settle_clash(&last_seen, node_id, clash_id, choice)
         })
     }
@@ -511,6 +574,22 @@ impl<S: LocalStore> WeftService<S> {
         Err(WeftError::DocumentNotFound(doc_id))
     }
 
+    /// The title of a document stored here, open or not.
+    pub fn document_title(&self, doc_id: DocumentId) -> Result<String, WeftError> {
+        if let Some(doc) = self
+            .active_docs
+            .get(&doc_id)
+            .filter(|d| !d.last_committed_heads().is_empty())
+        {
+            return doc.title();
+        }
+        let bytes = self
+            .store
+            .load_doc_bytes(&doc_id)?
+            .ok_or(WeftError::DocumentNotFound(doc_id))?;
+        WeftDocument::open_document(doc_id, &bytes, placeholder_actor())?.title()
+    }
+
     /// Flushes uncommitted Automerge operations for `doc_id` and persists `doc.automerge` atomically (`FR-011`).
     pub fn flush_document(&mut self, doc_id: DocumentId) -> Result<Vec<ChangeHash>, WeftError> {
         let (_, actor) = self.require_local_profile()?;
@@ -519,6 +598,22 @@ impl<S: LocalStore> WeftService<S> {
         let heads = doc.flush_commit()?;
         save_doc(&*store, doc)?;
         Ok(heads)
+    }
+
+    /// True when an edit made here is not on disk: typing that is not committed yet, or a save
+    /// that failed.
+    pub fn has_unsaved_edits(&mut self, doc_id: DocumentId) -> bool {
+        self.active_docs
+            .get_mut(&doc_id)
+            .is_some_and(WeftDocument::has_unsaved_local_changes)
+    }
+
+    /// The documents for which [`Self::has_unsaved_edits`] holds.
+    pub fn unsaved_documents(&mut self) -> Vec<DocumentId> {
+        self.active_docs
+            .iter_mut()
+            .filter_map(|(&id, doc)| doc.has_unsaved_local_changes().then_some(id))
+            .collect()
     }
 
     /// Flushes pending edits and attaches an optional rationale checkpoint covering `[start_heads..end_heads]` (`FR-011`, `FR-026`).
@@ -593,11 +688,11 @@ impl<S: LocalStore> WeftService<S> {
             }
         };
 
-        let from = last_seen.unwrap_or_else(|| target.clone());
         let doc = self
             .active_docs
             .get_mut(&doc_id)
             .ok_or(WeftError::DocumentNotFound(doc_id))?;
+        let from = known_heads(doc, last_seen).unwrap_or_else(|| target.clone());
         doc.compute_digest(&from, &target, &own_actors)
     }
 
@@ -628,6 +723,9 @@ impl<S: LocalStore> WeftService<S> {
     }
 
     /// Exports `doc_id` to `.weft` archive bytes; strips local `last_seen_heads` unless backup flag is set (`FR-031`).
+    ///
+    /// Works while the workspace cannot be written: with a full disk, exporting to another drive
+    /// may be how someone gets their work out. The edits then stay unsaved here.
     pub fn export_weft(
         &mut self,
         doc_id: DocumentId,
@@ -652,7 +750,7 @@ impl<S: LocalStore> WeftService<S> {
             .filter(|d| !d.last_committed_heads().is_empty())
         {
             doc.flush_commit()?;
-            save_doc(&*self.store, doc)?;
+            let _ = save_doc(&*self.store, doc);
             return doc.export_weft(last_seen.as_deref());
         }
 
@@ -816,11 +914,11 @@ impl<S: LocalStore> WeftService<S> {
         sync_state: &mut automerge::sync::State,
         msg_bytes: &[u8],
     ) -> Result<(), WeftError> {
+        self.receive_sync_message(doc_id, sync_state, msg_bytes)?;
         let doc = self
             .active_docs
             .get_mut(&doc_id)
             .ok_or(WeftError::DocumentNotFound(doc_id))?;
-        doc.receive_sync_message(sync_state, msg_bytes)?;
 
         // Strict Stage 1 -> Stage 2 flush ordering (`doc.automerge -> sync_state`).
         if !doc.last_committed_heads().is_empty() {
@@ -1006,13 +1104,15 @@ impl<S: LocalStore> WeftService<S> {
         sync_state: &mut automerge::sync::State,
         msg_bytes: &[u8],
     ) -> Result<LiveReceipt, WeftError> {
-        let doc = self
-            .active_docs
-            .get_mut(&doc_id)
-            .ok_or(WeftError::DocumentNotFound(doc_id))?;
-        let before = doc.last_committed_heads().to_vec();
-        doc.receive_sync_message(sync_state, msg_bytes)?;
-        let after = doc.last_committed_heads().to_vec();
+        let heads = |svc: &Self| {
+            svc.active_docs
+                .get(&doc_id)
+                .map(|doc| doc.last_committed_heads().to_vec())
+                .ok_or(WeftError::DocumentNotFound(doc_id))
+        };
+        let before = heads(self)?;
+        self.receive_sync_message(doc_id, sync_state, msg_bytes)?;
+        let after = heads(self)?;
         let heads_changed = !same_head_set(&before, &after);
         if heads_changed {
             self.live_dirty.insert(doc_id);
@@ -1323,7 +1423,8 @@ impl<S: LocalStore> WeftService<S> {
         let (last_seen_heads, review_state) = match profile_actor {
             None => (None, ReviewState::Synced),
             Some((profile, profile_actor)) => {
-                match self.store.load_last_seen(&doc_id, &profile.local_user_id)? {
+                let seen = self.store.load_last_seen(&doc_id, &profile.local_user_id)?;
+                match known_heads(doc, seen) {
                     None => (None, ReviewState::Synced),
                     Some(seen) => {
                         let seen_hex: Vec<String> = seen.iter().map(ToString::to_string).collect();
@@ -1375,6 +1476,15 @@ fn save_doc<S: LocalStore>(store: &S, doc: &mut WeftDocument) -> Result<(), Weft
     store.save_doc_bytes(&doc.doc_id(), &bytes)?;
     doc.mark_saved();
     Ok(())
+}
+
+/// The part of a stored review frontier that is in the document. After a power loss the frontier
+/// can be ahead of the document, and a document that cannot be compared with it would not open.
+/// With less of it, more counts as not reviewed yet, never less.
+fn known_heads(doc: &WeftDocument, stored: Option<Vec<ChangeHash>>) -> Option<Vec<ChangeHash>> {
+    let mut heads = stored?;
+    heads.retain(|head| doc.has_heads(std::slice::from_ref(head)));
+    (!heads.is_empty()).then_some(heads)
 }
 
 fn parse_actor_id(hex: &str) -> Result<ActorId, WeftError> {
