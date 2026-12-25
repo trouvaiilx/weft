@@ -586,15 +586,11 @@ pub async fn live_go_impl(
 ) -> Result<LiveSession, IpcError> {
     state.saver.save(doc_id);
     let title = {
-        let mut svc = state.service();
+        let svc = state.service();
         if svc.get_local_profile()?.is_none() {
             return Err(WeftError::MissingLocalProfile.into());
         }
-        svc.list_documents()?
-            .into_iter()
-            .find(|d| d.doc_id == doc_id)
-            .map(|d| d.title)
-            .ok_or(WeftError::DocumentNotFound(doc_id))?
+        svc.document_title(doc_id)?
     };
     let node = state.live.ensure_node().await.map_err(live_error)?;
     let live = node

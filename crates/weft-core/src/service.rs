@@ -32,6 +32,25 @@ pub struct WeftService<S: LocalStore> {
     live_dirty: BTreeSet<DocumentId>,
     /// Documents on disk that the last [`Self::list_documents`] could not read.
     unreadable: BTreeSet<DocumentId>,
+    /// What [`Self::list_documents`] last worked out about each document.
+    listed: BTreeMap<DocumentId, Listed>,
+}
+
+/// What the document list shows of a document, and everything that depends on. The list is read
+/// after every change, and comparing two versions of a large document takes long.
+///
+/// A document that is not open cannot change, so what is kept about it holds until it is opened:
+/// see [`WeftService::close`].
+#[derive(Debug, Clone)]
+struct Listed {
+    heads: Vec<ChangeHash>,
+    stored_seen: Option<Vec<ChangeHash>>,
+    own_actors: Option<[ActorId; 2]>,
+    title: String,
+    /// The part of `stored_seen` that is in the document (see [`known_heads`]).
+    seen: Option<Vec<ChangeHash>>,
+    /// How many changes the review shows between `seen` and `heads`.
+    review_items: usize,
 }
 
 /// What applying one live sync message did (Stage 6f, `ADR-0011` §3).
@@ -54,6 +73,7 @@ impl<S: LocalStore> WeftService<S> {
             synced_docs: BTreeSet::new(),
             live_dirty: BTreeSet::new(),
             unreadable: BTreeSet::new(),
+            listed: BTreeMap::new(),
         })
     }
 
@@ -90,7 +110,7 @@ impl<S: LocalStore> WeftService<S> {
     }
 
     fn recover_doc_after_panic(&mut self, doc_id: DocumentId) {
-        let Some(doc) = self.active_docs.remove(&doc_id) else {
+        let Some(doc) = self.close(doc_id) else {
             return;
         };
         match doc.rebuilt() {
@@ -136,8 +156,15 @@ impl<S: LocalStore> WeftService<S> {
 
     /// Forgets what is in memory of a document, so that its next use reads it from disk.
     fn drop_from_memory(&mut self, doc_id: DocumentId) {
-        self.active_docs.remove(&doc_id);
+        self.close(doc_id);
         self.live_dirty.remove(&doc_id);
+    }
+
+    /// Takes a document out of the open ones. Nothing else may: what [`Self::listed`] has of it
+    /// can be from before it was opened and changed.
+    fn close(&mut self, doc_id: DocumentId) -> Option<WeftDocument> {
+        self.listed.remove(&doc_id);
+        self.active_docs.remove(&doc_id)
     }
 
     /// Configures or updates the installation's local identity (`display_name` + `ActorId`) (`FR-015`).
@@ -235,11 +262,56 @@ impl<S: LocalStore> WeftService<S> {
         doc_id: DocumentId,
         profile_actor: Option<&(LocalProfile, ActorId)>,
     ) -> Result<DocumentSummary, WeftError> {
-        let mut doc = match self
+        let listed = self.look_at(doc_id, profile_actor)?;
+        let review_state = if listed.review_items > 0 {
+            self.synced_docs.remove(&doc_id);
+            ReviewState::Unreviewed {
+                unreviewed_change_count: listed.review_items,
+            }
+        } else if listed.seen.is_none() || self.synced_docs.contains(&doc_id) {
+            ReviewState::Synced
+        } else {
+            ReviewState::Reviewed
+        };
+        let hex = |heads: Vec<ChangeHash>| heads.iter().map(ToString::to_string).collect();
+        Ok(DocumentSummary {
+            doc_id,
+            title: listed.title,
+            current_heads: hex(listed.heads),
+            last_seen_heads: listed.seen.map(hex),
+            review_state,
+            shared_for_session: self.is_doc_shared(doc_id),
+        })
+    }
+
+    /// What the list shows of a document, worked out again only if something it depends on
+    /// has changed.
+    fn look_at(
+        &mut self,
+        doc_id: DocumentId,
+        profile_actor: Option<&(LocalProfile, ActorId)>,
+    ) -> Result<Listed, WeftError> {
+        let (stored_seen, own_actors) = match profile_actor {
+            Some((profile, actor)) => (
+                self.store.load_last_seen(&doc_id, &profile.local_user_id)?,
+                Some(self.own_actors(doc_id, actor)?),
+            ),
+            None => (None, None),
+        };
+        let open = self
             .active_docs
             .get(&doc_id)
-            .filter(|d| !d.last_committed_heads().is_empty())
-        {
+            .filter(|d| !d.last_committed_heads().is_empty());
+        if let Some(listed) = self.listed.get(&doc_id) {
+            if listed.stored_seen == stored_seen
+                && listed.own_actors == own_actors
+                && open.is_none_or(|d| d.last_committed_heads() == listed.heads)
+            {
+                return Ok(listed.clone());
+            }
+        }
+
+        let mut doc = match open {
             Some(open) => open.clone(),
             None => {
                 let bytes = self
@@ -250,7 +322,26 @@ impl<S: LocalStore> WeftService<S> {
                 WeftDocument::open_document(doc_id, &bytes, actor)?
             }
         };
-        contain_panic(|| self.build_summary_from_doc(doc_id, &mut doc, profile_actor))
+        let listed = contain_panic(|| {
+            let heads = doc.last_committed_heads().to_vec();
+            let seen = known_heads(&doc, stored_seen.clone());
+            let review_items = match (&seen, &own_actors) {
+                (Some(seen), Some(own)) if !same_head_set(seen, &heads) => {
+                    doc.compute_digest(seen, &heads, own)?.review_item_count()
+                }
+                _ => 0,
+            };
+            Ok(Listed {
+                title: doc.title()?,
+                heads,
+                stored_seen,
+                own_actors,
+                seen,
+                review_items,
+            })
+        })?;
+        self.listed.insert(doc_id, listed.clone());
+        Ok(listed)
     }
 
     /// Marks or unmarks `doc_id` as visible in the current LAN session's shared catalog (`FR-018`).
@@ -386,7 +477,7 @@ impl<S: LocalStore> WeftService<S> {
             return Err(err);
         }
 
-        self.active_docs.remove(&doc_id);
+        self.close(doc_id);
         self.checkpoint_baselines.remove(&doc_id);
         self.synced_docs.remove(&doc_id);
         self.live_dirty.remove(&doc_id);
@@ -692,8 +783,24 @@ impl<S: LocalStore> WeftService<S> {
             .active_docs
             .get_mut(&doc_id)
             .ok_or(WeftError::DocumentNotFound(doc_id))?;
-        let from = known_heads(doc, last_seen).unwrap_or_else(|| target.clone());
-        doc.compute_digest(&from, &target, &own_actors)
+        let seen = known_heads(doc, last_seen.clone());
+        let from = seen.clone().unwrap_or_else(|| target.clone());
+        let digest = doc.compute_digest(&from, &target, &own_actors)?;
+
+        // The list is read next, and needs this count.
+        let heads = doc.last_committed_heads().to_vec();
+        if same_head_set(&target, &heads) {
+            let listed = Listed {
+                title: doc.title()?,
+                heads,
+                stored_seen: last_seen,
+                own_actors: Some(own_actors),
+                seen,
+                review_items: digest.review_item_count(),
+            };
+            self.listed.insert(doc_id, listed);
+        }
+        Ok(digest)
     }
 
     /// Advances local external `last_seen_heads` solely to the reviewed `target_heads` snapshot (`FR-030`).
@@ -948,7 +1055,7 @@ impl<S: LocalStore> WeftService<S> {
         if current_heads.is_empty() {
             // Evict any staged pre-payload `empty_for_sync` document without disk writes
             // (including initial pulls that received only 0-change handshake frames).
-            self.active_docs.remove(&doc_id);
+            self.close(doc_id);
             return Ok(Vec::new());
         }
 
@@ -1163,7 +1270,7 @@ impl<S: LocalStore> WeftService<S> {
             .get(&doc_id)
             .is_some_and(|d| d.last_committed_heads().is_empty())
         {
-            self.active_docs.remove(&doc_id);
+            self.close(doc_id);
         }
     }
 
@@ -1409,61 +1516,6 @@ impl<S: LocalStore> WeftService<S> {
             None => Ok(automerge::sync::State::new()),
         }
     }
-
-    fn build_summary_from_doc(
-        &mut self,
-        doc_id: DocumentId,
-        doc: &mut WeftDocument,
-        profile_actor: Option<&(LocalProfile, ActorId)>,
-    ) -> Result<DocumentSummary, WeftError> {
-        let title = doc.title()?;
-        let committed_heads = doc.last_committed_heads().to_vec();
-        let current_heads = committed_heads.iter().map(ToString::to_string).collect();
-
-        let (last_seen_heads, review_state) = match profile_actor {
-            None => (None, ReviewState::Synced),
-            Some((profile, profile_actor)) => {
-                let seen = self.store.load_last_seen(&doc_id, &profile.local_user_id)?;
-                match known_heads(doc, seen) {
-                    None => (None, ReviewState::Synced),
-                    Some(seen) => {
-                        let seen_hex: Vec<String> = seen.iter().map(ToString::to_string).collect();
-                        let state = if same_head_set(&seen, &committed_heads) {
-                            if self.synced_docs.contains(&doc_id) {
-                                ReviewState::Synced
-                            } else {
-                                ReviewState::Reviewed
-                            }
-                        } else {
-                            let own_actors = self.own_actors(doc_id, profile_actor)?;
-                            let digest =
-                                doc.compute_digest(&seen, &committed_heads, &own_actors)?;
-                            if !digest.is_empty() {
-                                self.synced_docs.remove(&doc_id);
-                                ReviewState::Unreviewed {
-                                    unreviewed_change_count: digest.review_item_count(),
-                                }
-                            } else if self.synced_docs.contains(&doc_id) {
-                                ReviewState::Synced
-                            } else {
-                                ReviewState::Reviewed
-                            }
-                        };
-                        (Some(seen_hex), state)
-                    }
-                }
-            }
-        };
-
-        Ok(DocumentSummary {
-            doc_id,
-            title,
-            current_heads,
-            last_seen_heads,
-            review_state,
-            shared_for_session: self.is_doc_shared(doc_id),
-        })
-    }
 }
 
 /// Writes a document to disk, and notes that it is there. The first time, its actor goes before
@@ -1509,33 +1561,141 @@ mod tests {
     use super::*;
     use crate::memory_store::InMemoryStore;
 
+    fn service(name: &str) -> WeftService<InMemoryStore> {
+        let mut svc = WeftService::new(InMemoryStore::new()).expect("service");
+        svc.set_local_profile(name.into()).expect("profile");
+        svc
+    }
+
+    fn sync(
+        a: &mut WeftService<InMemoryStore>,
+        b: &mut WeftService<InMemoryStore>,
+        doc_id: DocumentId,
+    ) -> Result<(), WeftError> {
+        let mut a_state = automerge::sync::State::new();
+        let mut b_state = automerge::sync::State::new();
+        for _ in 0..16 {
+            if let Some(msg) = a.live_generate(doc_id, &mut a_state)? {
+                b.live_receive(doc_id, &mut b_state, &msg)?;
+            }
+            if let Some(msg) = b.live_generate(doc_id, &mut b_state)? {
+                a.live_receive(doc_id, &mut a_state, &msg)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The list is read after every change, so a document that did not change must cost next to
+    /// nothing.
+    #[test]
+    fn listing_again_does_not_read_the_documents_again() {
+        let mut avery = service("Avery");
+        let doc_id = avery.create_document("Plan").expect("create");
+        avery
+            .add_node(doc_id, None, "Venue".into(), String::new(), None)
+            .expect("node");
+        avery.flush_document(doc_id).expect("save");
+        avery.close(doc_id);
+
+        let first = avery.list_documents().expect("list");
+        assert_eq!(first[0].title, "Plan");
+        // It can no longer be read, so the same answer can only be a remembered one.
+        avery
+            .store
+            .save_doc_bytes(&doc_id, b"damaged")
+            .expect("damage");
+        assert_eq!(avery.list_documents().expect("list"), first);
+    }
+
+    /// Whatever happens to the documents, the list shows what it would if it remembered nothing.
+    #[test]
+    fn the_list_is_never_out_of_date() {
+        let mut avery = service("Avery");
+        let mut noor = service("Noor");
+        let mut docs = Vec::new();
+        for title in ["Plan", "Budget"] {
+            let doc_id = avery.create_document(title).expect("create");
+            noor.prepare_live_doc(doc_id).expect("prepare");
+            sync(&mut avery, &mut noor, doc_id).expect("join");
+            noor.complete_live_join(doc_id).expect("join");
+            docs.push(doc_id);
+        }
+
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut pick = |n: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % n
+        };
+        let mut unreviewed = 0;
+        for step in 0..120 {
+            let doc_id = docs[pick(2) as usize];
+            let who = if pick(3) == 0 { &mut noor } else { &mut avery };
+            match pick(10) {
+                0 | 1 => {
+                    let tree = who.open_document(doc_id).expect("open");
+                    let nodes: Vec<NodeId> = tree.nodes.keys().copied().collect();
+                    if nodes.len() < 6 {
+                        who.add_node(doc_id, None, format!("Node {step}"), String::new(), None)
+                            .expect("node");
+                    } else {
+                        let node = nodes[pick(nodes.len() as u64) as usize];
+                        who.edit_node_body(doc_id, node, &format!("Body {step}"))
+                            .expect("edit");
+                    }
+                }
+                2 => {
+                    who.rename_document(doc_id, &format!("Title {step}"))
+                        .expect("rename");
+                }
+                3 | 4 => {
+                    who.commit_live(doc_id).expect("commit");
+                }
+                5 => {
+                    who.flush_document(doc_id).expect("save");
+                }
+                6 => {
+                    let digest = who.compute_digest(doc_id, None).expect("digest");
+                    if pick(2) == 0 {
+                        let heads: Vec<ChangeHash> = digest
+                            .target_heads
+                            .iter()
+                            .map(|head| head.parse().expect("hash"))
+                            .collect();
+                        who.mark_reviewed(doc_id, &heads).expect("reviewed");
+                    }
+                }
+                7 => {
+                    who.flush_document(doc_id).expect("save");
+                    who.drop_from_memory(doc_id);
+                }
+                _ => {
+                    for svc in [&mut avery, &mut noor] {
+                        svc.open_document(doc_id).expect("open");
+                        svc.commit_live(doc_id).expect("commit");
+                    }
+                    sync(&mut avery, &mut noor, doc_id).expect("sync");
+                }
+            }
+            for svc in [&mut avery, &mut noor] {
+                let remembered = svc.list_documents().expect("list");
+                let kept = std::mem::take(&mut svc.listed);
+                assert_eq!(remembered, svc.list_documents().expect("list"), "{step}");
+                svc.listed = kept;
+                unreviewed += remembered
+                    .iter()
+                    .filter(|d| matches!(d.review_state, ReviewState::Unreviewed { .. }))
+                    .count();
+            }
+        }
+        assert!(unreviewed > 20, "{unreviewed}");
+    }
+
     /// After a panic, a document that cannot be rebuilt from memory is read from disk again. What
     /// was sent before that must still be there, or the next edit would reuse its number.
     #[test]
     fn a_document_reloaded_after_a_panic_still_syncs() {
-        let service = |name: &str| {
-            let mut svc = WeftService::new(InMemoryStore::new()).expect("service");
-            svc.set_local_profile(name.into()).expect("profile");
-            svc
-        };
-        fn sync(
-            a: &mut WeftService<InMemoryStore>,
-            b: &mut WeftService<InMemoryStore>,
-            doc_id: DocumentId,
-        ) -> Result<(), WeftError> {
-            let mut a_state = automerge::sync::State::new();
-            let mut b_state = automerge::sync::State::new();
-            for _ in 0..16 {
-                if let Some(msg) = a.live_generate(doc_id, &mut a_state)? {
-                    b.live_receive(doc_id, &mut b_state, &msg)?;
-                }
-                if let Some(msg) = b.live_generate(doc_id, &mut b_state)? {
-                    a.live_receive(doc_id, &mut a_state, &msg)?;
-                }
-            }
-            Ok(())
-        }
-
         let (mut avery, mut noor) = (service("Avery"), service("Noor"));
         let doc_id = avery.create_document("Plan").expect("create");
         noor.prepare_live_doc(doc_id).expect("prepare");
