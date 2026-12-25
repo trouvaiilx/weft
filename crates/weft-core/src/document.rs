@@ -94,10 +94,13 @@ impl WeftDocument {
         bytes: &[u8],
         local_actor: ActorId,
     ) -> Result<Self, WeftError> {
-        let mut doc = AutoCommit::load(bytes)
-            .map_err(crdt_err)?
-            .with_actor(local_actor);
-        let last_committed_heads = doc.get_heads();
+        let (doc, last_committed_heads) = contain_panic(|| {
+            let mut doc = AutoCommit::load(bytes)
+                .map_err(crdt_err)?
+                .with_actor(local_actor);
+            let heads = doc.get_heads();
+            Ok((doc, heads))
+        })?;
         Ok(Self {
             doc_id,
             doc,
@@ -724,17 +727,23 @@ impl WeftDocument {
         archive_bytes: &[u8],
         local_actor: ActorId,
     ) -> Result<(Self, Option<Vec<ChangeHash>>), WeftError> {
-        let (doc_id, mut doc, last_seen) = decode_weft_archive(archive_bytes, local_actor)?;
-        let last_committed_heads = doc.get_heads();
-        Ok((
-            Self {
+        contain_panic(|| {
+            let (doc_id, mut doc, last_seen) = decode_weft_archive(archive_bytes, local_actor)?;
+            let last_committed_heads = doc.get_heads();
+            let imported = Self {
                 doc_id,
                 doc,
                 last_committed_heads,
                 saved_heads: Vec::new(),
-            },
-            last_seen,
-        ))
+            };
+            // Damage that loading does not notice shows when the document is read.
+            imported.project_tree(None)?;
+            Ok((imported, last_seen))
+        })
+        .map_err(|err| match err {
+            WeftError::CrdtError(detail) => WeftError::ArchiveDecodeError(detail),
+            err => err,
+        })
     }
 
     /// Returns the number of uncommitted operations currently open in Automerge.
@@ -967,6 +976,17 @@ impl WeftDocument {
 struct OrderPlacement {
     new_key: String,
     sibling_updates: Vec<(NodeId, String)>,
+}
+
+/// Reads bytes that come from outside this run of Weft: a file, or another computer.
+///
+/// Automerge refuses most malformed ones with an error, but about one in fifty with a correct
+/// checksum makes it panic instead, and a panic on the main thread closes the app.
+pub(crate) fn contain_panic<T>(
+    read: impl FnOnce() -> Result<T, WeftError>,
+) -> Result<T, WeftError> {
+    catch_unwind(AssertUnwindSafe(read))
+        .unwrap_or_else(|_| Err(WeftError::CrdtError("unreadable Automerge data".into())))
 }
 
 fn ensure_live_node(tree: &ProjectedTree, id: NodeId) -> Result<(), WeftError> {

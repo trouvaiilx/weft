@@ -7,7 +7,6 @@ import {
   type CSSProperties,
 } from "react";
 import { flushSync } from "react-dom";
-import { AlertCircle, X } from "lucide-react";
 import { isTauriRuntime, weftClient } from "./api/weftClient";
 import { blockBrowserShortcuts } from "./browserKeys";
 import { ContextMenuProvider, isMacPlatform } from "./components/ContextMenu";
@@ -28,6 +27,11 @@ import {
   usePanelWidth,
   useSidebarCollapsed,
 } from "./components/PanelResizer";
+import {
+  WorkspaceAlerts,
+  useUnreadableCount,
+  useUnsavedDocuments,
+} from "./components/WorkspaceAlerts";
 import { TombstoneModal } from "./components/TombstoneModal";
 import { TruncationTooltip } from "./components/TruncationTooltip";
 import { WindowControls, buildWindowMenu } from "./components/WindowControls";
@@ -542,6 +546,11 @@ export function App() {
     },
     [cancelReconcile, updateView]
   );
+
+  const unsavedDocIds = useUnsavedDocuments(() => {
+    for (const docId of openDocuments(panesRef.current)) scheduleAutoCommitReconcile(docId);
+  });
+  const unreadableCount = useUnreadableCount(Boolean(snapshot?.local_profile));
 
   const firstRunModalOpen = Boolean(snapshot && snapshot.local_profile === null);
   const otherModalOpen =
@@ -1593,22 +1602,13 @@ export function App() {
           )}
         </PaneArea>
 
-        {errorBanner && (
-          <div className="workspace-alert" role="alert">
-            <div className="workspace-alert-body">
-              <AlertCircle size={16} aria-hidden="true" />
-              <span>{errorBanner.message}</span>
-            </div>
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="Dismiss alert"
-              onClick={() => setErrorBanner(null)}
-            >
-              <X size={14} aria-hidden="true" />
-            </button>
-          </div>
-        )}
+        <WorkspaceAlerts
+          error={errorBanner}
+          onDismissError={() => setErrorBanner(null)}
+          unsaved={unsavedDocIds}
+          documents={documents}
+          unreadableCount={unreadableCount}
+        />
       </div>
 
       <Presence value={firstRunModalOpen}>

@@ -19,6 +19,7 @@ pub mod sync_session;
 pub mod traits;
 pub mod types;
 mod words;
+mod workspace_lock;
 
 pub use archive::{WeftArchiveV1, WEFT_ARCHIVE_FORMAT, WEFT_ARCHIVE_SCHEMA_VERSION};
 pub use body_merge::merge_body_blocks;
@@ -40,3 +41,4 @@ pub use types::{
     ProjectedTree, ProjectionAnomaly, RationaleStatus, ReviewState, SemanticFacet,
     SharedDocSummary, SyncSessionOutcome, TextClash, TombstoneRecord,
 };
+pub use workspace_lock::WorkspaceLock;

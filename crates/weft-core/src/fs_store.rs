@@ -9,7 +9,7 @@ use std::str::FromStr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use automerge::ChangeHash;
+use automerge::{ActorId, ChangeHash};
 use uuid::Uuid;
 
 use crate::change_log::{read_changes, BaseId, ChangeLog};
@@ -28,6 +28,8 @@ const ACTOR_FILE: &str = "actor";
 const LAST_SEEN_FILE: &str = "last_seen.json";
 const SYNC_STATES_DIR: &str = "sync_states";
 const LOCAL_PROFILE_FILE: &str = "local_profile.json";
+/// Where a profile that cannot be read is put.
+const DAMAGED_PROFILE_FILE: &str = "local_profile.damaged.json";
 /// Infix of a document directory renamed away by `delete_document` and awaiting removal (`ADR-0009`).
 const DELETING_MARKER: &str = ".deleting.";
 /// Bounded backoff for transient Windows `PermissionDenied` on `rename` (antivirus, indexer).
@@ -67,6 +69,7 @@ impl FsLocalStore {
             .map_err(|e| persistence_err("init_store", e))?;
         sweep_deleting_dirs(&root_dir.join(DOCS_DIR));
         sweep_stale_temps_under(&root_dir);
+        set_aside_damaged_profile(&root_dir);
         Ok(Self {
             root_dir,
             write_lock: Mutex::new(()),
@@ -255,14 +258,12 @@ impl LocalStore for FsLocalStore {
         let Some(hex_heads) = map.get(&user_id.to_string()) else {
             return Ok(None);
         };
-        let mut parsed = Vec::with_capacity(hex_heads.len());
-        for hex in hex_heads {
-            let hash = ChangeHash::from_str(hex).map_err(|e| {
-                persistence_err("load_last_seen", format!("invalid ChangeHash '{hex}': {e}"))
-            })?;
-            parsed.push(hash);
-        }
-        Ok(Some(parsed))
+        // As in `read_last_seen_map`, what is damaged is left out.
+        let parsed: Vec<ChangeHash> = hex_heads
+            .iter()
+            .filter_map(|hex| ChangeHash::from_str(hex).ok())
+            .collect();
+        Ok((!parsed.is_empty()).then_some(parsed))
     }
 
     fn save_sync_state(
@@ -399,6 +400,8 @@ fn read_optional_bytes(operation: &str, path: &Path) -> Result<Option<Vec<u8>>, 
     }
 }
 
+/// The review frontiers of a document. A damaged file reads as none, so that the document still
+/// opens: what was reviewed is forgotten, and the next review writes the file again.
 fn read_last_seen_map(
     path: &Path,
     operation: &str,
@@ -406,8 +409,13 @@ fn read_last_seen_map(
     let Some(bytes) = read_optional_bytes(operation, path)? else {
         return Ok(None);
     };
-    let map = serde_json::from_slice(&bytes).map_err(|e| persistence_err(operation, e))?;
-    Ok(Some(map))
+    match serde_json::from_slice(&bytes) {
+        Ok(map) => Ok(Some(map)),
+        Err(e) => {
+            eprintln!("[weft-core] ignoring a damaged {LAST_SEEN_FILE}: {e}");
+            Ok(None)
+        }
+    }
 }
 
 /// Executes the 8-step atomic write sequence (`Persistence-and-Transport.md` §2.1):
@@ -510,6 +518,23 @@ fn sweep_deleting_dirs(docs_dir: &Path) {
             let _ = fs::remove_dir_all(entry.path());
         }
     }
+}
+
+/// Every command needs the profile, so a damaged one would lock its owner out of all their
+/// documents. Weft asks for a name again instead. The new profile has a new actor id, which is
+/// safe for editing any document.
+fn set_aside_damaged_profile(root_dir: &Path) {
+    let path = root_dir.join(LOCAL_PROFILE_FILE);
+    let Ok(bytes) = fs::read(&path) else {
+        return;
+    };
+    if serde_json::from_slice::<LocalProfile>(&bytes)
+        .is_ok_and(|p| ActorId::from_str(&p.actor_id_hex).is_ok())
+    {
+        return;
+    }
+    eprintln!("[weft-core] setting a damaged {LOCAL_PROFILE_FILE} aside");
+    let _ = fs::rename(&path, root_dir.join(DAMAGED_PROFILE_FILE));
 }
 
 /// Best-effort removal of orphaned `*.tmp.*` files across root, `docs/`, `<doc_id>/`, and `sync_states/`.
