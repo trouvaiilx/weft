@@ -41,15 +41,6 @@ impl Drop for TempDir {
     }
 }
 
-fn parse_listen_addr(addr: &str) -> PeerAddress {
-    let (host, port_str) = addr.rsplit_once(':').expect("host:port format");
-    let clean_host = host.trim_start_matches('[').trim_end_matches(']');
-    PeerAddress {
-        host: clean_host.to_string(),
-        port: port_str.parse::<u16>().expect("valid port"),
-    }
-}
-
 /// Split view (`FR-047`): each pane reads its own document, whichever was opened last.
 #[tokio::test]
 async fn document_view_reads_any_document_without_opening_or_committing() {
@@ -131,9 +122,8 @@ async fn local_lifecycle_debounced_flush_and_tree_mutations() {
     assert!(initial.checkpoint_baseline_heads.is_none());
     assert_eq!(initial.study_mode, StudyMode::Review);
     assert!(!initial.mdns_enabled);
-    let bound = parse_listen_addr(&initial.local_listen_addr);
-    assert_eq!(bound.host, "127.0.0.1");
-    assert_ne!(bound.port, 0);
+    // Nothing listens on the network before something is shared.
+    assert_eq!(initial.local_listen_addr, None);
 
     // Document creation before local profile returns MissingLocalProfile.
     let missing_err = create_document_impl(&state, "Early Doc".into())
@@ -288,11 +278,11 @@ async fn loopback_peer_sync_review_checkpoints_weft_archive_mdns_and_error_redac
     set_local_profile_impl(&state_b, "Bob".into()).expect("profile B");
     set_local_profile_impl(&state_c, "Charlie".into()).expect("profile C");
 
-    let addr_a = parse_listen_addr(
-        &get_workspace_snapshot_impl(&state_a)
-            .expect("snap A")
-            .local_listen_addr,
-    );
+    let addr_a = state_a.listen().expect("listen A");
+    let shown = get_workspace_snapshot_impl(&state_a)
+        .expect("snap A")
+        .local_listen_addr;
+    assert_eq!(shown, Some(format!("127.0.0.1:{}", addr_a.port)));
 
     // Author initial document on A.
     let doc_id = create_document_impl(&state_a, "Shared Architecture".into()).expect("create doc");
@@ -649,10 +639,11 @@ async fn all_weft_error_variants_json_contract_and_backup_roundtrip() {
         .expect("restored tree");
     assert_eq!(restored_tree.nodes[&n1].body, "v2 uncommitted");
 
-    // All 17 WeftError variants map to expected deterministic IpcError codes.
+    // All 18 WeftError variants map to expected deterministic IpcError codes.
     let doc_uuid = DocumentId::new();
     let node_uuid = weft_core::NodeId::new();
-    let all_17 = vec![
+    let all_variants = vec![
+        (WeftError::WorkspaceInUse, "WorkspaceInUse", false),
         (
             WeftError::DocumentNotFound(doc_uuid),
             "DocumentNotFound",
@@ -733,8 +724,8 @@ async fn all_weft_error_variants_json_contract_and_backup_roundtrip() {
             true,
         ),
     ];
-    assert_eq!(all_17.len(), 17);
-    for (weft_err, expected_code, expected_recoverable) in all_17 {
+    assert_eq!(all_variants.len(), 18);
+    for (weft_err, expected_code, expected_recoverable) in all_variants {
         let ipc = IpcError::from(&weft_err);
         assert_eq!(ipc.code, expected_code);
         assert_eq!(ipc.recoverable, expected_recoverable);
@@ -761,16 +752,8 @@ async fn document_rename_and_local_delete_over_ipc_and_loopback_sync() {
         .expect("bootstrap B");
     set_local_profile_impl(&state_a, "Alice".into()).expect("profile A");
     set_local_profile_impl(&state_b, "Bob".into()).expect("profile B");
-    let addr_a = parse_listen_addr(
-        &get_workspace_snapshot_impl(&state_a)
-            .unwrap()
-            .local_listen_addr,
-    );
-    let addr_b = parse_listen_addr(
-        &get_workspace_snapshot_impl(&state_b)
-            .unwrap()
-            .local_listen_addr,
-    );
+    let addr_a = state_a.listen().expect("listen A");
+    let addr_b = state_b.listen().expect("listen B");
 
     // Rename on A, with a debounced body edit still pending.
     let doc_id = create_document_impl(&state_a, "Draft plan".into()).expect("create");
@@ -1004,14 +987,8 @@ async fn a_clash_is_reviewed_settled_and_synced_over_ipc() {
         .expect("bootstrap B");
     set_local_profile_impl(&state_a, "Alice".into()).expect("profile A");
     set_local_profile_impl(&state_b, "Bob".into()).expect("profile B");
-    let listen_addr = |state: &AppState| {
-        parse_listen_addr(
-            &get_workspace_snapshot_impl(state)
-                .unwrap()
-                .local_listen_addr,
-        )
-    };
-    let (addr_a, addr_b) = (listen_addr(&state_a), listen_addr(&state_b));
+    let addr_a = state_a.listen().expect("listen A");
+    let addr_b = state_b.listen().expect("listen B");
 
     let doc_id = create_document_impl(&state_a, "Plan".into()).expect("create");
     let body = "Order 10 chairs.".to_string();

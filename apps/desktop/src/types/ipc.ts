@@ -296,7 +296,8 @@ export interface WorkspaceSnapshot {
   review_digest: DiffDigest | null;
   checkpoint_baseline_heads: string[] | null;
   study_mode: StudyMode;
-  local_listen_addr: string;
+  /** Where peers reach LAN Sync here; null until something has been shared. */
+  local_listen_addr: string | null;
   mdns_enabled: boolean;
 }
 

@@ -9,7 +9,7 @@ Underneath is an offline-first, review-oriented synchronization layer built in R
 ## Project Status
 
 - **Current Stage:** Stage 6 implementation is complete (the Rust crates and the desktop app, including document rename and local delete), followed by a UX polish pass and Stage 6e: section text with basic formatting (headings, lists, quotes, bold, italic, strikethrough, code and links that open in your browser on Ctrl+click), stored and synced as Automerge marks and reviewed as part of an edit. Stage 6f (not yet tried between two real computers) adds opt-in live collaboration over the local network and the internet: invite people with a code, see their cursors with first names, who is here and where, and their changes as they type; it also fixes a bug where a colleague's sync did not show up in your review drawer until you synced back. The interface has since been overhauled, with a home page to start from and a split view for working in up to four sections or documents at once, and the review now shows where several people changed the same words and lets you choose which version to keep. Stage 7, the evaluation, is next. See [docs/00-Home.md](docs/00-Home.md) for details.
-- **Version:** `0.3.0` ([CHANGELOG.md](CHANGELOG.md)). It is written once, in the root `Cargo.toml`; [Versioning](docs/06-implementation/Versioning.md) says when it changes.
+- **Version:** `0.3.1` ([CHANGELOG.md](CHANGELOG.md)). It is written once, in the root `Cargo.toml`; [Versioning](docs/06-implementation/Versioning.md) says when it changes.
 - **Context:** BIT304 Final Year Project I (`E2400077`, `E2400067`, `E2400072`)
 
 ## Repository Layout
@@ -60,7 +60,7 @@ A debug build of `weft-desktop` loads its interface from the dev server, so star
 
 1. Each person runs the app and sets a display name when it asks on first launch.
 2. On the home page, choose **Import .weft** (or press `Ctrl+O`) and pick the file. Then open **Campus Hackathon Plan**. The review drawer lists 6 changes since Avery's draft: the document rename, a Catering edit by both Noor and Daniel (flagged for a closer look), a section that was moved and renamed, a new section, a renamed section and a deleted one. Each section change carries its author's note. Open a change to read it; **Go to section** shows it marked in the text. **Mark reviewed** clears them.
-3. Make edits, then sync. One person opens **LAN Sync** in the sidebar and ticks the document under **Share from this device**; sharing lasts until that app closes. Everyone else opens **LAN Sync**, enters that person's IP address (from `ipconfig` on Windows) and the port shown in their own **LAN Sync** window (`0.0.0.0:<port>`) under **Connect to a peer**, then chooses **Fetch catalog** and **Sync**. Windows may ask whether `weft-desktop` can use the network: allow it on private networks.
+3. Make edits, then sync. One person opens **LAN Sync** in the sidebar and ticks the document under **Share from this device**; sharing lasts until that app closes. Everyone else opens **LAN Sync**, enters that person's IP address (from `ipconfig` on Windows) and the port shown in that person's **LAN Sync** window (`0.0.0.0:<port>`, there once something is shared) under **Connect to a peer**, then chooses **Fetch catalog** and **Sync**. Windows may ask whether `weft-desktop` can use the network: allow it on private networks.
 
 A document can't be imported twice on the same computer. To start over, delete it from the sidebar and import the file again.
 

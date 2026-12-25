@@ -45,7 +45,10 @@ use weft_core::{DocumentId, LocalStore, NodeId, WeftError, WeftService};
 
 use invite::{secret_from_hex, secret_to_hex};
 pub use invite::{Invite, INVITE_PREFIX};
-use wire::{read_frame, write_bytes, Bye, CaretRef, Frame, Hello, PeerCard, Welcome, WirePresence};
+use wire::{
+    read_frame, read_hello, write_bytes, Bye, CaretRef, Frame, Hello, PeerCard, Welcome,
+    WirePresence,
+};
 
 /// The ALPN that identifies Weft live links.
 pub const LIVE_ALPN: &[u8] = b"weft/live/1";
@@ -1334,7 +1337,7 @@ async fn accept_stream<S: LocalStore + 'static>(
     mut recv: RecvStream,
 ) {
     let Ok(Ok(Some(Frame::Hello(hello)))) =
-        tokio::time::timeout(HANDSHAKE_TIMEOUT, read_frame(&mut recv)).await
+        tokio::time::timeout(HANDSHAKE_TIMEOUT, read_hello(&mut recv)).await
     else {
         return;
     };

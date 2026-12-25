@@ -2,6 +2,27 @@
 
 What changed in Weft, for the people who use it. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/); [Versioning](docs/06-implementation/Versioning.md) says how they are chosen. How each change was built and checked is in the [Development Log](docs/06-implementation/Development-Log.md).
 
+## [0.3.1] - 2026-12-25
+
+Documents, `.weft` files, LAN Sync and live sessions work with 0.3.0.
+
+### Fixed
+
+- Starting Weft a second time shows the window that is already open. Two copies used to write over each other's documents.
+- When changes cannot be saved, for example because the disk is full, Weft says so, keeps trying, and asks before closing. It used to show them as saved.
+- What you type in one document is saved even if the next thing you do there does not work.
+- One damaged document no longer keeps all the others from opening. Weft says that it can't be read and leaves its files alone.
+- A damaged `.weft` file, or a garbled message from another computer, is refused. Some could close Weft.
+- When Weft cannot start, it says why. When its window cannot be drawn, it offers to reload.
+- Invite codes keep working after a start at which Weft could not read its live settings.
+- With many or large documents, Weft no longer pauses after every change.
+
+### Security
+
+- LAN Sync opens a network port only once you share a document or turn on discovery, not when Weft starts. Its address appears then.
+- Web pages in a browser can no longer talk to LAN Sync, and one computer can no longer hold any number of connections to it.
+- Weft's window runs only its own code, whatever a document contains.
+
 ## [0.3.0] - 2026-12-23
 
 Documents, `.weft` files, LAN Sync and live sessions work with 0.2.0. Copies of Weft before 0.3.0 do not ask about clashing words.

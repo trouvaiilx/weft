@@ -2,7 +2,7 @@
 title: Known Limitations and Implementation Nuances
 status: Active
 created: 2026-12-10
-updated: 2026-12-23
+updated: 2026-12-25
 tags:
   - weft
   - stage-6
@@ -71,6 +71,7 @@ related:
 - **Historical Snapshot `*_at` & Checkpoint `fork_at` Cost (`Confirmed`):** During Task 7 verification of the full 3x3 benchmark matrix in `--test` mode (`463.52s` total across all `81` benchmark checks including initial build), `compute_digest_tail` on `W_2000_*` (`2,000` live nodes, `100`–`10,000` changes) accounted for the majority of runtime. Code inspection of `crates/weft-core/src/diff.rs` and `projection.rs` confirms that `compute_digest_impl` performs per-node `ReadDoc::get_at` / `get_all_at` / `text_at` lookups across both `last_seen_heads` and `target_heads` and executes `changes_between_impl` (`AutoCommit::fork_at`) once per checkpoint in `match_checkpoints`.
 - **`O(N)` Projection Validation on `WeftDocument` Mutators (`Confirmed`):** `WeftDocument::add_node`, `edit_node_body`, `rename_node`, `move_node`, and `reorder_node` invoke `self.project_tree(None)` per mutation to validate live node state and parent/sibling invariants, while `add_node` / `move_node` also scan `nodes` for `max_move_seq`. This preserves strict CRDT invariant checking during interactive edits, while `crates/weft-eval/src/workload.rs` uses a deterministic shadow-tree builder on `AutoCommit` to construct `W_2000_10000` fixtures briskly without changing `weft-core` semantics.
 - **Stage 7 Attribution (`Pending`):** Exact `--release` per-cell CPU timings for all 9 matrix points (`W_50_100`..`W_2000_10000`) remain unmeasured until Stage 7 (`WBS-6.2`, `TEST-037`) and will determine empirically whether `ASM-01` (`< 2,000` nodes responsiveness) requires `fork_at`-based snapshot projection or checkpoint indexing optimizations.
+- **The Document List No Longer Repeats Digests (`Confirmed`, `2026-12-25`):** every refresh used to open and compare every document. `WeftService::list_documents` now keeps the result: with `100` documents of `50` sections, `906 ms` the first time and `0.2 ms` after that (release build, developer machine, not a Stage 7 result). The first list after a start, and the digest of the document being edited, still cost what they did: about `1.8 s` for `2,000` sections and `10,000` changes, during which the window does not respond.
 
 ---
 
@@ -96,6 +97,7 @@ related:
 ## 8. Unauthenticated Plaintext LAN WebSocket Transport (`ws://`, `ASM-02`)
 
 - **No TLS, Accounts, or Peer Authentication (`Confirmed`):** Consistent with [[Scope-and-Boundaries]], `ASM-02`, and [[Persistence-and-Transport]] §4, `LanSyncClient` (`crates/weft-sync/src/client.rs`) and `LanSyncServer` (`crates/weft-sync/src/server.rs`) communicate over plaintext `ws://<host>:<port>/weft/v1` without TLS (`wss://`), peer certificates, tokens, or access control lists. Any host able to reach the bound TCP port can send `CatalogRequest` (receiving `SharedDocSummary` UUIDs and titles for session-shared documents) or initiate `SyncStart` on shared documents.
+- **Narrower Since `2026-12-25` (`Confirmed`):** the port is open only after the first share or discovery, web pages are refused, and connections are limited ([[Persistence-and-Transport]] §4). None of this authenticates a peer.
 
 ---
 
@@ -222,7 +224,7 @@ related:
 
 ## 21. Licence and Repository (`2026-12-23`)
 
-- **The notices of the libraries are not collected yet:** `THIRD-PARTY-NOTICES.md` has the fonts in full and names the libraries Weft uses directly. An installer contains several hundred more, and most of their licences ask for their text to come along. That list has to be generated (for example with `cargo-about`) before the first installer is given to anyone. No installer has been made so far.
+- **The notices of the libraries are not collected yet:** `THIRD-PARTY-NOTICES.md` has the fonts in full and names the libraries Weft uses directly. An installer contains several hundred more, and most of their licences ask for their text to come along. That list has to be generated before the first installer is given to anyone. No installer has been made so far. A trial with `cargo-about` on `2026-12-25` resolved all `471` Rust libraries for Windows and Linux: every licence allows Weft's use; five libraries under the MPL 2.0 also ask that their source stays available, which crates.io provides.
 - **Noncommercial means source-available, not open source:** some places that only take open-source projects will not take Weft.
 - **The licence speaks for all authors:** the notice names "The Weft Authors", the three members of the team ([[Project-Charter]]). All of them, and the institution if its rules ask for it, need to agree to it.
 - **The checks on GitHub cover Windows for the desktop app and Linux for the frontend only.** macOS, and the app on Linux, are still untested (`TEST-041`).
@@ -240,3 +242,12 @@ related:
 - **Formatting is not part of a version's text:** a kept version brings its own bold or links with it, but two people who format the same word differently are not asked about it.
 - **Marking reviewed without choosing** leaves the text as the merge made it, and the question does not come back.
 - **Checked by script and in the preview, not with people:** whether the wording of the questions is clear to others has not been tried.
+
+## 23. Data Safety and Startup (`2026-12-25`)
+
+- **A damaged document cannot be repaired in the app.** Weft leaves it out of the list and its files alone ([[Persistence-and-Transport]] §1.3). A `.weft` export or a collaborator's copy brings it back, after the damaged folder under `docs/` has been moved away by hand.
+- **Weft does not notice data from a newer version of itself.** The workspace carries no format number. Nothing in it has changed incompatibly so far; the first change that does has to add one, so that an older Weft refuses instead of guessing.
+- **No crash reports or log file.** An installed Weft on Windows has no console, so what it prints about a problem is lost. The windows and messages it shows are all there is to go by.
+- **One window for each computer account.** The lock works on local disks. On a network drive that does not support locks, Weft starts without one.
+- **The dialogs before the window exists** ("Weft is already open", "Weft could not open your documents") and the question before closing with unsaved changes were tried on Windows only. On Linux they need GTK, which has not been tried.
+- **A malformed sync message was tried at random, not proven harmless.** `60,000` damaged documents, archives and messages were all refused without a crash (`hostile_data_tests.rs`).

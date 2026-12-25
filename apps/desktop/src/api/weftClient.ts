@@ -392,6 +392,22 @@ export const weftClient = {
     );
   },
 
+  /**
+   * The documents whose latest edits could not be saved, after every failed try, and an empty
+   * list once all are saved (`weft://save-state`).
+   */
+  async onSaveState(callback: (unsaved: DocumentId[]) => void): Promise<() => void> {
+    if (!isTauriRuntime()) return () => {};
+    return listen<{ unsaved: DocumentId[] }>("weft://save-state", (event) =>
+      callback(event.payload.unsaved)
+    );
+  },
+
+  /** How many documents `listDocuments` left out because they cannot be read. */
+  countUnreadableDocuments(): Promise<number> {
+    return callCommand("count_unreadable_documents", undefined, async () => 0);
+  },
+
   /** The running app's version, from the workspace `Cargo.toml`; null in a browser. */
   async getAppVersion(): Promise<string | null> {
     return isTauriRuntime() ? getVersion() : null;

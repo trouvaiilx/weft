@@ -2,7 +2,7 @@
 title: Stage 6 Implementation Development Log
 status: Active
 created: 2026-12-10
-updated: 2026-12-23
+updated: 2026-12-25
 tags:
   - weft
   - stage-6
@@ -514,6 +514,28 @@ On `clashing-edits`, cut from `main` at `7532129`; one commit per phase, not pus
 **Gates (`2026-12-23`, `Confirmed`):** at `d72899a` with the version raised to `0.3.0`, `cargo fmt --all -- --check` exit `0`; `cargo clippy --workspace --all-targets --locked -- -D warnings` exit `0`; every test of the workspace `234` passed, `0` failed; no Tauri, Tokio or network crate in `weft-core`; `typecheck` exit `0`; every frontend test file `235` passed, `0` failed; `vite build` exit `0`. The random settle test also passed `3` runs of `200` cases. Tried in the browser preview in both themes and in a narrow window. Not run: the desktop window, and two real computers.
 
 **Baseline:** unchanged, `55b2468`. This changes `weft-core` and the digest, so Stage 7 needs a new one.
+
+### 8.16 Production Readiness (`2026-12-25`)
+
+On `production-readiness`, cut from `main` at `8d1246f`; not pushed. The user asked for an audit and its fixes before branding, installers and updates. The findings, open risks and results are in [[Production-Readiness]].
+
+| Commit | Scope |
+|---|---|
+| `4c2b3a8` | **Work is not lost:** the workspace lock and single instance, the `Saver`, damaged documents and settings, malformed input, startup errors. |
+| `d5a9a52` | **Network and window:** the LAN listener opens at the first share and refuses web pages, limits, the content policy, the live key and sessions. |
+| `30d398b` | **The document list** keeps what it worked out about each document. |
+| `0676b0f` | **A page for drawing errors,** with Reload. |
+
+**Decided while building.**
+
+- *The lock is in `weft-core`, next to the store,* so that whatever opens a workspace has to face it. The single-instance plugin alone is a convenience: it goes by the app's identifier, not by the folder.
+- *The question before closing does not use the dialog plugin.* That one reports the X and Escape as its second button, so closing the question would have thrown the edits away. This showed in the real window, not in a test.
+- *Nothing damaged is deleted or repaired.* It is left or renamed, so that someone can still look at it.
+- *Digests are not made faster here,* only not repeated. How long one takes is part of what Stage 7 measures.
+
+**Gates (`2026-12-25`, `Confirmed`):** at `0676b0f` with the version raised to `0.3.1`, `cargo fmt --all -- --check` exit `0`; `cargo clippy --workspace --all-targets --locked -- -D warnings` exit `0`; every test of the workspace `249` passed, `0` failed; no Tauri, Tokio or network crate in `weft-core`; `typecheck` exit `0`; every frontend test file `239` passed, `0` failed; `vite build` exit `0`. Tried in the real window on Windows ([[Production-Readiness]] §5). Not tried: Linux, macOS, two computers.
+
+**Baseline:** unchanged, `55b2468`.
 
 ---
 
