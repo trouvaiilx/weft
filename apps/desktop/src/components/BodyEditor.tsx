@@ -292,6 +292,8 @@ export function BodyEditor({
 }: BodyEditorProps) {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  /** The bodies this editor has handed out. */
+  const ownRef = useRef(new WeakSet<BodyBlock[]>());
   const callbacksRef = useRef({ onCaret, onTyped, onLeave });
   callbacksRef.current = { onCaret, onTyped, onLeave };
   const caretElements = useRef(new Map<string, HTMLElement>());
@@ -366,7 +368,9 @@ export function BodyEditor({
     },
     onUpdate({ editor: current, transaction }) {
       if (transaction.getMeta(EXTERNAL)) return;
-      onChangeRef.current(docToBlocks(current.state.doc));
+      const blocks = docToBlocks(current.state.doc);
+      ownRef.current.add(blocks);
+      onChangeRef.current(blocks);
       callbacksRef.current.onTyped?.();
     },
     onSelectionUpdate({ editor: current }) {
@@ -443,9 +447,10 @@ export function BodyEditor({
     };
   }, [editor]);
 
-  // A body that changed outside the editor replaces only the part that differs.
-  useEffect(() => {
-    if (editor.isDestroyed) return;
+  // A body that changed outside the editor replaces only the part that differs. One that came
+  // from here is not news, and may be older than what was typed since.
+  useLayoutEffect(() => {
+    if (editor.isDestroyed || ownRef.current.has(value)) return;
     const next = editor.schema.nodeFromJSON(blocksToJSON(value));
     if (next.eq(editor.state.doc)) return;
     const tr = minimalReplace(editor.state, next);
