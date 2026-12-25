@@ -28,7 +28,7 @@ related:
 
 # Use-Case Diagram
 
-> **Status:** `Proposed` (Visualizes all 55 use cases `UC-001`..`UC-055` defined in [[Use-Case-Catalogue]] and all five canonical system actors `ACT-1`..`ACT-5` defined in [[Stakeholders-and-Actors]]; epistemic standing mirrors the underlying requirements in [[Requirements-Overview]].)
+> **Status:** `Proposed` (Visualizes all 58 use cases `UC-001`..`UC-058` defined in [[Use-Case-Catalogue]] and all five canonical system actors `ACT-1`..`ACT-5` defined in [[Stakeholders-and-Actors]]; epistemic standing mirrors the underlying requirements in [[Requirements-Overview]].)
 
 This note presents Weft's system-boundary use-case overview across seven functional domains, key cross-use-case `includes`/`extends` relationships, explanatory domain summaries, and the complete actor-participation matrix. Full 12-field behavioral flows reside in [[Use-Case-Catalogue]], and forward traceability resides in [[Requirements-Traceability-Matrix]].
 
@@ -135,6 +135,11 @@ flowchart LR
     subgraph D10["10. Clashing Edits"]
       UC055(["UC-055: Choose between clashing versions"])
     end
+    subgraph D11["11. Installing and Updating"]
+      UC056(["UC-056: Install or remove Weft"])
+      UC057(["UC-057: Open a .weft file from the file manager"])
+      UC058(["UC-058: Install a newer version"])
+    end
   end
 
   ACT2["ACT-2: Collaborating LAN Peer or Live Collaborator (External)"]
@@ -195,6 +200,9 @@ flowchart LR
   ACT1 --- UC053
   ACT1 --- UC054
   ACT1 --- UC055
+  ACT1 --- UC056
+  ACT1 --- UC057
+  ACT1 --- UC058
 
   ACT5 --- UC021
   ACT5 --- UC022
@@ -254,6 +262,9 @@ flowchart LR
   UC050 --- ACT3
   UC052 --- ACT3
   UC053 --- ACT3
+  UC056 --- ACT3
+  UC057 --- ACT3
+  UC058 --- ACT3
 
   UC012 --- ACT4
   UC013 --- ACT4
@@ -272,7 +283,7 @@ flowchart LR
   UC051 --- ACT4
 ```
 
-*Figure 1: Complete Weft use-case boundary grouping `ACT-1`..`ACT-5` outside the system boundary and all 55 actor-goal use cases (`UC-001`..`UC-055`) across ten domains.*
+*Figure 1: Complete Weft use-case boundary grouping `ACT-1`..`ACT-5` outside the system boundary and all 58 actor-goal use cases (`UC-001`..`UC-058`) across eleven domains.*
 
 ---
 
@@ -358,10 +369,10 @@ Consistent with [[Scope-and-Boundaries]], no `Administrator`, `Account Manager`,
 
 ## 4. Actor-to-Use-Case Participation Matrix
 
-| Actor ID | Actor Name | Type & Status | Participating Use Cases (`UC-001`..`UC-055`) | Count |
+| Actor ID | Actor Name | Type & Status | Participating Use Cases (`UC-001`..`UC-058`) | Count |
 |---|---|---|---|---|
-| **ACT-1** | **Local Document User** | Primary Human (`Confirmed`) | `UC-001`..`UC-035`, `UC-037`..`UC-055` (Primary actor for all interactive authoring, offline recovery, LAN pairing, catch-up review, backup, study-mode, document lifecycle, rich-text, live collaboration, workspace, and clashing-edit tasks) | 54 |
+| **ACT-1** | **Local Document User** | Primary Human (`Confirmed`) | `UC-001`..`UC-035`, `UC-037`..`UC-058` (Primary actor for all interactive authoring, offline recovery, LAN pairing, catch-up review, backup, study-mode, document lifecycle, rich-text, live collaboration, workspace, clashing-edit, and installing and updating tasks) | 57 |
 | **ACT-2** | **Collaborating LAN Peer** | External Peer (`Confirmed`) | `UC-013`, `UC-014`, `UC-017`, `UC-018`, `UC-019`, `UC-020`, `UC-021`, `UC-022`, `UC-023`, `UC-028`, `UC-029`, `UC-032`, `UC-038`, `UC-042`, `UC-044`..`UC-049`, `UC-051`, `UC-055` | 22 |
-| **ACT-3** | **Local Persistence Subsystem** | Internal / Secondary (`Proposed`) | `UC-001`, `UC-002`, `UC-010`, `UC-011`, `UC-013`, `UC-014`, `UC-015`, `UC-016`, `UC-019`, `UC-020`, `UC-024`, `UC-025`, `UC-031`, `UC-032`, `UC-033`, `UC-034`, `UC-037`, `UC-038`, `UC-039`, `UC-040`, `UC-041`, `UC-042`, `UC-043`, `UC-044`, `UC-045`, `UC-049`, `UC-050`, `UC-052`, `UC-053` | 29 |
+| **ACT-3** | **Local Persistence Subsystem** | Internal / Secondary (`Proposed`) | `UC-001`, `UC-002`, `UC-010`, `UC-011`, `UC-013`, `UC-014`, `UC-015`, `UC-016`, `UC-019`, `UC-020`, `UC-024`, `UC-025`, `UC-031`, `UC-032`, `UC-033`, `UC-034`, `UC-037`, `UC-038`, `UC-039`, `UC-040`, `UC-041`, `UC-042`, `UC-043`, `UC-044`, `UC-045`, `UC-049`, `UC-050`, `UC-052`, `UC-053`, `UC-056`, `UC-057`, `UC-058` | 32 |
 | **ACT-4** | **LAN Sync Transport** (also the live transport since Stage 6f) | Infrastructure (`Proposed`) | `UC-012`, `UC-013`, `UC-014`, `UC-017`, `UC-018`, `UC-019`, `UC-020`, `UC-032`, `UC-039`, `UC-043`, `UC-044`, `UC-045`, `UC-048`, `UC-050`, `UC-051` | 15 |
 | **ACT-5** | **Test Harness / Evaluator** | Automated (`Confirmed`) | `UC-021`, `UC-022`, `UC-023`, `UC-035`, `UC-036` (Primary for `UC-036` headless evaluation; verifies `UC-021`..`UC-023` invariants and supports `UC-035` protocol) | 5 |

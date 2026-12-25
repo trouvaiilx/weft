@@ -4,6 +4,10 @@ What changed in Weft, for the people who use it. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
+The first Weft that can be installed. Documents, `.weft` files, LAN Sync and live sessions work with 0.3.0.
+
 ### Added
 
 - Weft has a logo and an icon.
@@ -13,7 +17,9 @@ What changed in Weft, for the people who use it. The format follows [Keep a Chan
 
 ### Fixed
 
+- Fast typing no longer doubles or loses letters, and no longer takes out what someone else wrote at the same moment. It happened between saving and drawing, so mostly on slow computers and in large documents.
 - Importing a document that you already have opens your copy. It used to end in an error with a long number.
+- When its window cannot be opened, Weft says so. It used to just not appear.
 - Error messages at the top of the window can be read in the dark theme.
 - An older Weft does not open documents that a newer one has changed in a way it could damage.
 

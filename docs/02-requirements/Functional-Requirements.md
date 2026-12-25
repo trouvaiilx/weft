@@ -33,7 +33,7 @@ related:
 
 > **Status:** `Proposed` (Contains `Approved` requirements directly mandated by [[Project-Charter]] / [[Project-Outline-Reference]] and `[User decision]` rules in [[2026-12-09-weft-design]]—with zero `OQ-*`, `[Agent call]`, or `Proposed` dependencies—alongside `Proposed` requirements whose mechanisms or dependencies rely on `[Agent call]` choices, Stage 3 ADRs `OQ-01`..`OQ-08`, or `Proposed` upstream requirements.)
 
-This specification defines 54 atomic, testable functional requirements (`FR-001`..`FR-054`) organized across twelve cohesive groups. Detailed actor-goal flows (`UC-001`..`UC-055`) reside in [[Use-Case-Catalogue]], and observable verification steps (`AC-001`..`AC-032`, `AC-045`..`AC-061`, `AC-065`..`AC-072`) reside in [[Acceptance-Criteria]]. Group 8 (`FR-033`, `FR-034`) was added in Stage 6d (`2026-12-17`) by user decision ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]); Group 9 (`FR-035`, `FR-036`) and the `FR-006` amendment were added in Stage 6e (`2026-12-21`) by user decision ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]); Group 10 (`FR-037`..`FR-046`) was added in Stage 6f (`2026-12-21`) by user decision ([[ADR-0011-Live-Collaboration-over-iroh]]); Group 11 (`FR-047`..`FR-052`) was added with the interface overhaul (`2026-12-22`) at the user's request ([[ADR-0012-Split-View-Panes]]); `FR-048`..`FR-052` and the amendments of `FR-029`, `FR-034`, `FR-036` and `FR-047` followed from the user's review of it the same day ([[Development-Log]] §8.12); Group 12 (`FR-053`, `FR-054`) was added on `2026-12-23` by user decision ([[ADR-0013-Clashing-Edits]]). Explicit scope exclusions are documented in [[Requirements-Overview]] and [[Scope-and-Boundaries]].
+This specification defines 57 atomic, testable functional requirements (`FR-001`..`FR-057`) organized across thirteen cohesive groups. Detailed actor-goal flows (`UC-001`..`UC-058`) reside in [[Use-Case-Catalogue]], and observable verification steps (`AC-001`..`AC-032`, `AC-045`..`AC-061`, `AC-065`..`AC-075`) reside in [[Acceptance-Criteria]]. Group 8 (`FR-033`, `FR-034`) was added in Stage 6d (`2026-12-17`) by user decision ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]); Group 9 (`FR-035`, `FR-036`) and the `FR-006` amendment were added in Stage 6e (`2026-12-21`) by user decision ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]); Group 10 (`FR-037`..`FR-046`) was added in Stage 6f (`2026-12-21`) by user decision ([[ADR-0011-Live-Collaboration-over-iroh]]); Group 11 (`FR-047`..`FR-052`) was added with the interface overhaul (`2026-12-22`) at the user's request ([[ADR-0012-Split-View-Panes]]); `FR-048`..`FR-052` and the amendments of `FR-029`, `FR-034`, `FR-036` and `FR-047` followed from the user's review of it the same day ([[Development-Log]] §8.12); Group 12 (`FR-053`, `FR-054`) was added on `2026-12-23` by user decision ([[ADR-0013-Clashing-Edits]]); Group 13 (`FR-055`..`FR-057`) was added on `2026-12-25` by user decision ([[Packaging]], [[Releasing]]). Explicit scope exclusions are documented in [[Requirements-Overview]] and [[Scope-and-Boundaries]].
 
 ---
 
@@ -568,4 +568,35 @@ This specification defines 54 atomic, testable functional requirements (`FR-001`
 - **MoSCoW Priority:** `Should` — The words can also be corrected in the editor (Release Tier: `MVP`).
 - **Acceptance Criteria:** `AC-072`
 - **Dependencies & Related Use Cases:** Dependencies: `FR-006`, `FR-011`, `FR-053` | Related UCs: `UC-055`
+- **Status:** `Proposed`
+
+---
+
+## Group 13: Installing and Updating (`FR-055`..`FR-057`)
+
+### FR-055: Installing and Removing Weft
+
+- **Statement:** The system shall be available as packages that install it on Windows, macOS and Linux, on every processor that Tauri can build it for ([[Packaging]] §1); shall on Windows install for the person who runs the installer, without an administrator, with an entry in the Start menu; shall install over an older version without touching documents, and close a running Weft only after it has saved; and shall leave the documents in place when it is removed, unless the user ticks that they should go and confirms it.
+- **Rationale / Source:** User decisions of `2026-12-25` (every processor of each system, unsigned, for the current user only). Until then Weft ran only from its source code.
+- **MoSCoW Priority:** `Should` — The app also runs from source (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-073`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-011`, `NFR-004`, `NFR-009` | Related UCs: `UC-056`
+- **Status:** `Proposed`
+
+### FR-056: Opening `.weft` Files from the File Manager
+
+- **Statement:** The system shall open a `.weft` file that the user opens with Weft from outside it, whether Weft is running or not: it shall import the document and show it, or, when the document is on this computer already, show the copy that is here, say so, and add nothing from the file. The packages shall give `.weft` files a name and an icon and offer Weft for them, and shall never take them from another program that opens them.
+- **Rationale / Source:** User decision of `2026-12-25`. A backup that merged into the document it was made from would bring back deleted text.
+- **MoSCoW Priority:** `Should` — **Import .weft** does the same from inside the app (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-074`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-031`, `FR-055` | Related UCs: `UC-057`, `UC-034`
+- **Status:** `Proposed`
+
+### FR-057: Finding and Installing a Newer Version
+
+- **Statement:** The system shall ask Weft's release page on GitHub at most once a day whether there is a newer version, unless the user turned that off, and whenever the user asks; shall send nothing about the user or their documents; shall download and install nothing until the user agrees; shall install only a file whose signature, made with Weft's own key, fits both the file and its version; shall save every document first and start again as the new version; and shall keep the installed Weft as it is when any step before the installation fails. Where a package manager owns Weft, it shall lead to the download page instead.
+- **Rationale / Source:** User decision of `2026-12-25` (a daily look that can be turned off, stable versions only, and always a question first).
+- **MoSCoW Priority:** `Should` — A new version can also be installed by hand (Release Tier: `MVP`).
+- **Acceptance Criteria:** `AC-075`
+- **Dependencies & Related Use Cases:** Dependencies: `FR-011`, `FR-055`, `NFR-010` | Related UCs: `UC-058`
 - **Status:** `Proposed`

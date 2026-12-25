@@ -44,6 +44,7 @@ Platform user-data directory discovery (e.g., via Tauri path resolution) occurs 
 ```text
 <workspace_root>/
 ├── in-use.lock                               # Empty; locked by the operating system while a Weft has the workspace open (§1.2)
+├── format                                    # Number of the format everything here has (`WORKSPACE_FORMAT`, now 1); absent before 0.4.0 (§1.4)
 ├── local_profile.json                        # LocalProfile JSON (local_user_id, actor_id_hex, display_name, updated_at_ms)
 ├── live/                                     # Stage 6f, written by apps/desktop/src-tauri (LiveHub), created on first Go live or join
 │   ├── identity.key                          # iroh endpoint secret key (32 bytes); never leaves this computer
@@ -79,6 +80,10 @@ Each Weft keeps open documents in memory and replaces whole files when it saves,
 | `live/rooms.json` | Renames it to `rooms.damaged.json` and starts with no sessions. One that cannot be read just then, or an `identity.key` like that, is an error instead: replacing either would break the invite codes already given out. |
 
 Some malformed bytes make Automerge panic instead of returning an error. Opening a document, importing an archive and receiving a sync message each contain that and return an error (`ArchiveDecodeError`, `ProtocolError`); after a bad sync message the document is rebuilt from what it held before. An archive is read only up to 256 MiB.
+
+### 1.4 A Workspace of a Newer Weft (`2026-12-25`)
+
+`WorkspaceLock::acquire` also reads `format`. A higher number than its own `WORKSPACE_FORMAT` gives `WeftError::WorkspaceTooNew` before anything else is read or written, and the app says that a newer Weft is needed. A folder without the file counts as `1` and gets it. The number goes up only when an older Weft could damage what a newer one wrote.
 
 ---
 
