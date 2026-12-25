@@ -20,7 +20,7 @@ A tag makes GitHub build Weft for every system in [[Packaging]] §1, install and
 
 ## 1. Once: the Key for Updates
 
-Weft installs an update only if it is signed with the key whose public half is in `tauri.conf.json` (`plugins.updater.pubkey`). Until there is one, Weft does not look for updates and `release.yml` refuses to make a release.
+Weft installs an update only if it is signed with the key whose public half is in `tauri.conf.json` (`plugins.updater.pubkey`). Until there is one, Weft does not look for updates and `release.yml` refuses to make a release. Weft's key was made on `2026-12-26`, so this is done.
 
 The owner of the repository runs this once, signed in to the [GitHub CLI](https://cli.github.com):
 
