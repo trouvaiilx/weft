@@ -61,6 +61,8 @@ pub fn file_of_url(url: &Url) -> Option<PathBuf> {
     (url.scheme() == "file")
         .then(|| url.to_file_path().ok())
         .flatten()
+        // `file:` alone is the topmost folder on Linux and macOS.
+        .filter(|path| path.file_name().is_some())
 }
 
 #[cfg(test)]
@@ -87,13 +89,13 @@ mod tests {
 
     #[test]
     fn takes_whole_paths_and_file_addresses_as_they_are() {
-        let (path, url) = if cfg!(windows) {
-            (r"D:\a b.weft", "file:///D:/a%20b.weft")
+        let (path, url, top) = if cfg!(windows) {
+            (r"D:\a b.weft", "file:///D:/a%20b.weft", "file:///D:/")
         } else {
-            ("/media/a b.weft", "file:///media/a%20b.weft")
+            ("/media/a b.weft", "file:///media/a%20b.weft", "file:///")
         };
         assert_eq!(files(&["weft", path, url]), [Path::new(path); 2]);
-        assert!(files(&["weft", "file:"]).is_empty());
+        assert!(files(&["weft", "file:", top]).is_empty());
         assert_eq!(
             file_of_url(&Url::parse("https://a.b/c.weft").unwrap()),
             None
