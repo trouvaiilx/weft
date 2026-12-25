@@ -2,7 +2,7 @@
 title: Weft Vault Home
 status: Confirmed
 created: 2026-12-09
-updated: 2026-12-23
+updated: 2026-12-25
 tags:
   - weft
   - home
@@ -80,6 +80,7 @@ related:
   - "[[Development-Log]]"
   - "[[Known-Limitations]]"
   - "[[Versioning]]"
+  - "[[Production-Readiness]]"
   - "[[ADR-0011-Live-Collaboration-over-iroh]]"
   - "[[ADR-0012-Split-View-Panes]]"
   - "[[ADR-0013-Clashing-Edits]]"
@@ -194,7 +195,8 @@ related:
 | Note | Purpose | Status |
 |---|---|---|
 | [[Development-Log]] | Stage 6a (`weft-core` & `weft-eval`), Stage 6b (`weft-sync`), Stage 6c (`apps/desktop`), Stage 6d (document rename & local delete) and Stage 6e (rich section text, built on its branch) implementation history, commit mapping, and verified Rust/frontend/Impeccable gate outputs (`Cargo.lock` & `apps/desktop/pnpm-lock.yaml` pins) | `Active` |
-| [[Versioning]] | One version for the codebase (`0.3.0`): where it is written, who reads it, when it changes, and the format numbers that are separate from it | `Active` |
+| [[Production-Readiness]] | The audit of `2026-12-25`: what was found and fixed, open risks, test results | `Active` |
+| [[Versioning]] | One version for the codebase (`0.3.1`): where it is written, who reads it, when it changes, and the format numbers that are separate from it | `Active` |
 | [[Known-Limitations]] | Confirmed Stage 6a–6c implementation boundaries (`automerge 0.12.0` timestamps, `W_2000_*` snapshot lookup, `ASM-02` `ws://`, `ASM-05` mDNS fallback, `inbound:{ip}` keying, Windows-only desktop verification, and `window.__TAURI_INTERNALS__` preview fallback) and pending Stage 7 scope | `Active` |
 
 ---
@@ -233,7 +235,8 @@ related:
 - **Stage 6f (Merged via PR #10, `595fb17`; baseline `55b2468` with the visible Join button; two-computer check pending):** Live collaboration (`FR-037`..`FR-046`, `NFR-013`..`NFR-015`, `WBS-5.8`, `M7a.3`), per [[2026-12-21-stage-6f-live-collaboration]] and [[ADR-0011-Live-Collaboration-over-iroh]]. By the user's decisions of `2026-12-21`: iroh peer-to-peer, live opt-in per document with on-demand sync unchanged, invite codes for everyone, and carets, presence, follow, notices and connection details. The reported digest bug is fixed at its three root causes. Gates pass at `55b2468`, the frozen baseline, which adds a visible Join button for invite codes ([[Development-Log]] §8.7) to the merged `7669ccf`; the user's first test with another person (`2026-12-22`) led to fixes for leaving and returning live, replaced codes and an editor crash ([[Development-Log]] §8.8), which pass the gates, are committed, and wait to be recorded as the new baseline; the full manual two-computer check remains.
 - **Interface Overhaul and Split View (`2026-12-22`, merged via PR #13, `7532129`):** one design system for type, colour, spacing and layers; a shell without a title bar, with a collapsible sidebar and Settings at its foot; every dialog, menu and panel refined onto it; and up to four independent panes (`FR-047`, `UC-052`, `AC-065`), per [[2026-12-22-ui-overhaul-split-view]] and [[ADR-0012-Split-View-Panes]], recorded in [[Development-Log]] §8.11. After trying it the user asked for nine changes, among them a home page, changes marked in the section, delete buttons that fill, full screen and a page of keyboard shortcuts (`FR-048`..`FR-052`, §8.12), and then for a plainer home page and About page and one version for the codebase, `0.2.0` (§8.13, [[Versioning]]). The frozen baseline is unchanged.
 - **Licence and Repository Files (`2026-12-23`, merged via PR #13, `7532129`):** Weft is under the PolyForm Noncommercial License 1.0.0, by the user's decision; the bundled fonts keep the SIL Open Font License 1.1, listed in `THIRD-PARTY-NOTICES.md` and shown in the app. The repository gained contributing, conduct and security notes, issue and pull request forms, and checks that run on GitHub. Recorded in [[Development-Log]] §8.14 and [[Known-Limitations]] §21.
-- **Clashing Edits (`2026-12-23`, on `clashing-edits`, not merged):** the review digest finds words that several people changed at once, shows every version and lets the user keep one (`FR-053`, `FR-054`, `UC-055`), per [[ADR-0013-Clashing-Edits]] and the scope amendment in [[Scope-and-Boundaries]] §3.3; the live merge keeps words whole. The diff-accuracy corpus has `41` scenarios with Category I. Version `0.3.0`. Recorded in [[Development-Log]] §8.15 and [[Known-Limitations]] §22. The frozen baseline is unchanged until the user records a new one.
+- **Clashing Edits (`2026-12-23`, merged via PR #14, `8d1246f`):** the review digest finds words that several people changed at once, shows every version and lets the user keep one (`FR-053`, `FR-054`, `UC-055`), per [[ADR-0013-Clashing-Edits]] and the scope amendment in [[Scope-and-Boundaries]] §3.3; the live merge keeps words whole. The diff-accuracy corpus has `41` scenarios with Category I. Version `0.3.0`. Recorded in [[Development-Log]] §8.15 and [[Known-Limitations]] §22. The frozen baseline is unchanged until the user records a new one.
+- **Production Readiness (`2026-12-25`, on `production-readiness`, not merged):** an audit before Weft gets an installer. One critical and nine high findings fixed, about losing work, damaged data, the open network port and a window that went blank. Version `0.3.1`. [[Production-Readiness]] has the findings, open risks and results; [[Development-Log]] §8.16 the commits.
 - **Next Up:** The manual two-computer check of Stage 6f, on one LAN and across networks, is to be run and recorded. Further polish as the user directs. Stage 7 starts only after the user says everything is polished, with [[Evaluation-Results]] strictly `Pending Stage 7 Execution`.
 
 ### Stage 0 Exit-Criteria Checklist
