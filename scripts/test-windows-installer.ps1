@@ -71,10 +71,13 @@ $documents = @(Get-ChildItem "$workspace\docs" -Directory).Count
 Test-That 'the document is kept' ($documents -eq 1)
 
 Write-Host 'Install over it, while it is open'
-$open = Start-Process $program -PassThru
+# Opened as a double-click does it: Windows is given the file and finds the program.
+if ($before) { Start-Process $program } else { Start-Process "$PSScriptRoot\..\samples\campus-hackathon-plan.weft" }
 Start-Sleep 5
+$open = Get-Process weft-desktop -ErrorAction SilentlyContinue | Where-Object Path -eq $program
+Test-That 'Windows starts this Weft for a .weft file' ($null -ne $open)
 Invoke-Setup $Setup
-Test-That 'the open Weft was closed' $open.HasExited
+Test-That 'the open Weft was closed' ($open -and $open.HasExited)
 Test-That 'the documents are still there' (@(Get-ChildItem "$workspace\docs" -Directory).Count -eq $documents)
 
 Write-Host 'Remove'
