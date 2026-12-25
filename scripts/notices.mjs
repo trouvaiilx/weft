@@ -1,7 +1,7 @@
 // Writes THIRD-PARTY-LIBRARIES.txt: every library that is built into Weft, with its licence.
 // Installers ship the file. `--check` fails when it is out of date instead of writing it.
 //
-//   cargo install cargo-about --locked --version 0.9.3
+//   cargo install cargo-about --locked --features cli --version 0.9.3
 //   node scripts/notices.mjs [--check]
 import { execFileSync, execSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";

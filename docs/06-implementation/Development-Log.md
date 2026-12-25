@@ -581,11 +581,18 @@ On `packaging`, cut from `production-readiness`; not pushed. The user chose the 
 | Linux x64 | yes | yes: Debian 12, Ubuntu 24.04, Fedora | yes, the AppImage |
 | Linux x86 | yes | yes: Debian 12 | leads to the download page |
 | Linux ARMv7, RISC-V | yes | installed with all it needs, not started: this computer only imitates them | leads to the download page |
-| Linux ARM64 | no | no | no |
+| Linux ARM64 | yes, on GitHub | yes, on GitHub: Ubuntu 24.04, Fedora | no |
 
-What says *no* is built and tried by `release.yml` on GitHub's own Macs and ARM computers, from the first pull request on. That has not run yet. The Linux tests were in containers with a virtual screen, not on a desktop. A real installed Weft was offered, in turn: no release, a broken answer, no file for this computer, the same version, an older one, a missing file, one that broke off, a changed one, one with another key, one signed without a version, and one that said to be a newer version than its signature. It refused all of them and went on.
+What says *no* is built and tried by `release.yml` on GitHub's own Macs and ARM computers, from the first pull request on (PR #16, `2026-12-26`). The Linux tests were in containers with a virtual screen, not on a desktop. A real installed Weft was offered, in turn: no release, a broken answer, no file for this computer, the same version, an older one, a missing file, one that broke off, a changed one, one with another key, one signed without a version, and one that said to be a newer version than its signature. It refused all of them and went on.
 
 **Gates (`2026-12-25`, `Confirmed`):** `cargo fmt` and `cargo clippy --workspace --all-targets -D warnings` clean; 256 Rust tests and 259 interface tests pass; type check and build of the interface pass; `weft-core` has no Tauri, network or async library; the licence list is current; `actionlint` and `pnpm audit` find nothing. Both fixes at the end were tried on Windows x64, and the typing fix also on Linux x64. The packages of the other processors were built before them.
+
+**The first run on GitHub (`2026-12-26`)** built and tried all Linux packages, and found four things that Windows on one computer could not show:
+
+- A bare `file:` address is the topmost folder on Linux and macOS, and Weft tried to open it (`d1978c2`).
+- PowerShell keeps a `--` for itself, so the Windows builds were refused an argument. It is quoted now.
+- `cargo-about` installs nothing without its feature `cli`, and calls that a success.
+- The 32-bit test lost the network, went on without a list of packages and called them broken. It tries again now, and then says what is wrong. The same package passes on this computer.
 
 **Baseline:** unchanged, `55b2468`.
 
