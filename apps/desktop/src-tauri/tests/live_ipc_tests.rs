@@ -286,11 +286,7 @@ async fn an_inbound_lan_sync_tells_the_webview_to_refresh() {
     let doc_id = create_document_impl(&avery, "Plan".into()).expect("create");
     set_doc_shared_impl(&avery, doc_id, true).expect("share");
 
-    let (host, port) = avery.local_listen_addr.rsplit_once(':').expect("host:port");
-    let addr = PeerAddress {
-        host: host.trim_matches(['[', ']']).to_string(),
-        port: port.parse().expect("port"),
-    };
+    let addr = avery.listen_addr().expect("listening while it shares");
     sync_with_peer_impl(&noor, addr, doc_id)
         .await
         .expect("sync");
@@ -451,4 +447,58 @@ async fn a_panic_does_not_lock_the_workspace() {
     .expect("the save goes through");
     assert_eq!(body(&avery, doc_id, node), "One\nTwo");
     avery.shutdown();
+}
+
+/// A key or room list that cannot be read right now is left alone. Replacing it would break
+/// every invite code people were given.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_unreadable_live_file_is_not_replaced() {
+    let dir = TempDir::new("weft-live-files");
+    let (state, _) = app(&dir, "Avery").await;
+    let doc_id = create_document_impl(&state, "Plan".into()).expect("create");
+    live_go_impl(&state, doc_id, false).await.expect("go live");
+    let invite = |state: &AppState| {
+        let code = live_invite_impl(state, doc_id).expect("invite");
+        Invite::decode(&code.expect("live")).expect("decode")
+    };
+    let before = invite(&state);
+    state.live.close().await;
+    state.shutdown();
+    drop(state);
+
+    let live = dir.path().join("live");
+    for name in ["identity.key", "rooms.json"] {
+        // A folder in its place cannot be read as a file, on any system.
+        let (path, kept) = (live.join(name), live.join("kept"));
+        fs::rename(&path, &kept).expect("move away");
+        fs::create_dir(&path).expect("folder");
+        let (state, _) = app(&dir, "Avery").await;
+        assert!(live_go_impl(&state, doc_id, false).await.is_err(), "{name}");
+        state.shutdown();
+        drop(state);
+        assert!(path.is_dir(), "{name} was replaced");
+        fs::remove_dir(&path).expect("remove folder");
+        fs::rename(&kept, &path).expect("move back");
+    }
+
+    let (state, _) = app(&dir, "Avery").await;
+    live_go_impl(&state, doc_id, false)
+        .await
+        .expect("go live again");
+    let after = invite(&state);
+    assert_eq!(before.secret, after.secret);
+    assert_eq!(before.inviter.id, after.inviter.id);
+    state.live.close().await;
+    state.shutdown();
+    drop(state);
+
+    // Damaged for good: kept for a look, and live collaboration works again.
+    fs::write(live.join("rooms.json"), b"{ not json").expect("damage");
+    let (state, _) = app(&dir, "Avery").await;
+    live_go_impl(&state, doc_id, false).await.expect("go live");
+    assert_eq!(
+        fs::read(live.join("rooms.damaged.json")).expect("kept"),
+        b"{ not json"
+    );
+    state.live.close().await;
 }

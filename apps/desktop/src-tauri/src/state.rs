@@ -8,9 +8,7 @@ use weft_core::{
     DiffDigest, DocumentId, FsLocalStore, LocalProfile, PeerAddress, ProjectedTree, WeftError,
     WeftService, WorkspaceLock,
 };
-use weft_sync::{
-    format_endpoint, LanSyncClient, LanSyncServer, LanSyncServerHandle, MdnsDiscovery,
-};
+use weft_sync::{LanSyncClient, LanSyncServer, LanSyncServerHandle, MdnsDiscovery};
 
 use crate::live::{EventBridge, LiveHub, LiveOptions};
 use crate::saver::Saver;
@@ -38,7 +36,8 @@ pub struct WorkspaceSnapshot {
     /// Optional default `start_heads` frontier tracked per document (`WeftService::checkpoint_baselines`), hex-encoded.
     pub checkpoint_baseline_heads: Option<Vec<String>>,
     pub study_mode: StudyMode,
-    pub local_listen_addr: String,
+    /// Where peers reach LAN Sync here; `None` until something has been shared.
+    pub local_listen_addr: Option<String>,
     pub mdns_enabled: bool,
 }
 
@@ -56,12 +55,12 @@ pub struct DocumentView {
 pub struct AppState {
     pub service: Arc<Mutex<WeftService<FsLocalStore>>>,
     pub sync_client: LanSyncClient,
-    pub sync_server: Mutex<Option<LanSyncServerHandle>>,
+    /// The LAN Sync listener (see [`Self::listen`]).
+    listener: Mutex<Option<LanSyncServerHandle>>,
+    bind_addr: PeerAddress,
     pub mdns: Mutex<MdnsDiscovery>,
     pub active_doc_id: Mutex<Option<DocumentId>>,
     pub study_mode: Mutex<StudyMode>,
-    pub local_listen_addr: String,
-    listen_port: u16,
     runtime: Handle,
     pub saver: Arc<Saver>,
     /// Events for the webview (`weft://live`, `weft://sync-applied`, `weft://save-state`).
@@ -73,8 +72,8 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// Bootstraps `FsLocalStore`, `WeftService`, and `LanSyncServer` on `bind_addr`. Fails with
-    /// [`WeftError::WorkspaceInUse`] while another Weft has the workspace open.
+    /// Opens the workspace. Fails with [`WeftError::WorkspaceInUse`] while another Weft has it
+    /// open. LAN Sync will listen on `bind_addr`, once [`Self::listen`] is called.
     pub async fn bootstrap(
         workspace_dir: PathBuf,
         bind_addr: PeerAddress,
@@ -93,14 +92,6 @@ impl AppState {
         let store = FsLocalStore::new(workspace_dir.clone())?;
         let service = Arc::new(Mutex::new(WeftService::new(store)?));
         let events = Arc::new(EventBridge::default());
-        // The server reports finished inbound syncs so the webview refreshes (`FR-045`).
-        let server = LanSyncServer::bind(bind_addr, Arc::clone(&service))
-            .await?
-            .with_diagnostic_sink(Arc::clone(&events) as Arc<dyn weft_sync::SyncDiagnosticSink>);
-        let bound_addr = server.local_addr().clone();
-        let listen_port = bound_addr.port;
-        let local_listen_addr = format_endpoint(&bound_addr);
-        let server_handle = server.spawn();
         let runtime = Handle::current();
         let live = LiveHub::new(
             &workspace_dir,
@@ -115,12 +106,11 @@ impl AppState {
         Ok(Self {
             service,
             sync_client: LanSyncClient::new(DEFAULT_CONNECT_TIMEOUT_MS),
-            sync_server: Mutex::new(Some(server_handle)),
+            listener: Mutex::new(None),
+            bind_addr,
             mdns: Mutex::new(MdnsDiscovery::new_disabled()),
             active_doc_id: Mutex::new(None),
             study_mode: Mutex::new(StudyMode::Review),
-            local_listen_addr,
-            listen_port,
             runtime,
             saver,
             events,
@@ -135,9 +125,32 @@ impl AppState {
         WeftService::lock_shared(&self.service)
     }
 
-    /// Returns the bound TCP listening port for LAN sync and mDNS advertisement.
-    pub fn listen_port(&self) -> u16 {
-        self.listen_port
+    /// Opens the LAN Sync listener if it is not open yet, and returns its address.
+    ///
+    /// Called when a document is first shared or this computer first made discoverable. Before
+    /// that Weft has nothing to offer the network, so it does not listen, and Windows does not
+    /// ask about its firewall. It then stays open until Weft closes: others were given its port.
+    pub fn listen(&self) -> Result<PeerAddress, WeftError> {
+        let mut listener = lock(&self.listener);
+        if let Some(open) = &*listener {
+            return Ok(open.local_addr().clone());
+        }
+        let _in_runtime = self.runtime.enter();
+        // The sink hears about finished inbound syncs, so that the webview refreshes (`FR-045`).
+        let server = LanSyncServer::listen(self.bind_addr.clone(), Arc::clone(&self.service))?
+            .with_diagnostic_sink(
+                Arc::clone(&self.events) as Arc<dyn weft_sync::SyncDiagnosticSink>
+            );
+        let addr = server.local_addr().clone();
+        *listener = Some(server.spawn());
+        Ok(addr)
+    }
+
+    /// Where [`Self::listen`] listens, if it does.
+    pub fn listen_addr(&self) -> Option<PeerAddress> {
+        lock(&self.listener)
+            .as_ref()
+            .map(|open| open.local_addr().clone())
     }
 
     /// Typing in `doc_id`: saved once it pauses (`FR-011`). A live document is also committed and
@@ -165,12 +178,16 @@ impl AppState {
         if let Ok(mut mdns) = self.mdns.lock() {
             mdns.shutdown();
         }
-        if let Ok(mut server) = self.sync_server.lock() {
-            if let Some(mut handle) = server.take() {
-                handle.shutdown();
-            }
+        if let Some(mut open) = lock(&self.listener).take() {
+            open.shutdown();
         }
     }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 impl Drop for AppState {

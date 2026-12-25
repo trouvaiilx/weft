@@ -15,7 +15,7 @@ use weft_core::{
 use weft_sync::live::{ActivityKind, Invite, LiveStart, PeerPresence, PresenceUpdate, RoomStatus};
 use weft_sync::{format_endpoint, DiscoveredPeer, MdnsDiscovery};
 
-use crate::error::{live_error, parse_heads_hex, IpcError};
+use crate::error::{listen_error, live_error, parse_heads_hex, IpcError};
 use crate::state::{AppState, DocumentView, StudyMode, WorkspaceSnapshot};
 
 /// Far beyond any real document (2,000 sections with 10,000 edits take under 2 MB), and small
@@ -111,7 +111,7 @@ pub fn get_workspace_snapshot_impl(state: &AppState) -> Result<WorkspaceSnapshot
         review_digest,
         checkpoint_baseline_heads,
         study_mode,
-        local_listen_addr: state.local_listen_addr.clone(),
+        local_listen_addr: state.listen_addr().as_ref().map(format_endpoint),
         mdns_enabled,
     })
 }
@@ -382,13 +382,11 @@ pub fn set_doc_shared_impl(
     doc_id: DocumentId,
     shared: bool,
 ) -> Result<(), IpcError> {
-    {
-        let mut svc = state.service();
-        svc.set_doc_shared(doc_id, shared)?;
-    }
     if shared {
+        state.listen().map_err(listen_error)?;
         state.saver.save(doc_id);
     }
+    state.service().set_doc_shared(doc_id, shared)?;
     Ok(())
 }
 
@@ -421,7 +419,8 @@ pub fn toggle_mdns_impl(state: &AppState, enabled: bool) -> Result<bool, IpcErro
         return Ok(true);
     }
 
-    let discovery = MdnsDiscovery::new_enabled(&instance_name, state.listen_port())?;
+    let port = state.listen().map_err(listen_error)?.port;
+    let discovery = MdnsDiscovery::new_enabled(&instance_name, port)?;
     let is_active = discovery.is_enabled();
     let mut mdns = state
         .mdns

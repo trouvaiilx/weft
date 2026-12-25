@@ -426,7 +426,7 @@ fn read_last_seen_map(
 /// 5. Explicit `drop(file)` before rename (mandatory on Windows NTFS)
 /// 6. `std::fs::rename` with bounded Windows retry loop on transient `PermissionDenied`
 /// 7. `#[cfg(unix)]` parent directory `sync_all()`
-fn atomic_write(operation: &str, final_path: &Path, payload: &[u8]) -> Result<(), WeftError> {
+pub fn atomic_write(operation: &str, final_path: &Path, payload: &[u8]) -> Result<(), WeftError> {
     let parent = final_path
         .parent()
         .ok_or_else(|| persistence_err(operation, "target path has no parent directory"))?;

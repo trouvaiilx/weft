@@ -1,11 +1,11 @@
 //! WebSocket-over-TCP LAN synchronization server and lifecycle handle.
 
-use std::io;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Semaphore;
 use tokio_tungstenite::accept_hdr_async_with_config;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::http;
@@ -22,6 +22,12 @@ use crate::session::{
     close_ws_bounded, recv_initial_control_frame, redacted_error_summary,
     run_half_duplex_sync_loop, send_control_frame,
 };
+
+/// Connections served at once. A catalog or a sync is over in moments, so a whole team stays far
+/// below this, while someone holding connections open cannot use up this computer's memory.
+const MAX_CONNECTIONS: usize = 32;
+/// How long to wait after a connection could not be accepted.
+const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 
 /// Incoming LAN WebSocket listener paired with shared `WeftService` access (`Component-Design.md` §3).
 pub struct LanSyncServer<S: LocalStore + 'static> {
@@ -69,14 +75,26 @@ impl Drop for LanSyncServerHandle {
 }
 
 impl<S: LocalStore + 'static> LanSyncServer<S> {
-    /// Binds a TCP listener for incoming WebSocket sync connections on `addr`.
+    /// As [`Self::listen`], for callers that are async already.
     pub async fn bind(
         addr: PeerAddress,
         service: Arc<Mutex<WeftService<S>>>,
     ) -> Result<Self, WeftError> {
+        Self::listen(addr, service)
+    }
+
+    /// Binds a TCP listener for incoming WebSocket sync connections on `addr`, an IP address.
+    /// Call it inside a Tokio runtime.
+    pub fn listen(
+        addr: PeerAddress,
+        service: Arc<Mutex<WeftService<S>>>,
+    ) -> Result<Self, WeftError> {
         let bare_host = strip_ipv6_brackets(&addr.host);
-        let listener = TcpListener::bind((bare_host, addr.port))
-            .await
+        let listener = std::net::TcpListener::bind((bare_host, addr.port))
+            .and_then(|listener| {
+                listener.set_nonblocking(true)?;
+                TcpListener::from_std(listener)
+            })
             .map_err(|err| WeftError::PersistenceError {
                 operation: "lan_sync_bind".to_string(),
                 detail: err.to_string(),
@@ -125,7 +143,7 @@ impl<S: LocalStore + 'static> LanSyncServer<S> {
         &self.bound_addr
     }
 
-    /// Runs the WebSocket accept loop indefinitely until a fatal listener error occurs.
+    /// Runs the WebSocket accept loop for as long as the listener lives.
     pub async fn run_accept_loop(&self) -> Result<(), WeftError> {
         let (_tx, rx) = tokio::sync::oneshot::channel::<()>();
         self.run_accept_loop_until(rx).await
@@ -156,14 +174,17 @@ impl<S: LocalStore + 'static> LanSyncServer<S> {
                 endpoint: listen_endpoint.clone(),
             });
 
-        let result = loop {
+        let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
+        loop {
             tokio::select! {
-                _ = &mut shutdown_rx => {
-                    break Ok(());
-                }
+                _ = &mut shutdown_rx => break,
                 accept_res = self.listener.accept() => {
                     match accept_res {
                         Ok((stream, remote_addr)) => {
+                            // Dropping the stream closes it.
+                            let Ok(slot) = Arc::clone(&slots).try_acquire_owned() else {
+                                continue;
+                            };
                             let _ = stream.set_nodelay(true);
                             let service = Arc::clone(&self.service);
                             let sink = Arc::clone(&self.diagnostic_sink);
@@ -179,36 +200,23 @@ impl<S: LocalStore + 'static> LanSyncServer<S> {
                                     sink,
                                 )
                                 .await;
+                                drop(slot);
                             });
                         }
-                        Err(err) if is_transient_accept_error(&err) => continue,
-                        Err(err) => {
-                            break Err(WeftError::PersistenceError {
-                                operation: "lan_sync_accept".to_string(),
-                                detail: err.to_string(),
-                            });
-                        }
+                        // One that went away before it was accepted, or too many open files here.
+                        // The second lasts a while, and must not end LAN Sync for good.
+                        Err(_) => tokio::time::sleep(ACCEPT_RETRY).await,
                     }
                 }
             }
-        };
+        }
 
         self.diagnostic_sink
             .emit(SyncDiagnosticEvent::ServerStopped {
                 endpoint: listen_endpoint,
             });
-        result
+        Ok(())
     }
-}
-
-fn is_transient_accept_error(err: &io::Error) -> bool {
-    matches!(
-        err.kind(),
-        io::ErrorKind::ConnectionReset
-            | io::ErrorKind::ConnectionAborted
-            | io::ErrorKind::Interrupted
-            | io::ErrorKind::WouldBlock
-    )
 }
 
 async fn handle_connection<S: LocalStore + 'static>(
@@ -225,22 +233,28 @@ async fn handle_connection<S: LocalStore + 'static>(
     });
     let ws_config = build_ws_config(max_message_bytes);
 
-    let path_validator =
+    let check_request =
         |request: &Request, response: Response| -> Result<Response, ErrorResponse> {
-            if request.uri().path() == WS_PATH {
-                Ok(response)
+            let refuse = |status: http::StatusCode| {
+                let mut refusal =
+                    http::Response::new(status.canonical_reason().map(ToString::to_string));
+                *refusal.status_mut() = status;
+                Err(refusal)
+            };
+            // A web page may open a WebSocket to any address, this computer's included. The
+            // browser then says which page it was, and Weft itself never does.
+            if request.headers().contains_key(http::header::ORIGIN) {
+                refuse(http::StatusCode::FORBIDDEN)
+            } else if request.uri().path() != WS_PATH {
+                refuse(http::StatusCode::NOT_FOUND)
             } else {
-                let err_resp = http::Response::builder()
-                    .status(http::StatusCode::NOT_FOUND)
-                    .body(Some("Not Found".to_string()))
-                    .unwrap_or_else(|_| http::Response::new(Some("Not Found".to_string())));
-                Err(err_resp)
+                Ok(response)
             }
         };
 
     let mut ws = match tokio::time::timeout(
         io_timeout,
-        accept_hdr_async_with_config(stream, path_validator, Some(ws_config)),
+        accept_hdr_async_with_config(stream, check_request, Some(ws_config)),
     )
     .await
     {
