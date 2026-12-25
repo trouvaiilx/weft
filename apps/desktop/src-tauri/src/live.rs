@@ -9,13 +9,13 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use serde::Serialize;
 use tokio::runtime::Handle;
+use weft_core::fs_store::atomic_write;
 use weft_core::{DocumentId, FsLocalStore, WeftError, WeftService};
 use weft_sync::live::{
     generate_secret_key, LiveConfig, LiveEvent, LiveEventSink, LiveNode, LiveRelay, RoomRecord,
@@ -163,6 +163,7 @@ impl LiveHub {
             return Ok(node);
         }
         let secret_key = self.load_or_create_key()?;
+        let records = self.load_records()?;
         let port_path = self.dir.join(PORT_FILE);
         let port = fs::read_to_string(&port_path)
             .ok()
@@ -182,9 +183,9 @@ impl LiveHub {
             .await?,
         );
         // Every saved session, live or stopped, so going live again finds its code and people.
-        node.remember(self.load_records());
+        node.remember(records);
         if let Some(bound) = node.bound_port().filter(|p| *p != port) {
-            let _ = write_atomic(&port_path, bound.to_string().as_bytes());
+            let _ = atomic_write("live_port", &port_path, bound.to_string().as_bytes());
         }
         if let Ok(mut slot) = self.node.lock() {
             *slot = Some(Arc::clone(&node));
@@ -243,7 +244,9 @@ impl LiveHub {
             return;
         }
         // Not started in this run: the saved sessions are all there is.
-        let mut records = self.load_records();
+        let Ok(mut records) = self.load_records() else {
+            return;
+        };
         let before = records.len();
         records.retain(|r| r.doc_id != doc_id);
         if records.len() != before {
@@ -253,7 +256,9 @@ impl LiveHub {
 
     /// Resumes the documents that were live when Weft last closed.
     pub async fn resume_saved(&self) {
-        let mut records = self.load_records();
+        let Ok(mut records) = self.load_records() else {
+            return;
+        };
         records.retain(|r| r.live);
         if records.is_empty() {
             return;
@@ -282,15 +287,22 @@ impl LiveHub {
 
     fn write_records(&self, records: &[RoomRecord]) {
         if let Ok(json) = serde_json::to_vec_pretty(records) {
-            let _ = write_atomic(&self.dir.join(ROOMS_FILE), &json);
+            let _ = atomic_write("live_rooms", &self.dir.join(ROOMS_FILE), &json);
         }
     }
 
-    fn load_records(&self) -> Vec<RoomRecord> {
-        fs::read(self.dir.join(ROOMS_FILE))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+    /// The saved sessions. A file that cannot be read now is an error, not an empty list: the
+    /// next save would replace it, and with it the codes people were given. A damaged one is
+    /// kept beside the new one.
+    fn load_records(&self) -> Result<Vec<RoomRecord>, WeftError> {
+        let path = self.dir.join(ROOMS_FILE);
+        let Some(bytes) = read_if_present("live_rooms", &path)? else {
+            return Ok(Vec::new());
+        };
+        Ok(serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+            let _ = fs::rename(&path, path.with_extension("damaged.json"));
+            Vec::new()
+        }))
     }
 
     /// App exit: remember the rooms, then take them off live (pending edits are written).
@@ -318,30 +330,24 @@ impl LiveHub {
     /// invites it made, survive restarts.
     fn load_or_create_key(&self) -> Result<[u8; 32], WeftError> {
         let path = self.dir.join(IDENTITY_FILE);
-        if let Ok(bytes) = fs::read(&path) {
+        if let Some(bytes) = read_if_present("live_identity", &path)? {
             if let Ok(key) = <[u8; 32]>::try_from(bytes.as_slice()) {
                 return Ok(key);
             }
         }
         let key = generate_secret_key();
-        write_atomic(&path, &key).map_err(|e| WeftError::PersistenceError {
-            operation: "live_identity".into(),
-            detail: e.kind().to_string(),
-        })?;
+        atomic_write("live_identity", &path, &key)?;
         Ok(key)
     }
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let dir = path
-        .parent()
-        .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
-    fs::create_dir_all(dir)?;
-    let tmp = path.with_extension("tmp");
-    {
-        let mut file = fs::File::create(&tmp)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
+fn read_if_present(operation: &str, path: &Path) -> Result<Option<Vec<u8>>, WeftError> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(WeftError::PersistenceError {
+            operation: operation.into(),
+            detail: err.kind().to_string(),
+        }),
     }
-    fs::rename(&tmp, path)
 }

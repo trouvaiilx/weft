@@ -457,7 +457,8 @@ export interface SettingsDialogProps {
   onChangeStudyMode: (mode: StudyMode) => Promise<void>;
   localProfile: LocalProfile | null;
   onUpdateDisplayName: (displayName: string) => Promise<void>;
-  localListenAddr: string;
+  /** Null until something has been shared. */
+  localListenAddr: string | null;
   onOpenLanSync: () => void;
 }
 
@@ -592,6 +593,7 @@ export function SettingsDialog({
   }
 
   async function handleCopyAddr() {
+    if (!localListenAddr) return;
     try {
       await navigator.clipboard.writeText(localListenAddr);
       setCopiedAddr(true);
@@ -853,29 +855,35 @@ export function SettingsDialog({
             key={id}
             id={id}
             label={meta.label}
-            description="Peers connect to this address"
+            description={
+              localListenAddr
+                ? "Peers connect to this address"
+                : "Opens when you first share a document"
+            }
           >
-            <div className="settings-endpoint">
-              <code className="settings-code mono-tabular">{localListenAddr}</code>
-              <button
-                type="button"
-                className="btn btn-sm"
-                aria-label="Copy listen address"
-                onClick={() => void handleCopyAddr()}
-              >
-                {copiedAddr ? (
-                  <>
-                    <Check size={14} aria-hidden="true" />
-                    <span>Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy size={14} aria-hidden="true" />
-                    <span>Copy</span>
-                  </>
-                )}
-              </button>
-            </div>
+            {localListenAddr && (
+              <div className="settings-endpoint">
+                <code className="settings-code mono-tabular">{localListenAddr}</code>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  aria-label="Copy listen address"
+                  onClick={() => void handleCopyAddr()}
+                >
+                  {copiedAddr ? (
+                    <>
+                      <Check size={14} aria-hidden="true" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy size={14} aria-hidden="true" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
           </SettingRow>
         );
       case "lan-sync":

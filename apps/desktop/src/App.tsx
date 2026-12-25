@@ -1454,7 +1454,7 @@ export function App() {
             onChangeStudyMode={handleChangeStudyMode}
             localProfile={snapshot?.local_profile ?? null}
             onUpdateDisplayName={handleSaveProfile}
-            localListenAddr={snapshot?.local_listen_addr ?? "0.0.0.0:0"}
+            localListenAddr={snapshot?.local_listen_addr ?? null}
             onOpenLanSync={handleOpenLanSyncFromSettings}
           />
         )}
@@ -1620,7 +1620,7 @@ export function App() {
           <LanSyncModal
             onClose={() => setLanSyncOpen(false)}
             documents={documents}
-            localListenAddr={snapshot?.local_listen_addr ?? "0.0.0.0:0"}
+            localListenAddr={snapshot?.local_listen_addr ?? null}
             mdnsEnabled={snapshot?.mdns_enabled ?? false}
             onWorkspaceChanged={() => refreshWorkspace()}
             onOpenDocument={async (docId) => {

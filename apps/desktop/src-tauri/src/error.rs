@@ -267,6 +267,15 @@ fn safe_invalid_operation_message(raw: &str) -> &'static str {
     }
 }
 
+/// Maps a failure to open the LAN Sync listener.
+pub fn listen_error(_: WeftError) -> IpcError {
+    IpcError {
+        code: "ListenFailed".to_string(),
+        message: "This computer did not let Weft open a port for LAN Sync.".to_string(),
+        recoverable: true,
+    }
+}
+
 /// Maps a live-collaboration failure to a message about people and invites rather than LAN
 /// addresses (Stage 6f, `FR-038`); nothing in it quotes the invite or an address.
 pub fn live_error(err: WeftError) -> IpcError {

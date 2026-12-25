@@ -29,7 +29,8 @@ export const PEER_REFRESH_MS = 2_000;
 interface LanSyncModalProps {
   onClose: () => void;
   documents: DocumentSummary[];
-  localListenAddr: string;
+  /** Null until something has been shared. */
+  localListenAddr: string | null;
   mdnsEnabled: boolean;
   onWorkspaceChanged: () => Promise<void>;
   onOpenDocument?: (docId: DocumentId) => Promise<void>;
@@ -285,6 +286,7 @@ export function LanSyncModal({
   }, [mdnsActive, loadDiscoveredPeers, pollDiscoveredPeers]);
 
   async function handleCopyListenAddr() {
+    if (!localListenAddr) return;
     try {
       await navigator.clipboard.writeText(localListenAddr);
       if (mountedRef.current) {
@@ -558,21 +560,23 @@ export function LanSyncModal({
           <section className="lan-section" aria-label="Local sharing">
             <div className="lan-section-head">
               <h3 className="lan-section-title">Share from this device</h3>
-              <div className="lan-endpoint-pill">
-                <code className="mono-tabular">{localListenAddr}</code>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label="Copy local listen endpoint"
-                  onClick={() => void handleCopyListenAddr()}
-                >
-                  {copiedAddr ? (
-                    <Check size={14} aria-hidden="true" />
-                  ) : (
-                    <Copy size={14} aria-hidden="true" />
-                  )}
-                </button>
-              </div>
+              {localListenAddr && (
+                <div className="lan-endpoint-pill">
+                  <code className="mono-tabular">{localListenAddr}</code>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label="Copy local listen endpoint"
+                    onClick={() => void handleCopyListenAddr()}
+                  >
+                    {copiedAddr ? (
+                      <Check size={14} aria-hidden="true" />
+                    ) : (
+                      <Copy size={14} aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+              )}
             </div>
 
             {documents.length === 0 ? (
