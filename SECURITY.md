@@ -8,10 +8,9 @@ Only the latest release gets fixes. Weft looks for a newer version once a day an
 
 Please don't describe a security problem in a public issue.
 
-- Use **Report a vulnerability** on the repository's [Security tab](https://github.com/trouvaiilx/weft/security).
-- If that button is not there, [open an issue](https://github.com/trouvaiilx/weft/issues/new) that says only that you have a security report. A maintainer will reply with a private way to send it.
+[Report it privately](https://github.com/trouvaiilx/weft/security/advisories/new) on GitHub instead. Only the people who look after Weft can read it.
 
-Say which version you have (**Settings → About**), what an attacker can do, and how to see it happen. This is a student project without a guaranteed response time, but reports are read.
+Say which version you have (**Settings → About**), what an attacker can do, and how to see it happen. Weft is made by a few people without a guaranteed response time, but reports are read.
 
 ## What to expect from Weft
 

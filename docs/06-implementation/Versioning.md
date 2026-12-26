@@ -2,7 +2,7 @@
 title: Versioning
 status: Active
 created: 2026-12-23
-updated: 2026-12-25
+updated: 2026-12-26
 tags:
   - weft
   - versioning
@@ -60,7 +60,7 @@ These say whether two copies of Weft can read each other. Each has its own numbe
 2. Give the version a dated heading in `CHANGELOG.md` and say what changed for the people who use Weft.
 3. Update the number at the top of this note and the table below.
 4. Run the gates in [[Definition-of-Done]] and open the pull request.
-5. After it is merged, the user tags the merge commit on `main` as `v` and the version, for example `v0.4.0`. The tag makes GitHub build a draft release ([[Releasing]]).
+5. After it is merged, tag the merge commit on `main` as `v` and the version, for example `v0.4.0`. The tag makes GitHub build a draft release ([[Releasing]]).
 
 Stage 7 evidence names the frozen baseline commit ([[Development-Log]] §9), not the version: a version can cover several commits.
 
@@ -72,4 +72,4 @@ Stage 7 evidence names the frozen baseline commit ([[Development-Log]] §9), not
 | `0.2.0` | The interface overhaul, split view, home page, change marks, one version for the codebase, and a licence. File format and protocols are those of `0.1.0`. |
 | `0.3.0` | Clashing edits in the review: words several people changed at once, with a choice between their versions. File format and protocols are those of `0.1.0`. |
 | `0.3.1` | The production-readiness fixes ([[Production-Readiness]]): one Weft per workspace, saves that report failure, damaged data contained, a narrower network surface. File format and protocols are those of `0.1.0`. |
-| `0.4.0` | The first version that can be installed: a logo, packages for each system and processor, opening `.weft` files from the file manager, updates. File format and protocols are those of `0.1.0`; the folder with the documents now says which format it has. |
+| `0.4.0` | The first version that can be installed, and the first with a tag and a release: a logo, packages for each system and processor, opening `.weft` files from the file manager, updates. File format and protocols are those of `0.1.0`; the folder with the documents now says which format it has. |
