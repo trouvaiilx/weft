@@ -71,6 +71,10 @@ pub enum WeftError {
     #[error("the workspace is open in another Weft")]
     WorkspaceInUse,
 
+    /// A newer Weft changed how the workspace is kept, and this one would damage it.
+    #[error("a newer Weft keeps these documents in a way this one does not know")]
+    WorkspaceTooNew,
+
     /// Portable `.weft` archive JSON or payload validation error (`FR-031`).
     #[error("archive decode error: {0}")]
     ArchiveDecodeError(String),

@@ -537,6 +537,66 @@ On `production-readiness`, cut from `main` at `8d1246f`; not pushed. The user as
 
 **Baseline:** unchanged, `55b2468`.
 
+### 8.17 Logo, Packages and Updates (`2026-12-25`)
+
+On `packaging`, cut from `production-readiness`; not pushed. The user chose the logo "One Thread" from three, and asked for every processor of each system, without paid certificates. How it works is in [[Packaging]] and [[Releasing]]; [[Installing-Weft]] is for the people who use it.
+
+| Commit | Scope |
+|---|---|
+| `edb921a` | **The mark,** as app icon, `.weft` file icon and in the first-run dialog and About. |
+| `88fde7d` | **Opening `.weft` files** from the file manager (`FR-056`). |
+| `df62f26` | **Packages** for Windows, macOS and Linux, the licences of all libraries, and a format number for the workspace (`FR-055`). |
+| `36fe327` | **A fix:** the review panel scrolled sideways where scrollbars take room, as on Linux. |
+| `7a645c5`, `1aa20c5` | **Updates** (`FR-057`). |
+| `77572db` | **The release workflow,** the scripts that build and try the packages, and the checks on macOS, Linux and the libraries. |
+| `0a22e4f` | **A fix:** fast typing could double or lose letters (`FR-044`). |
+| `99e1d57` | **A fix:** Weft says so when its window cannot be opened. |
+
+**Decided while building.**
+
+- *Weft never takes `.weft` files from another program.* Tauri's own setting does on Windows, so the installer has its own lines for it.
+- *A document that is here already is opened, not merged.* A backup merged into its own document would bring back deleted text.
+- *The signature holds the version.* Otherwise whoever controls the release page could offer an old Weft with a known fault as a new one.
+- *The key is only in the job that signs.* Building runs the code of several hundred libraries, so the jobs that build have neither the key nor the right to write.
+- *A release starts as a draft.* A person publishes it, after trying it.
+
+**Faults found by trying it, not by a test.**
+
+- **Fast typing could double and lose letters,** and take out a collaborator's words. After a save the queue forgot what it had sent, while the editor went on from the older text until the next redraw; a key pressed in between was merged against that. On a fast PC the gap is a few milliseconds. It showed when a script typed into the app on Linux: `typed` had become `ttytyptypetyped`. In the code since live editing (`7669ccf`), so also in `55b2468`. `TEST-080` presses keys in every such gap. In the app itself, before and after the fix, the same sentence was typed at 7 to 9 speeds: before, some speeds went wrong on Linux and on Windows (up to 35 ms between keys on Linux); after, every one was exact, in two rounds on Linux and four on Windows.
+- When the window could not be made, Weft just did not appear, because Tauri panics there. Found by starting a copy whose WebView2 was still held by an earlier one.
+- Weft on Linux installed an update and then stayed open, still the old version: closing the documents is not allowed on the threads that commands run on. Found by updating an AppImage (`1aa20c5`).
+- After an update Weft opened the file of its first start again and said that it was here already.
+- The box "Delete the application data" of Tauri's uninstaller means every document. It says so now and asks once more.
+- Debian's packages did not ask for `ca-certificates`, without which Weft cannot reach GitHub.
+- Debian 12 cannot install one tool for a second processor, which the 32-bit builds need in name only.
+
+**What was tried (`2026-12-25`).**
+
+| | Built | Installed, opened a document, removed | Updated itself |
+|---|---|---|---|
+| Windows x64 | yes | yes, on Windows 11 | yes |
+| Windows x86 | yes | yes, on 64-bit Windows 11 | no |
+| Windows ARM64 | yes, on GitHub | yes, on GitHub: Windows 11 | no |
+| macOS, both processors | yes, on GitHub | the first try found the fault below | no |
+| Linux x64 | yes | yes: Debian 12, Ubuntu 24.04, Fedora | yes, the AppImage |
+| Linux x86 | yes | yes: Debian 12 | leads to the download page |
+| Linux ARMv7, RISC-V | yes | installed with all it needs, not started: this computer only imitates them | leads to the download page |
+| Linux ARM64 | yes, on GitHub | yes, on GitHub: Ubuntu 24.04, Fedora | no |
+
+What says *no* is built and tried by `release.yml` on GitHub's own Macs and ARM computers, from the first pull request on (PR #16, `2026-12-26`). The Linux tests were in containers with a virtual screen, not on a desktop. A real installed Weft was offered, in turn: no release, a broken answer, no file for this computer, the same version, an older one, a missing file, one that broke off, a changed one, one with another key, one signed without a version, and one that said to be a newer version than its signature. It refused all of them and went on.
+
+**Gates (`2026-12-25`, `Confirmed`):** `cargo fmt` and `cargo clippy --workspace --all-targets -D warnings` clean; 256 Rust tests and 259 interface tests pass; type check and build of the interface pass; `weft-core` has no Tauri, network or async library; the licence list is current; `actionlint` and `pnpm audit` find nothing. Both fixes at the end were tried on Windows x64, and the typing fix also on Linux x64. The packages of the other processors were built before them.
+
+**The first runs on GitHub (`2026-12-26`)** built every package, tried all but those of macOS with success, and found five things that Windows on one computer could not show:
+
+- **Weft did not start on macOS:** it said that a window `main` already exists. `99e1d57` has Weft open its window itself, but `tauri.macos.conf.json` replaces the whole list of windows, and there Tauri still opened it too. The same settings in a Windows build give the same error, and none after the fix. Weft now also leaves a window alone that Tauri has opened, and `TEST-081` compares the files.
+- A bare `file:` address is the topmost folder on Linux and macOS, and Weft tried to open it (`d1978c2`).
+- PowerShell keeps a `--` for itself, so the Windows builds were refused an argument. It is quoted now.
+- `cargo-about` installs nothing without its feature `cli`, and calls that a success.
+- The 32-bit test has no network on GitHub's newest Ubuntu: its Docker 29.4.2 blocks the call that 32-bit programs make for it (`actions/runner-images#14790`). It runs on Ubuntu 24.04 until that is fixed. The script also went on without a list of packages and called them broken; it stops there now and says why. The same package passes on this computer.
+
+**Baseline:** unchanged, `55b2468`.
+
 ---
 
 ## 9. Pending Work Beyond Stage 6d (Stage 7)

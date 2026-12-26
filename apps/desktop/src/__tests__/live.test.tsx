@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
+  BodyBlock,
   DiffDigest,
   DocumentSummary,
   LiveEvent,
@@ -62,7 +63,7 @@ import {
 } from "../live/liveStore";
 import { SEND_GAP_MS, TYPING_MS, localPresence } from "../live/presence";
 import { plainOffsetToPos, plainToDoc, posToPlainOffset } from "../plainBody";
-import { plainBlocks } from "../richText";
+import { plainBlocks, plainText } from "../richText";
 import { bodyEditorOf, bodyText, setBodyText } from "../test/bodyEditor";
 import { getSchema } from "@tiptap/core";
 import { bodyExtensions } from "../bodySchema";
@@ -730,5 +731,106 @@ describe("the app, live", () => {
       });
     }
     expect(liveStore.get().notices).toHaveLength(3);
+  });
+});
+
+/**
+ * TEST-080: typing at any moment around a save and around a collaborator's change (`FR-044`).
+ * React redraws some time after either; a key pressed in between must neither be saved twice nor
+ * take the other person's words out.
+ */
+describe("typing between a change and the redraw that follows it", () => {
+  /** What turned `from` into `to`: where, how much went, and what came. */
+  function change(from: string, to: string): [number, number, string] {
+    let start = 0;
+    while (start < from.length && start < to.length && from[start] === to[start]) start += 1;
+    let end = 0;
+    while (
+      end < Math.min(from.length, to.length) - start &&
+      from[from.length - 1 - end] === to[to.length - 1 - end]
+    ) {
+      end += 1;
+    }
+    return [start, from.length - start - end, to.slice(start, to.length - end)];
+  }
+
+  /** weft-core in small: it holds the body, and merges each save against what that was based on. */
+  function installCore(slowest: number) {
+    const app = installApp({ live: true });
+    let held = "Pizza for 40";
+    const hold = (body: string) => {
+      held = body;
+      app.setRemote(body);
+    };
+    const others = invokeMock.getMockImplementation()!;
+    const answer = async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd !== "edit_node_body_blocks") return others(cmd, args);
+      const mine = plainText(args?.blocks as BodyBlock[]);
+      const base = plainText(args?.base as BodyBlock[]);
+      const [at, gone, text] = change(base, mine);
+      const [theirAt, theirGone, theirText] = change(base, held);
+      const place = theirAt <= at ? at + theirText.length - theirGone : at;
+      hold(held.slice(0, place) + text + held.slice(place + gone));
+      return held === mine ? null : plainBlocks(held);
+    };
+    // Commands are carried out in the order they were given; answers take their time.
+    let calls = 0;
+    invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      const answered = answer(cmd, args);
+      for (let i = calls++ % (slowest + 1); i > 0; i--) await turn();
+      return answered;
+    });
+    return { held: () => held, hold };
+  }
+
+  /** Lets React do one more piece of its work. */
+  const turn = () =>
+    new Promise<void>((resolve) => {
+      (globalThis as unknown as { setImmediate: (run: () => void) => void }).setImmediate(resolve);
+    });
+  const GAPS = [0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 5, 5, 6, 7, 8, 1, 2, 3, 0, 1, 2, 3, 4];
+
+  async function type(beforeEachKey: (index: number) => void) {
+    const element = await screen.findByRole("textbox", { name: "Node content" });
+    await waitFor(() => expect(listeners.has("weft://live")).toBe(true));
+    const { view } = bodyEditorOf(element);
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      for (const [index, gap] of GAPS.entries()) {
+        beforeEachKey(index);
+        for (let i = 0; i < gap; i++) await turn();
+        view.dispatch(view.state.tr.insertText(LETTERS[index], view.state.doc.content.size - 1));
+      }
+      for (let i = 0; i < 40; i++) await turn();
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    return element;
+  }
+  const LETTERS = "abcdefghijklmnopqrstuvwxyz";
+
+  it.each([0, 1, 3, 6])("saves every key once, with answers up to %i turns late", async (slowest) => {
+    const core = installCore(slowest);
+    render(<App />);
+    await openFromHome();
+    const element = await type(() => {});
+    expect(core.held()).toBe(`Pizza for 40${LETTERS}`);
+    await waitFor(() => expect(bodyText(element)).toBe(core.held()));
+  });
+
+  it.each([0, 1, 3, 6])("keeps what a collaborator writes meanwhile, up to %i turns late", async (slowest) => {
+    const core = installCore(slowest);
+    render(<App />);
+    await openFromHome();
+    const element = await type((index) => {
+      core.hold(`${index % 10}${core.held()}`);
+      listeners.get("weft://live")!({
+        payload: { type: "doc_changed", doc_id: DOC, heads: [`h-${index}`] } satisfies LiveEvent,
+      });
+    });
+    const theirs = [...GAPS.keys()].map((index) => index % 10).reverse().join("");
+    expect(core.held()).toBe(`${theirs}Pizza for 40${LETTERS}`);
+    await waitFor(() => expect(bodyText(element)).toBe(core.held()));
   });
 });

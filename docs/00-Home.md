@@ -80,6 +80,9 @@ related:
   - "[[Development-Log]]"
   - "[[Known-Limitations]]"
   - "[[Versioning]]"
+  - "[[Packaging]]"
+  - "[[Releasing]]"
+  - "[[Installing-Weft]]"
   - "[[Production-Readiness]]"
   - "[[ADR-0011-Live-Collaboration-over-iroh]]"
   - "[[ADR-0012-Split-View-Panes]]"
@@ -127,12 +130,12 @@ related:
 | Note | Purpose | Status |
 |---|---|---|
 | [[Requirements-Overview]] | Taxonomy, MoSCoW rules, release tiers (`MVP` vs. `Evaluation / Extended`), epistemic governance, and `Out of scope` exclusions | `Proposed` |
-| [[Functional-Requirements]] | 54 atomic testable functional requirements (`FR-001`..`FR-054`; 10 `Approved`, 44 `Proposed`; 27 `Must`, 23 `Should`, 4 `Could`; `FR-033`/`FR-034` added in Stage 6d, `FR-035`/`FR-036` in Stage 6e, `FR-037`..`FR-046` in Stage 6f, `FR-047`..`FR-052` with the interface overhaul, `FR-053`/`FR-054` on `2026-12-23`) | `Proposed` |
+| [[Functional-Requirements]] | 57 atomic testable functional requirements (`FR-001`..`FR-057`; 10 `Approved`, 47 `Proposed`; 27 `Must`, 26 `Should`, 4 `Could`; `FR-033`/`FR-034` added in Stage 6d, `FR-035`/`FR-036` in Stage 6e, `FR-037`..`FR-046` in Stage 6f, `FR-047`..`FR-052` with the interface overhaul, `FR-053`/`FR-054` on `2026-12-23`, `FR-055`..`FR-057` on `2026-12-25`) | `Proposed` |
 | [[Non-Functional-Requirements]] | 15 verifiable quality attributes (`NFR-001`..`NFR-015`; 4 `Approved`, 11 `Proposed`; 9 `Must`, 6 `Should`; `NFR-013`..`NFR-015` added in Stage 6f) | `Proposed` |
-| [[Acceptance-Criteria]] | 72 `Given / When / Then` observable pass/fail criteria (`AC-001`..`AC-072`) verifying `FR-001`..`FR-054` and `NFR-001`..`NFR-015` | `Proposed` |
-| [[Use-Case-Catalogue]] | 55 distinct actor-goal use cases (`UC-001`..`UC-055`; 5 `Approved`, 50 `Proposed`) across 10 domains with all 12 fields | `Proposed` |
-| [[Use-Case-Diagram]] | Obsidian Mermaid system-boundary diagram (`ACT-1`..`ACT-5`, `UC-001`..`UC-055`), `includes`/`extends` graph, and UML limitation note | `Proposed` |
-| [[Requirements-Traceability-Matrix]] | End-to-end `OBJ-1..7 -> ACT-1..5 -> UC-001..055 -> FR/NFR -> AC-001..072 -> ADR-0002..0013 -> TEST-001..075 -> Eval` matrix and Stage 0–5 audit (extended for Stages 6d, 6e and 6f) | `Proposed` |
+| [[Acceptance-Criteria]] | 75 `Given / When / Then` observable pass/fail criteria (`AC-001`..`AC-075`) verifying `FR-001`..`FR-057` and `NFR-001`..`NFR-015` | `Proposed` |
+| [[Use-Case-Catalogue]] | 58 distinct actor-goal use cases (`UC-001`..`UC-058`; 5 `Approved`, 53 `Proposed`) across 11 domains with all 12 fields | `Proposed` |
+| [[Use-Case-Diagram]] | Obsidian Mermaid system-boundary diagram (`ACT-1`..`ACT-5`, `UC-001`..`UC-058`), `includes`/`extends` graph, and UML limitation note | `Proposed` |
+| [[Requirements-Traceability-Matrix]] | End-to-end `OBJ-1..7 -> ACT-1..5 -> UC-001..058 -> FR/NFR -> AC-001..075 -> ADR-0002..0013 -> TEST-001..081 -> Eval` matrix and Stage 0–5 audit (extended for Stages 6d, 6e and 6f) | `Proposed` |
 
 ---
 
@@ -181,7 +184,7 @@ related:
 
 | Note | Purpose | Status |
 |---|---|---|
-| [[Test-Strategy]] | Five-tier verification pyramid, workspace quality gates, and complete `TEST-001`..`TEST-075` matrix covering 100% of `FR-001`..`FR-054`, `NFR-001`..`NFR-015`, and `AC-001`..`AC-072` | `Proposed` |
+| [[Test-Strategy]] | Five-tier verification pyramid, workspace quality gates, and complete `TEST-001`..`TEST-081` matrix covering 100% of `FR-001`..`FR-057`, `NFR-001`..`NFR-015`, and `AC-001`..`AC-075` | `Proposed` |
 | [[Correctness-Evaluation]] | `proptest 1.12.0` 10-action state-machine generators (`Add`..`InterruptedSync`, `RenameDocument` added in Stage 6d), symbolic shrinking, fixed-seed replay, 6 structural invariants, and diff/attribution oracles | `Proposed` |
 | [[Performance-Evaluation]] | `criterion 0.8.2` 3x3 graduated benchmark matrix (`50 / 500 / 2,000` nodes × `100 / 1,000 / 10,000` changes), Track A CPU vs. Track B LAN transport separation, isolated RSS/disk probes, and zero fabricated cutoffs | `Proposed` |
 | [[Diff-Accuracy-Evaluation]] | Authored ground-truth corpus (`Categories A–F`), multi-label `(NodeId, FacetLabel)` precision/recall/F1 matching rules, and explicit ambiguity taxonomy | `Proposed` |
@@ -196,8 +199,16 @@ related:
 |---|---|---|
 | [[Development-Log]] | Stage 6a (`weft-core` & `weft-eval`), Stage 6b (`weft-sync`), Stage 6c (`apps/desktop`), Stage 6d (document rename & local delete) and Stage 6e (rich section text, built on its branch) implementation history, commit mapping, and verified Rust/frontend/Impeccable gate outputs (`Cargo.lock` & `apps/desktop/pnpm-lock.yaml` pins) | `Active` |
 | [[Production-Readiness]] | The audit of `2026-12-25`: what was found and fixed, open risks, test results | `Active` |
-| [[Versioning]] | One version for the codebase (`0.3.1`): where it is written, who reads it, when it changes, and the format numbers that are separate from it | `Active` |
+| [[Versioning]] | One version for the codebase (`0.4.0`): where it is written, who reads it, when it changes, and the format numbers that are separate from it | `Active` |
+| [[Packaging]] | The packages for each system and processor, what Weft changes in Tauri's installers and why, and how to test one | `Active` |
+| [[Releasing]] | How a tag becomes a release that people can install and Weft can update to, the key for updates, and what the workflow may do | `Active` |
 | [[Known-Limitations]] | Confirmed Stage 6a–6c implementation boundaries (`automerge 0.12.0` timestamps, `W_2000_*` snapshot lookup, `ASM-02` `ws://`, `ASM-05` mDNS fallback, `inbound:{ip}` keying, Windows-only desktop verification, and `window.__TAURI_INTERNALS__` preview fallback) and pending Stage 7 scope | `Active` |
+
+### Guides (`docs/guides/`)
+
+| Note | Purpose | Status |
+|---|---|---|
+| [[Installing-Weft]] | For people who use Weft: installing, opening files, updates, where documents are, removing, checking a file | `Active` |
 
 ---
 
@@ -237,6 +248,7 @@ related:
 - **Licence and Repository Files (`2026-12-23`, merged via PR #13, `7532129`):** Weft is under the PolyForm Noncommercial License 1.0.0, by the user's decision; the bundled fonts keep the SIL Open Font License 1.1, listed in `THIRD-PARTY-NOTICES.md` and shown in the app. The repository gained contributing, conduct and security notes, issue and pull request forms, and checks that run on GitHub. Recorded in [[Development-Log]] §8.14 and [[Known-Limitations]] §21.
 - **Clashing Edits (`2026-12-23`, merged via PR #14, `8d1246f`):** the review digest finds words that several people changed at once, shows every version and lets the user keep one (`FR-053`, `FR-054`, `UC-055`), per [[ADR-0013-Clashing-Edits]] and the scope amendment in [[Scope-and-Boundaries]] §3.3; the live merge keeps words whole. The diff-accuracy corpus has `41` scenarios with Category I. Version `0.3.0`. Recorded in [[Development-Log]] §8.15 and [[Known-Limitations]] §22. The frozen baseline is unchanged until the user records a new one.
 - **Production Readiness (`2026-12-25`, on `production-readiness`, not merged):** an audit before Weft gets an installer. One critical and nine high findings fixed, about losing work, damaged data, the open network port and a window that went blank. Version `0.3.1`. [[Production-Readiness]] has the findings, open risks and results; [[Development-Log]] §8.16 the commits.
+- **Packaging and Updates (`2026-12-25`, on `packaging`, not merged):** the logo "One Thread", which the user chose from three; packages for Windows, macOS and Linux on every processor Weft can be built for; opening `.weft` files from the file manager; signed updates; and a workflow that turns a tag into a draft release (`FR-055`..`FR-057`, `UC-056`..`UC-058`). Version `0.4.0`. [[Packaging]] and [[Releasing]] say how it works, [[Development-Log]] §8.17 what was tried and what was not, [[Installing-Weft]] is for the people who use it. The frozen baseline is unchanged.
 - **Next Up:** The manual two-computer check of Stage 6f, on one LAN and across networks, is to be run and recorded. Further polish as the user directs. Stage 7 starts only after the user says everything is polished, with [[Evaluation-Results]] strictly `Pending Stage 7 Execution`.
 
 ### Stage 0 Exit-Criteria Checklist

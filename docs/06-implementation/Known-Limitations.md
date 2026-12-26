@@ -124,6 +124,7 @@ related:
 ## 12. Windows MSVC Desktop Verification vs. Cross-OS Matrix (`TEST-041`, `NFR-009`)
 
 - **Windows MSVC Verified Only (`Confirmed`):** Stage 6c `weft-desktop` compilation (`apps/desktop/src-tauri`), `ipc_smoke_tests`, `pnpm --dir apps/desktop typecheck` / `test` / `build`, and `impeccable` Playwright preview captures ran exclusively on Windows (`x86_64-pc-windows-msvc`). Native macOS (`WKWebView`) and Linux (`WebKitGTK`) Tauri v2 builds, frameless window drag/chrome behavior, native `.weft` file dialog integration, and cross-OS physical LAN sync tests (`TEST-041`) remain pending Stage 7.
+- **Since `2026-12-25`** packages are made for all three systems (§24).
 
 ---
 
@@ -224,10 +225,10 @@ related:
 
 ## 21. Licence and Repository (`2026-12-23`)
 
-- **The notices of the libraries are not collected yet:** `THIRD-PARTY-NOTICES.md` has the fonts in full and names the libraries Weft uses directly. An installer contains several hundred more, and most of their licences ask for their text to come along. That list has to be generated before the first installer is given to anyone. No installer has been made so far. A trial with `cargo-about` on `2026-12-25` resolved all `471` Rust libraries for Windows and Linux: every licence allows Weft's use; five libraries under the MPL 2.0 also ask that their source stays available, which crates.io provides.
+- **Libraries under the MPL 2.0** ask that their source stays available, which crates.io provides. Every library in Weft and its licence are in `THIRD-PARTY-LIBRARIES.txt` ([[Packaging]] §6).
 - **Noncommercial means source-available, not open source:** some places that only take open-source projects will not take Weft.
 - **The licence speaks for all authors:** the notice names "The Weft Authors", the three members of the team ([[Project-Charter]]). All of them, and the institution if its rules ask for it, need to agree to it.
-- **The checks on GitHub cover Windows for the desktop app and Linux for the frontend only.** macOS, and the app on Linux, are still untested (`TEST-041`).
+- **The checks on GitHub cover Windows, macOS and Linux** since `2026-12-25`. They compile, test, install and start the app; how it looks and feels on macOS and Linux is for people to try (`TEST-041`).
 - **Private security reports need a switch:** GitHub's private vulnerability reporting is off for the repository; until the owner turns it on, `SECURITY.md` asks for an issue without details.
 
 ## 22. Clashing Edits (`2026-12-23`)
@@ -246,8 +247,19 @@ related:
 ## 23. Data Safety and Startup (`2026-12-25`)
 
 - **A damaged document cannot be repaired in the app.** Weft leaves it out of the list and its files alone ([[Persistence-and-Transport]] §1.3). A `.weft` export or a collaborator's copy brings it back, after the damaged folder under `docs/` has been moved away by hand.
-- **Weft does not notice data from a newer version of itself.** The workspace carries no format number. Nothing in it has changed incompatibly so far; the first change that does has to add one, so that an older Weft refuses instead of guessing.
+- **Weft before `0.4.0` does not notice data from a newer version of itself.** Since then the workspace has a format number, and a Weft that finds a higher one than its own leaves everything alone ([[Persistence-and-Transport]] §1.4).
 - **No crash reports or log file.** An installed Weft on Windows has no console, so what it prints about a problem is lost. The windows and messages it shows are all there is to go by.
 - **One window for each computer account.** The lock works on local disks. On a network drive that does not support locks, Weft starts without one.
 - **The dialogs before the window exists** ("Weft is already open", "Weft could not open your documents") and the question before closing with unsaved changes were tried on Windows only. On Linux they need GTK, which has not been tried.
 - **A malformed sync message was tried at random, not proven harmless.** `60,000` damaged documents, archives and messages were all refused without a crash (`hostile_data_tests.rs`).
+
+## 24. Packages and Updates (`2026-12-25`)
+
+- **No certificate:** Windows and macOS warn at the first start, and a Windows with Smart App Control on refuses Weft. [[Installing-Weft]] says what to do; a certificate costs money each year ([[Releasing]] §5).
+- **macOS, and ARM64 on Windows and Linux,** can only be built and tried on GitHub. ARM64 installs and opens a document there; on macOS the first try found a fault, whose fix is still to be tried there. ARMv7 and RISC-V were installed on an imitated processor and not started. [[Development-Log]] §8.17 says for each system what was tried.
+- **Nobody has used Weft on a real Mac or Linux desktop.** Tests see that it starts and opens a document. They do not see how scrolling, the title bar, input methods or the file dialogs feel.
+- **An AppImage** adds no menu entry and no `.weft` type. Weft replaces the file it was started from, so that file must be in a folder the user can write to.
+- **`.deb` and `.rpm` do not update themselves,** since the system's package manager owns them. There is no package repository.
+- **An update found earlier** is the one that gets installed, even if a still newer one has come out since. Weft finds that one afterwards. When a release is changed after it was published, a Weft that found it before refuses it until it is started again.
+- **Updating depends on one key.** If it is lost, every Weft has to be replaced by hand ([[Releasing]] §1). If it is stolen together with the GitHub account, someone else can publish updates.
+- **A bad release is not taken back** from those who have it; only a higher version replaces it.

@@ -1,17 +1,23 @@
 pub mod commands;
 pub mod error;
 pub mod live;
+pub mod opened;
 pub mod saver;
 pub mod state;
+pub mod updates;
 
-use std::path::Path;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 pub use error::{parse_heads_hex, IpcError};
 pub use state::{AppState, StudyMode, WorkspaceSnapshot};
 
 use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 use weft_core::{PeerAddress, WeftError};
+
+use opened::{files_in_args, WaitingFiles};
 
 /// Sends events to the webview (`live::LIVE_EVENT`, `live::SYNC_APPLIED_EVENT`).
 struct TauriEmitter(tauri::AppHandle);
@@ -32,10 +38,34 @@ fn show_startup_error(text: &str) {
         .show();
 }
 
+/// Opens the window that `tauri.conf.json` describes, or on macOS `tauri.macos.conf.json`. One
+/// without `"create": false` is there already: Tauri opened it.
+fn open_window(app: &tauri::App) -> tauri::Result<()> {
+    let windows = &app.config().app.windows;
+    for config in windows.iter().filter(|config| !config.create) {
+        tauri::WebviewWindowBuilder::from_config(app, config)?.build()?;
+    }
+    Ok(())
+}
+
+fn window_error_text(err: &tauri::Error) -> String {
+    let help = if cfg!(windows) {
+        "Restart the computer and try again. If that does not help, install Microsoft Edge \
+         WebView2 again: Weft draws its window with it."
+    } else {
+        "Restart the computer and try again."
+    };
+    format!("Weft could not open its window. Your documents are unchanged.\n\n{help}\n\n{err}")
+}
+
 fn startup_error_text(workspace_dir: &Path, err: &WeftError) -> String {
     match err {
         WeftError::WorkspaceInUse => "Weft is already open.\n\nYour documents can be open in \
             only one copy of Weft at a time. Close the other one, then start Weft again."
+            .to_string(),
+        WeftError::WorkspaceTooNew => "Your documents were last used with a newer version of \
+            Weft, and this one could damage them. Nothing was changed.\n\nInstall the newest \
+            version of Weft, then start it again."
             .to_string(),
         err => {
             let detail = match err {
@@ -105,28 +135,65 @@ fn show_main_window(app: &tauri::AppHandle) {
     }
 }
 
+/// Keeps files to open for the window, and tells it that they are there.
+fn open_files(app: &tauri::AppHandle, files: Vec<PathBuf>) {
+    if app.state::<WaitingFiles>().add(files) {
+        let _ = app.emit(opened::FILES_WAITING_EVENT, ());
+    }
+}
+
+/// After an update, the new Weft starts while the old one is still ending, so documents that are
+/// in use get a moment to be let go.
+fn open_workspace(workspace_dir: &Path) -> Result<AppState, WeftError> {
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let state = tauri::async_runtime::block_on(AppState::bootstrap(
+            workspace_dir.to_path_buf(),
+            PeerAddress {
+                host: "0.0.0.0".to_string(),
+                port: 0,
+            },
+        ));
+        match state {
+            Err(WeftError::WorkspaceInUse) if Instant::now() < until => {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            state => return state,
+        }
+    }
+}
+
 /// Launches the Tauri v2 desktop application shell over `AppState` and the typed IPC commands.
 pub fn run() {
+    let waiting = WaitingFiles::default();
+    waiting.add(files_in_args(
+        std::env::args_os(),
+        &std::env::current_dir().unwrap_or_default(),
+    ));
     let app = tauri::Builder::default()
         // First, so that a second Weft ends before it opens anything.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             show_main_window(app);
+            let args = args.into_iter().map(OsString::from);
+            open_files(app, files_in_args(args, Path::new(&cwd)));
         }))
+        .manage(waiting)
         .plugin(tauri_plugin_dialog::init())
         // Opens link targets in the system browser (Stage 6e, `ADR-0010` §6); the capability
         // scopes it to http, https and mailto URLs.
         .plugin(tauri_plugin_opener::init())
+        // Only `updates` uses it: the window has no permission to.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Updates::default())
         .setup(|app| {
+            // Made here and not by Tauri, which panics when it cannot.
+            if let Err(err) = open_window(app) {
+                show_startup_error(&window_error_text(&err));
+                std::process::exit(1);
+            }
             let app_data_dir = app.path().app_data_dir()?;
             let workspace_dir = app_data_dir.join("workspace");
-            let state = tauri::async_runtime::block_on(AppState::bootstrap(
-                workspace_dir.clone(),
-                PeerAddress {
-                    host: "0.0.0.0".to_string(),
-                    port: 0,
-                },
-            ));
-            let state = match state {
+            let state = match open_workspace(&workspace_dir) {
                 Ok(state) => state,
                 Err(err) => {
                     // Returning the error would make Tauri panic, which nobody would see.
@@ -190,6 +257,7 @@ pub fn run() {
             commands::sync_with_peer,
             commands::export_weft_archive,
             commands::import_weft_archive,
+            commands::open_waiting_files,
             commands::set_study_mode,
             commands::get_projected_tree,
             commands::get_document_view,
@@ -202,6 +270,10 @@ pub fn run() {
             commands::live_overview,
             commands::live_presence,
             commands::live_update_presence,
+            updates::update_way,
+            updates::check_for_update,
+            updates::install_update,
+            updates::cancel_update,
         ])
         .build(tauri::generate_context!());
 
@@ -214,6 +286,13 @@ pub fn run() {
     };
 
     app.run(|app_handle, event| {
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Opened { urls } = &event {
+            open_files(
+                app_handle,
+                urls.iter().filter_map(opened::file_of_url).collect(),
+            );
+        }
         if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit) {
             if let Some(state) = app_handle.try_state::<AppState>() {
                 state.close();

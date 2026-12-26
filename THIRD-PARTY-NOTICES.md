@@ -2,6 +2,8 @@
 
 Weft's own code and documents are under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). What follows is the work of others. It stays under its own terms, which Weft's license does not change or restrict.
 
+The code libraries inside the app are in [THIRD-PARTY-LIBRARIES.txt](THIRD-PARTY-LIBRARIES.txt), each with its license.
+
 ## Bundled fonts
 
 These font files are in `apps/desktop/public/fonts/` and ship inside the app. All of them are under the SIL Open Font License, Version 1.1, printed below. Each folder also has its `OFL.txt`, and the app shows them in **Settings → About**.

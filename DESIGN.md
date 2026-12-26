@@ -551,6 +551,10 @@ Shown only for a document that is live; nothing here renders, and no presence is
 ### Weft Provenance Thread
 Changed outline rows carry `4px` stacked facet pips in an `8px` slot; the matching digest row carries the same hues as a `3px` rail down its left edge. Compound or multi-author changes stack one bar per facet and add a `Conflict` pill (`Needs a choice` while words clash). In `Review`, a collapsed parent rolls up its descendants' facets at half opacity; `SilentMerge` hides every pip.
 
+### The mark
+- **What it is:** a w written with one thread that crosses over itself, its second half in the accent. The drawings, colours and sizes are in [design/brand](design/brand/README.md).
+- **Where it shows:** the app icon, `.weft` files, the installer, the first-run dialog and **Settings → About**. In the window it takes `--ink-primary` and `--accent`, so it follows the theme. It is not in the sidebar.
+
 ## Do's and Don'ts
 
 ### Do

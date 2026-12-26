@@ -1,0 +1,50 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": [
+      "deb",
+      "rpm",
+      "appimage"
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "weft"
+        ],
+        "name": "Weft document",
+        "mimeType": "application/vnd.weft.document"
+      }
+    ],
+    "linux": {
+      "deb": {
+        "section": "editors",
+        "depends": ["ca-certificates"],
+        "files": {
+          "/usr/share/mime/packages/io.weft.desktop.xml": "linux/io.weft.desktop.xml",
+          "/usr/share/icons/hicolor/16x16/mimetypes/application-vnd.weft.document.png": "icons/document/16x16.png",
+          "/usr/share/icons/hicolor/24x24/mimetypes/application-vnd.weft.document.png": "icons/document/24x24.png",
+          "/usr/share/icons/hicolor/32x32/mimetypes/application-vnd.weft.document.png": "icons/document/32x32.png",
+          "/usr/share/icons/hicolor/48x48/mimetypes/application-vnd.weft.document.png": "icons/document/48x48.png",
+          "/usr/share/icons/hicolor/64x64/mimetypes/application-vnd.weft.document.png": "icons/document/64x64.png",
+          "/usr/share/icons/hicolor/128x128/mimetypes/application-vnd.weft.document.png": "icons/document/128x128.png",
+          "/usr/share/icons/hicolor/256x256/mimetypes/application-vnd.weft.document.png": "icons/document/256x256.png",
+          "/usr/share/icons/hicolor/512x512/mimetypes/application-vnd.weft.document.png": "icons/document/512x512.png"
+        }
+      },
+      "rpm": {
+        "depends": ["ca-certificates"],
+        "files": {
+          "/usr/share/mime/packages/io.weft.desktop.xml": "linux/io.weft.desktop.xml",
+          "/usr/share/icons/hicolor/16x16/mimetypes/application-vnd.weft.document.png": "icons/document/16x16.png",
+          "/usr/share/icons/hicolor/24x24/mimetypes/application-vnd.weft.document.png": "icons/document/24x24.png",
+          "/usr/share/icons/hicolor/32x32/mimetypes/application-vnd.weft.document.png": "icons/document/32x32.png",
+          "/usr/share/icons/hicolor/48x48/mimetypes/application-vnd.weft.document.png": "icons/document/48x48.png",
+          "/usr/share/icons/hicolor/64x64/mimetypes/application-vnd.weft.document.png": "icons/document/64x64.png",
+          "/usr/share/icons/hicolor/128x128/mimetypes/application-vnd.weft.document.png": "icons/document/128x128.png",
+          "/usr/share/icons/hicolor/256x256/mimetypes/application-vnd.weft.document.png": "icons/document/256x256.png",
+          "/usr/share/icons/hicolor/512x512/mimetypes/application-vnd.weft.document.png": "icons/document/512x512.png"
+        }
+      }
+    }
+  }
+}

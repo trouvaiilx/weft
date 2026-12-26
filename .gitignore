@@ -36,3 +36,5 @@ Thumbs.db
 .impeccable/hook.cache.json
 .impeccable/hook.pending.json
 
+# Packages made by scripts/build-linux.sh and collected for a release
+/packages/

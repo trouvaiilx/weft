@@ -12,6 +12,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Weft",
         "width": 1440,
         "height": 900,
@@ -38,19 +39,38 @@
       }
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU4N0FFOTM3ODdGREI4QzYKUldUR3VQMkhOK2w2V05pUERrNzF1ZUtPS1FQbjM5bXE0eHhtdUw0WHM3azJ0b1BCaDlxN05vczkK",
+      "requireSignedVersion": true,
+      "endpoints": ["https://github.com/trouvaiilx/weft/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
+  },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "publisher": "The Weft Authors",
+    "homepage": "https://github.com/trouvaiilx/weft",
+    "category": "Productivity",
+    "license": "PolyForm-Noncommercial-1.0.0",
     "copyright": "Copyright © 2026 The Weft Authors",
-    "shortDescription": "A local-first app for writing and reviewing structured documents together",
+    "shortDescription": "Write and review structured documents together",
+    "longDescription": "Weft is a local-first app for writing and reviewing structured documents together. Documents are saved on your computer and work offline. Sharing is up to you, one document at a time.",
     "resources": {
       "../../../LICENSE.md": "LICENSE.md",
-      "../../../THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md"
+      "../../../THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md",
+      "../../../THIRD-PARTY-LIBRARIES.txt": "THIRD-PARTY-LIBRARIES.txt"
     },
     "icon": [
       "icons/32x32.png",
+      "icons/16x16.png",
+      "icons/24x24.png",
+      "icons/48x48.png",
+      "icons/64x64.png",
       "icons/128x128.png",
-      "icons/128x128@2x.png",
+      "icons/256x256.png",
+      "icons/512x512.png",
+      "icons/icon.icns",
       "icons/icon.ico"
     ]
   }
