@@ -2,7 +2,7 @@
 title: Known Limitations and Implementation Nuances
 status: Active
 created: 2026-12-10
-updated: 2026-12-25
+updated: 2026-12-26
 tags:
   - weft
   - stage-6
@@ -216,7 +216,7 @@ related:
 
 - **Full screen and blocked shortcuts were tried in the browser preview only:** the preview has its own window, so `F11` and the webview settings `browserAcceleratorKeys` and `devtools` still need a look in the real one.
 - **On macOS and Linux some browser shortcuts may remain:** `browserAcceleratorKeys` exists on Windows only. Elsewhere the page itself keeps the known ones from acting, which cannot stop a key the webview handles before the page sees it.
-- **No developer tools in the app window,** debug builds included. The browser preview has them, or set `devtools` to `true` locally (`README.md`).
+- **No developer tools in the app window,** debug builds included. The browser preview has them, or set `devtools` to `true` locally (`CONTRIBUTING.md`).
 - **Shortcuts cannot be changed.** The Keyboard shortcuts page looks them up only.
 - **Marks belong to the digest they came from:** if the section changes after the digest was computed, its text is shown without marks until the digest is refreshed.
 - **An empty block that changes kind is not listed or marked:** it has no character to compare (§17).
@@ -229,7 +229,6 @@ related:
 - **Noncommercial means source-available, not open source:** some places that only take open-source projects will not take Weft.
 - **The licence speaks for all authors:** the notice names "The Weft Authors", the three members of the team ([[Project-Charter]]). All of them, and the institution if its rules ask for it, need to agree to it.
 - **The checks on GitHub cover Windows, macOS and Linux** since `2026-12-25`. They compile, test, install and start the app; how it looks and feels on macOS and Linux is for people to try (`TEST-041`).
-- **Private security reports need a switch:** GitHub's private vulnerability reporting is off for the repository; until the owner turns it on, `SECURITY.md` asks for an issue without details.
 
 ## 22. Clashing Edits (`2026-12-23`)
 
@@ -255,8 +254,8 @@ related:
 
 ## 24. Packages and Updates (`2026-12-25`)
 
-- **No certificate:** Windows and macOS warn at the first start, and a Windows with Smart App Control on refuses Weft. [[Installing-Weft]] says what to do; a certificate costs money each year ([[Releasing]] §5).
-- **macOS, and ARM64 on Windows and Linux,** can only be built and tried on GitHub. ARM64 installs and opens a document there; on macOS the first try found a fault, whose fix is still to be tried there. ARMv7 and RISC-V were installed on an imitated processor and not started. [[Development-Log]] §8.17 says for each system what was tried.
+- **No certificate:** Windows and macOS warn at the first start, and a Windows with Smart App Control on refuses Weft. [[Installing-Weft]] says what to do; a certificate costs money each year ([[Releasing]] §6).
+- **macOS, and ARM64 on Windows and Linux,** can only be built and tried on GitHub. Both install and open a document there. ARMv7 and RISC-V were installed on an imitated processor and not started. [[Development-Log]] §8.17 says for each system what was tried.
 - **Nobody has used Weft on a real Mac or Linux desktop.** Tests see that it starts and opens a document. They do not see how scrolling, the title bar, input methods or the file dialogs feel.
 - **An AppImage** adds no menu entry and no `.weft` type. Weft replaces the file it was started from, so that file must be in a folder the user can write to.
 - **`.deb` and `.rpm` do not update themselves,** since the system's package manager owns them. There is no package repository.
