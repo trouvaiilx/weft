@@ -187,10 +187,24 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
               run: () => chain().addRowAfter().run(),
             },
             {
+              id: "deleteRow",
+              label: "Delete row",
+              icon: Rows3,
+              disabled: !editor.can().deleteRow(),
+              run: () => chain().deleteRow().run(),
+            },
+            {
               id: "addColumnAfter",
               label: "Add column after",
               icon: Columns3,
               run: () => chain().addColumnAfter().run(),
+            },
+            {
+              id: "deleteColumn",
+              label: "Delete column",
+              icon: Columns3,
+              disabled: !editor.can().deleteColumn(),
+              run: () => chain().deleteColumn().run(),
             },
             {
               id: "deleteTable",

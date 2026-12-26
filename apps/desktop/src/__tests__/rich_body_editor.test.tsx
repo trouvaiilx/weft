@@ -208,7 +208,9 @@ describe("rich section body", () => {
     expect(blocks!.some((b) => b.parents.includes("table-header") && b.row_start && b.cell_start)).toBe(true);
     expect(blocks!.some((b) => b.parents.includes("table-cell") && b.row_start && b.cell_start)).toBe(true);
     expect(button("Add row below")).toBeInTheDocument();
+    expect(button("Delete row")).toBeInTheDocument();
     expect(button("Add column after")).toBeInTheDocument();
+    expect(button("Delete column")).toBeInTheDocument();
     expect(button("Delete table")).toBeInTheDocument();
   });
 });
