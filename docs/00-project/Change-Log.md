@@ -2,7 +2,7 @@
 title: Change Log
 status: Active
 created: 2026-12-09
-updated: 2026-12-25
+updated: 2026-12-26
 tags:
   - weft
   - stage-0
@@ -57,6 +57,7 @@ related:
   - "[[Packaging]]"
   - "[[Releasing]]"
   - "[[Installing-Weft]]"
+  - "[[Using-Weft]]"
 ---
 
 # Change Log
@@ -121,3 +122,4 @@ related:
 | **2026-12-23** | Clashing Edits (`d72899a`) | By the user's decision, the review digest finds words that several people changed at once, such as `10` changed to `15` and to `20` and merged to `25`, shows every version with who wrote it, and lets the user keep one or both. The places are found by rules on words, numbers and marks, without language processing; only a person's choice changes the text. While live, two people replacing one word get two whole words instead of a mixture. Added `FR-053`, `FR-054`, `AC-071`, `AC-072`, `UC-055`, `TEST-075`, [[ADR-0013-Clashing-Edits]], [[Scope-and-Boundaries]] §3.3, [[2026-12-09-weft-design]] §5.4a, [[Review-and-Semantic-Diff-Design]] §2.7, Category I of [[Diff-Accuracy-Evaluation]] and [[Known-Limitations]] §22; amended `FR-044` and [[ADR-0011-Live-Collaboration-over-iroh]] §4. Version `0.3.0`. Gates pass (`234` Rust tests, `235` Vitest tests) ([[Development-Log]] §8.15). Baseline still `55b2468`; a new one is needed before Stage 7. |
 | **2026-12-25** | Production Readiness (`0676b0f`) | At the user's request, an audit before branding, installers and updates. Only one Weft can have a workspace open; a save that fails is shown and tried again; damaged data stays by itself; LAN Sync opens its port at the first share and refuses web pages; the window has a content policy and an error page; and the document list no longer reads every document again. Stored data and protocols are unchanged; version `0.3.1`. Added [[Production-Readiness]], [[Persistence-and-Transport]] §1.2 and §1.3, `TEST-076` and [[Known-Limitations]] §23; updated [[ADR-0008-LAN-Transport-and-Frontend-Stack]], [[Component-Design]], [[Versioning]], `SECURITY.md`, `README.md` and `CHANGELOG.md`. Gates pass (`249` Rust tests, `239` Vitest tests) ([[Development-Log]] §8.16). Baseline still `55b2468`. |
 | **2026-12-25** | Logo, Packages and Updates (`77572db`, `0a22e4f`, `99e1d57`) | By the user's decisions, Weft has the logo "One Thread" and can be installed: packages for Windows, macOS and Linux on every processor it can be built for, without a paid certificate. `.weft` files open from the file manager and are never taken from another program; Weft looks for a newer version once a day and installs it, signed, after a yes; removing it keeps the documents. A tag makes GitHub build, try and sign everything as a draft release. Stored data and protocols are unchanged; version `0.4.0`. Fixed: fast typing could double or lose letters, since live editing was added. Added `FR-055`..`FR-057`, `AC-073`..`AC-075`, `UC-056`..`UC-058`, `TEST-077`..`TEST-081`, [[Packaging]], [[Releasing]], [[Installing-Weft]], [[Persistence-and-Transport]] §1.4 and [[Known-Limitations]] §24; amended `NFR-010` and `AC-042` for the daily look; updated [[System-Context]], [[Architecture-Overview]], [[Component-Design]], [[Production-Readiness]], [[Versioning]], `SECURITY.md`, `README.md` and `CHANGELOG.md`. Gates pass (256 Rust and 259 interface tests) ([[Development-Log]] §8.17). ARM64 and macOS are built and tried on GitHub only. Baseline still `55b2468`. |
+| **2026-12-26** | First Release and Repository Rules (`1c41bfc`) | At the user's request, `0.4.0` is Weft's first tagged version, and every stable version gets a release from now on. `README.md` was rewritten for people who might use Weft, with pictures of the app; how to use it moved to [[Using-Weft]], how to build and check it to `CONTRIBUTING.md`. `main` changes only through pull requests whose checks passed, version tags and published files are locked, and private vulnerability reports are on ([[Releasing]] §5). The user decided to release before the full two-computer check of live editing, which stays open ([[Production-Readiness]] §4). Updated [[Versioning]], [[Known-Limitations]] §21 and §24 and `SECURITY.md` ([[Development-Log]] §8.18). The app is unchanged. Baseline still `55b2468`. |
