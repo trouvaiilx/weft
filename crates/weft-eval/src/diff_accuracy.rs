@@ -3654,6 +3654,8 @@ fn h_block(block_type: BlockType, parents: Vec<ParentKind>, spans: Vec<InlineSpa
         level: (block_type == BlockType::Heading).then_some(1),
         block_type,
         parents,
+        row_start: false,
+        cell_start: false,
         spans,
     }
 }

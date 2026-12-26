@@ -95,6 +95,11 @@ export function normalizeBlocks(blocks: BodyBlock[]): BodyBlock[] {
     }
     const out: BodyBlock = { type: block.type, parents: [...block.parents], spans };
     if (block.type === "heading") out.level = block.level ?? 1;
+    const inTable = block.parents.some((p) => p === "table-cell" || p === "table-header");
+    if (inTable) {
+      if (block.row_start) out.row_start = true;
+      if (block.cell_start || block.row_start) out.cell_start = true;
+    }
     return out;
   });
   return normalized.length > 0 ? normalized : [emptyParagraph()];
@@ -135,6 +140,8 @@ export function blocksEqual(a: BodyBlock[], b: BodyBlock[]): boolean {
       (x.type === "heading" ? (x.level ?? 1) : null) === (y.type === "heading" ? (y.level ?? 1) : null) &&
       x.parents.length === y.parents.length &&
       x.parents.every((p, j) => p === y.parents[j]) &&
+      Boolean(x.row_start) === Boolean(y.row_start) &&
+      Boolean(x.cell_start) === Boolean(y.cell_start) &&
       x.spans.length === y.spans.length &&
       x.spans.every((s, j) => s.text === y.spans[j].text && sameMarks(s.marks, y.spans[j].marks))
     );
@@ -218,6 +225,27 @@ export function blocksToJSON(blocks: BodyBlock[]): JSONContent {
       list.content!.push(item);
       return { kind, outer: list.content!, inner: item.content! };
     }
+    if (kind === "table") {
+      let table = last && last.type === "table" ? last : null;
+      if (!table) {
+        table = { type: "table", content: [] };
+        target.push(table);
+      }
+      return { kind, outer: table.content!, inner: table.content! };
+    }
+    if (kind === "table-row") {
+      const row: JSONContent = { type: "tableRow", content: [] };
+      target.push(row);
+      return { kind, outer: target, inner: row.content! };
+    }
+    if (kind === "table-cell" || kind === "table-header") {
+      const cell: JSONContent = {
+        type: kind === "table-header" ? "tableHeader" : "tableCell",
+        content: [],
+      };
+      target.push(cell);
+      return { kind, outer: target, inner: cell.content! };
+    }
     let quote = last && last.type === "blockquote" ? last : null;
     if (!quote) {
       quote = { type: "blockquote", content: [] };
@@ -231,6 +259,8 @@ export function blocksToJSON(blocks: BodyBlock[]): JSONContent {
     // Keep the open containers that match this block's parents.
     let keep = 0;
     while (keep < stack.length && keep < parents.length && stack[keep].kind === parents[keep]) {
+      if (parents[keep] === "table-row" && block.row_start) break;
+      if ((parents[keep] === "table-cell" || parents[keep] === "table-header") && block.cell_start) break;
       keep += 1;
     }
     stack.length = keep;
@@ -262,7 +292,12 @@ export function blocksToJSON(blocks: BodyBlock[]): JSONContent {
       if (node.type === "listItem" && (!node.content?.length || node.content[0].type !== "paragraph")) {
         node.content = [{ type: "paragraph" }, ...(node.content ?? [])];
       }
-      if (node.type === "blockquote" && !node.content?.length) node.content = [{ type: "paragraph" }];
+      if (
+        (node.type === "blockquote" || node.type === "tableCell" || node.type === "tableHeader") &&
+        !node.content?.length
+      ) {
+        node.content = [{ type: "paragraph" }];
+      }
       if (node.content) fix(node.content);
     }
   };
@@ -298,24 +333,50 @@ function spansOf(textblockNode: PMNode): InlineSpan[] {
 /** The blocks of an editor document: one per text block, in order. */
 export function docToBlocks(doc: PMNode): BodyBlock[] {
   const blocks: BodyBlock[] = [];
+  let pendingRowStart = false;
+  let pendingCellStart = false;
+
+  const pushBlock = (block: BodyBlock) => {
+    if (pendingRowStart) {
+      block.row_start = true;
+      pendingRowStart = false;
+    }
+    if (pendingCellStart) {
+      block.cell_start = true;
+      pendingCellStart = false;
+    }
+    blocks.push(block);
+  };
+
   const walk = (node: PMNode, parents: ParentKind[], listKind: ParentKind | null) => {
     node.forEach((child, _offset, index) => {
       const name = child.type.name;
       if (child.isTextblock) {
         const firstInItem = listKind !== null && node.type.name === "listItem" && index === 0;
         if (firstInItem) {
-          blocks.push({ type: listKind as BlockType, parents: parents.slice(0, -1), spans: spansOf(child) });
+          pushBlock({ type: listKind as BlockType, parents: parents.slice(0, -1), spans: spansOf(child) });
         } else if (name === "heading") {
           const level = Math.min(Math.max(Number(child.attrs.level) || 1, 1), 3);
-          blocks.push({ type: "heading", level, parents: [...parents], spans: spansOf(child) });
+          pushBlock({ type: "heading", level, parents: [...parents], spans: spansOf(child) });
         } else {
-          blocks.push({ type: "paragraph", parents: [...parents], spans: spansOf(child) });
+          pushBlock({ type: "paragraph", parents: [...parents], spans: spansOf(child) });
         }
       } else if (name === "bulletList" || name === "orderedList") {
         const kind: ParentKind = name === "bulletList" ? "unordered-list-item" : "ordered-list-item";
         child.forEach((item) => walk(item, [...parents, kind], kind));
       } else if (name === "blockquote") {
         walk(child, [...parents, "blockquote"], null);
+      } else if (name === "table") {
+        walk(child, [...parents, "table"], null);
+      } else if (name === "tableRow") {
+        pendingRowStart = true;
+        walk(child, [...parents, "table-row"], null);
+        pendingRowStart = false;
+      } else if (name === "tableCell" || name === "tableHeader") {
+        const kind: ParentKind = name === "tableHeader" ? "table-header" : "table-cell";
+        pendingCellStart = true;
+        walk(child, [...parents, kind], null);
+        pendingCellStart = false;
       } else if (name === "listItem") {
         walk(child, parents, listKind);
       }

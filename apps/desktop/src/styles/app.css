@@ -1663,6 +1663,34 @@ kbd {
   color: var(--ink-secondary);
 }
 
+.editor-body-prose table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.5em 0;
+  table-layout: fixed;
+  overflow: hidden;
+}
+
+.editor-body-prose th,
+.editor-body-prose td {
+  border: 1px solid var(--border-strong);
+  padding: 0.35em 0.6em;
+  vertical-align: top;
+  min-width: 2.5em;
+  position: relative;
+}
+
+.editor-body-prose th {
+  background: var(--surface-sunken);
+  font-weight: 600;
+  text-align: left;
+}
+
+.editor-body-prose td.selectedCell,
+.editor-body-prose th.selectedCell {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
 .editor-body-prose code {
   padding: 0.1em 0.3em;
   border-radius: var(--radius-xs);

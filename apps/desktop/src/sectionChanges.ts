@@ -118,8 +118,17 @@ function markWords(marks: InlineMarks): string {
 }
 
 function blockWords(block: BlockFormat): string {
+  const inHeader = block.parents.includes("table-header");
+  const inCell = block.parents.includes("table-cell");
   const quoted = block.parents.includes("blockquote");
-  const inList = block.parents.some((parent) => parent !== "blockquote");
+  const inList = block.parents.some(
+    (parent) => parent === "unordered-list-item" || parent === "ordered-list-item"
+  );
+  if (block.type === "paragraph" && !inList && !quoted) {
+    if (inHeader) return "Table header";
+    if (inCell) return "Table cell";
+    return "Paragraph";
+  }
   if (block.type === "paragraph" && !inList) return quoted ? "Quote" : "Paragraph";
   const name =
     block.type === "heading"
@@ -129,7 +138,8 @@ function blockWords(block: BlockFormat): string {
         : block.type === "ordered-list-item"
           ? "Numbered list"
           : "Paragraph in a list";
-  return quoted ? `${name} in a quote` : name;
+  const withQuote = quoted ? `${name} in a quote` : name;
+  return inHeader ? `${withQuote} in a table header` : inCell ? `${withQuote} in a table cell` : withQuote;
 }
 
 /** A formatting change in words: what happened, or what the block was and is now. */

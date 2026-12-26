@@ -52,6 +52,8 @@ pub fn para(text: &str) -> BodyBlock {
         block_type: BlockType::Paragraph,
         level: None,
         parents: Vec::new(),
+        row_start: false,
+        cell_start: false,
         spans: vec![InlineSpan {
             text: text.to_string(),
             marks: InlineMarks::default(),
