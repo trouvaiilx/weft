@@ -10,6 +10,7 @@ The mark is a w written with one thread. It crosses over itself, and its second 
 | `app-macos.svg` | The app icon with the margin macOS icons have |
 | `document.svg` | A `.weft` file at 48 px and above; `document-small.svg` and `document-16.svg` below |
 | `installer-side.svg`, `installer-header.svg` | The pictures in the Windows installer |
+| `social-preview.png` | What a link to the repository shows (GitHub: **Settings → General → Social preview**) |
 
 `python design/brand/build_icons.py` draws every file in `apps/desktop/src-tauri/icons` from these. `apps/desktop/src/components/WeftMark.tsx` and `apps/desktop/public/favicon.svg` are copies of `symbol.svg` and `app.svg`; change them together.
 
