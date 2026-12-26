@@ -101,6 +101,8 @@ pub fn plain_blocks(plain: &str) -> Vec<BodyBlock> {
             block_type: BlockType::Paragraph,
             level: None,
             parents: Vec::new(),
+            row_start: false,
+            cell_start: false,
             spans: if line.is_empty() {
                 Vec::new()
             } else {
@@ -150,10 +152,18 @@ pub fn normalize_blocks(blocks: &[BodyBlock]) -> Result<Vec<BodyBlock>, WeftErro
                 .collect();
             push_span(&mut spans, text, span.marks.clone());
         }
+        let in_table = block
+            .parents
+            .iter()
+            .any(|p| matches!(p, ParentKind::TableCell | ParentKind::TableHeader));
+        let row_start = in_table && block.row_start;
+        let cell_start = in_table && (block.cell_start || block.row_start);
         normalized.push(BodyBlock {
             block_type: block.block_type,
             level: block.level,
             parents: block.parents.clone(),
+            row_start,
+            cell_start,
             spans,
         });
     }
@@ -162,6 +172,8 @@ pub fn normalize_blocks(blocks: &[BodyBlock]) -> Result<Vec<BodyBlock>, WeftErro
             block_type: BlockType::Paragraph,
             level: None,
             parents: Vec::new(),
+            row_start: false,
+            cell_start: false,
             spans: Vec::new(),
         });
     }
@@ -244,6 +256,9 @@ pub(crate) struct BodyElement {
     pub text: Option<ElementText>,
     /// The block a marker starts; `None` for text.
     pub block: Option<BlockFormat>,
+    /// Table row/cell start flags when `block` is `Some`.
+    pub row_start: bool,
+    pub cell_start: bool,
     /// Where it ends in the plain projection, in UTF-16 code units.
     pub end: u32,
 }
@@ -279,7 +294,7 @@ pub(crate) fn body_elements(
     heads: &[ChangeHash],
 ) -> Result<Option<BodyElements>, WeftError> {
     enum Token {
-        Block(BlockFormat),
+        Block(BlockFormat, bool, bool),
         Char(char, usize),
     }
     fn intern(formats: &mut Vec<CharFormat>, format: CharFormat) -> usize {
@@ -301,7 +316,11 @@ pub(crate) fn body_elements(
         match span {
             Span::Block(map) => {
                 block = block_from_map(&map);
-                tokens.push(Token::Block(block_format(&block)));
+                tokens.push(Token::Block(
+                    block_format(&block),
+                    block.row_start,
+                    block.cell_start,
+                ));
             }
             Span::Text { text, marks } => {
                 let format = CharFormat {
@@ -336,7 +355,7 @@ pub(crate) fn body_elements(
     for (value, id) in doc.values_at(body_obj, heads) {
         match value {
             Value::Object(_) => {
-                let Some(Token::Block(block)) = next.next() else {
+                let Some(Token::Block(block, row_start, cell_start)) = next.next() else {
                     return Ok(None);
                 };
                 // The plain projection joins blocks with a line end.
@@ -346,6 +365,8 @@ pub(crate) fn body_elements(
                     id,
                     text: None,
                     block: Some(block.clone()),
+                    row_start: *row_start,
+                    cell_start: *cell_start,
                     end: at,
                 });
             }
@@ -379,6 +400,8 @@ pub(crate) fn body_elements(
                             start,
                         }),
                         block: None,
+                        row_start: false,
+                        cell_start: false,
                         end: at,
                     });
                 }
@@ -673,6 +696,10 @@ fn parent_name(parent: ParentKind) -> &'static str {
         ParentKind::UnorderedListItem => "unordered-list-item",
         ParentKind::OrderedListItem => "ordered-list-item",
         ParentKind::Blockquote => "blockquote",
+        ParentKind::Table => "table",
+        ParentKind::TableRow => "table-row",
+        ParentKind::TableCell => "table-cell",
+        ParentKind::TableHeader => "table-header",
     }
 }
 
@@ -682,6 +709,18 @@ fn block_map(block: &BodyBlock) -> hydrate::Map {
         attrs.insert(
             "level",
             hydrate::Value::Scalar(ScalarValue::Int(i64::from(level))),
+        );
+    }
+    if block.row_start {
+        attrs.insert(
+            "row_start",
+            hydrate::Value::Scalar(ScalarValue::Boolean(true)),
+        );
+    }
+    if block.cell_start {
+        attrs.insert(
+            "cell_start",
+            hydrate::Value::Scalar(ScalarValue::Boolean(true)),
         );
     }
     let parents: Vec<hydrate::Value> = block
@@ -761,6 +800,8 @@ fn empty_paragraph() -> BodyBlock {
         block_type: BlockType::Paragraph,
         level: None,
         parents: Vec::new(),
+        row_start: false,
+        cell_start: false,
         spans: Vec::new(),
     }
 }
@@ -800,6 +841,13 @@ fn scalar_level(value: Option<&hydrate::Value>) -> Option<i64> {
     }
 }
 
+fn scalar_bool(value: Option<&hydrate::Value>) -> bool {
+    matches!(
+        value,
+        Some(hydrate::Value::Scalar(ScalarValue::Boolean(true)))
+    )
+}
+
 /// A block marker as a block: an unknown type reads as a paragraph, unknown parents are
 /// dropped, and a heading's level is kept within `1..=3`.
 fn block_from_map(map: &hydrate::Map) -> BodyBlock {
@@ -816,23 +864,41 @@ fn block_from_map(map: &hydrate::Map) -> BodyBlock {
         };
         u8::try_from(raw.unwrap_or(1).clamp(1, 3)).unwrap_or(1)
     });
-    let parents = match map.get("parents") {
+    let parents: Vec<ParentKind> = match map.get("parents") {
         Some(hydrate::Value::List(list)) => list
             .iter()
             .filter_map(|item| match scalar_str(Some(&item.value)) {
                 Some("unordered-list-item") => Some(ParentKind::UnorderedListItem),
                 Some("ordered-list-item") => Some(ParentKind::OrderedListItem),
                 Some("blockquote") => Some(ParentKind::Blockquote),
+                Some("table") => Some(ParentKind::Table),
+                Some("table-row") => Some(ParentKind::TableRow),
+                Some("table-cell") => Some(ParentKind::TableCell),
+                Some("table-header") => Some(ParentKind::TableHeader),
                 _ => None,
             })
             .take(MAX_PARENTS)
             .collect(),
         _ => Vec::new(),
     };
+    let in_table = parents
+        .iter()
+        .any(|p| matches!(p, ParentKind::TableCell | ParentKind::TableHeader));
+    let (raw_row_start, raw_cell_start) = match map.get("attrs") {
+        Some(hydrate::Value::Map(attrs)) => (
+            scalar_bool(attrs.get("row_start")),
+            scalar_bool(attrs.get("cell_start")),
+        ),
+        _ => (false, false),
+    };
+    let row_start = in_table && raw_row_start;
+    let cell_start = in_table && (raw_cell_start || raw_row_start);
     BodyBlock {
         block_type,
         level,
         parents,
+        row_start,
+        cell_start,
         spans: Vec::new(),
     }
 }

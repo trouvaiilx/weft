@@ -124,5 +124,60 @@
       },
       { "type": "heading", "level": 1, "parents": [], "spans": [{ "text": "日本語", "marks": {} }] }
     ]
+  },
+  {
+    "name": "tables with headers, paragraphs and lists",
+    "plain": "Name\nRole\nAlice\nLead\nNote\nBob\nItem 1\nafter table",
+    "blocks": [
+      {
+        "type": "paragraph",
+        "parents": ["table", "table-row", "table-header"],
+        "row_start": true,
+        "cell_start": true,
+        "spans": [{ "text": "Name", "marks": { "bold": true } }]
+      },
+      {
+        "type": "paragraph",
+        "parents": ["table", "table-row", "table-header"],
+        "cell_start": true,
+        "spans": [{ "text": "Role", "marks": {} }]
+      },
+      {
+        "type": "paragraph",
+        "parents": ["table", "table-row", "table-cell"],
+        "row_start": true,
+        "cell_start": true,
+        "spans": [{ "text": "Alice", "marks": {} }]
+      },
+      {
+        "type": "paragraph",
+        "parents": ["table", "table-row", "table-cell"],
+        "cell_start": true,
+        "spans": [{ "text": "Lead", "marks": {} }]
+      },
+      {
+        "type": "paragraph",
+        "parents": ["table", "table-row", "table-cell"],
+        "spans": [{ "text": "Note", "marks": { "italic": true } }]
+      },
+      {
+        "type": "paragraph",
+        "parents": ["table", "table-row", "table-cell"],
+        "row_start": true,
+        "cell_start": true,
+        "spans": [{ "text": "Bob", "marks": {} }]
+      },
+      {
+        "type": "unordered-list-item",
+        "parents": ["table", "table-row", "table-cell"],
+        "cell_start": true,
+        "spans": [{ "text": "Item 1", "marks": {} }]
+      },
+      {
+        "type": "paragraph",
+        "parents": [],
+        "spans": [{ "text": "after table", "marks": {} }]
+      }
+    ]
   }
 ]

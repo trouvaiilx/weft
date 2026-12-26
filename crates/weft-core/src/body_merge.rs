@@ -30,6 +30,8 @@ pub(crate) enum Unit {
         block_type: BlockType,
         level: Option<u8>,
         parents: Vec<ParentKind>,
+        row_start: bool,
+        cell_start: bool,
     },
     Char(char, InlineMarks),
 }
@@ -48,6 +50,8 @@ fn to_units(blocks: &[BodyBlock]) -> Vec<Unit> {
             block_type: block.block_type,
             level: block.level,
             parents: block.parents.clone(),
+            row_start: block.row_start,
+            cell_start: block.cell_start,
         });
         for span in &block.spans {
             units.extend(span.text.chars().map(|c| Unit::Char(c, span.marks.clone())));
@@ -64,10 +68,14 @@ pub(crate) fn from_units(units: Vec<Unit>) -> Vec<BodyBlock> {
                 block_type,
                 level,
                 parents,
+                row_start,
+                cell_start,
             } => blocks.push(BodyBlock {
                 block_type,
                 level,
                 parents,
+                row_start,
+                cell_start,
                 spans: Vec::new(),
             }),
             Unit::Char(c, marks) => {
@@ -96,6 +104,8 @@ fn empty_paragraph() -> BodyBlock {
         block_type: BlockType::Paragraph,
         level: None,
         parents: Vec::new(),
+        row_start: false,
+        cell_start: false,
         spans: Vec::new(),
     }
 }
@@ -281,6 +291,8 @@ pub fn merge_body_blocks(
                 block_type: BlockType::Paragraph,
                 level: None,
                 parents: Vec::new(),
+                row_start: false,
+                cell_start: false,
             },
         );
     }
@@ -296,6 +308,8 @@ mod tests {
             block_type: BlockType::Paragraph,
             level: None,
             parents: Vec::new(),
+            row_start: false,
+            cell_start: false,
             spans: if text.is_empty() {
                 Vec::new()
             } else {

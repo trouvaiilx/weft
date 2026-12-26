@@ -155,7 +155,7 @@ This catalogue defines **58 distinct, non-duplicative actor-goal use cases (`UC-
   3. The node retains its immutable `NodeId`, `title`, `parent_id`, and sibling position.
   4. The editor displays the updated text immediately without network dependencies.
 - **7. Alternate and Exception Flows:**
-  - `7a.` *Formatted content pasted from clipboard:* Formatting the body supports (`FR-035`) is kept; anything else (images, tables, colours, unsupported block types) is reduced to text. (Superseded `2026-12-21`: *"Formatting attributes are stripped or normalized to plain text consistent with the plain-text node model"*.)
+  - `7a.` *Formatted content pasted from clipboard:* Formatting the body supports (`FR-035`) is kept; anything else (images, colours, unsupported block types) is reduced to text. *(Tables are supported as of `2026-12-26` under `UC-040`; originally superseded `2026-12-21`: "Formatting attributes are stripped or normalized to plain text consistent with the plain-text node model".)*
   - `7b.` *Node became tombstoned via prior sync:* Editing a tombstoned node is blocked in the live editor; tombstoned content remains read-only in review inspection (`UC-030`).
   - `7c.` *A peer's edit arrives while `ACT-1` is in the editor:* Once `ACT-1`'s pending edit is saved, the merged body is applied to the editor as one minimal replace step; the caret and `ACT-1`'s undo history are kept ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §1).
 - **8. Postconditions:** The node's Automerge `Text` `body` reflects `ACT-1`'s character mutations while structural attributes remain unchanged.
@@ -910,9 +910,9 @@ This catalogue defines **58 distinct, non-duplicative actor-goal use cases (`UC-
 ### UC-040: Format text in a section body
 
 - **1. ID and Name:** `UC-040` — Format text in a section body
-- **2. Goal and Description:** Allow `ACT-1` to give a section body structure and emphasis (headings, bulleted and numbered lists with nesting, quotes, bold, italic, strikethrough, inline code) that every collaborator sees after sync.
+- **2. Goal and Description:** Allow `ACT-1` to give a section body structure and emphasis (headings, bulleted and numbered lists with nesting, quotes, tables with header and data cells, bold, italic, strikethrough, inline code) that every collaborator sees after sync.
 - **3. Primary and Supporting Actors:** Primary: `ACT-1` (Local Document User); Supporting: `ACT-3` (Local Persistence Subsystem)
-- **4. Trigger:** `ACT-1` uses the format toolbar, a keyboard shortcut (for example `Mod+B`, `Mod+Alt+2`, `Mod+Shift+8`) or a typing shortcut (for example `## ` or `- ` at the start of a line) in the body editor.
+- **4. Trigger:** `ACT-1` uses the format toolbar (including **Insert table**, **Add row below**, **Add column after**, and **Delete table**), a keyboard shortcut (for example `Mod+B`, `Mod+Alt+2`, `Mod+Shift+8`) or a typing shortcut (for example `## ` or `- ` at the start of a line) in the body editor.
 - **5. Preconditions:** A live node is selected (`UC-003`); a local profile is configured (`UC-016`).
 - **6. Main Success Flow:**
   1. The editor applies the format to the selection or the current block and shows it immediately.
@@ -927,7 +927,7 @@ This catalogue defines **58 distinct, non-duplicative actor-goal use cases (`UC-
 - **9. Related FR and NFR:** `FR-035`, `FR-006`, `FR-011`; `NFR-001`, `NFR-003`, `NFR-010`
 - **10. Priority and Release:** `Should` (`MVP`) | Status: `Proposed`
 - **11. Acceptance Criteria:** `AC-048`, `AC-049`
-- **12. Notes and Assumptions:** Storage and the plain-until-formatted rule are in [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §2–§3.
+- **12. Notes and Assumptions:** Storage and the plain-until-formatted rule are in [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §2–§3. **Newly added (`2026-12-26`):** Table support (`table`, `table-row`, `table-cell`, `table-header` containers with `row_start` and `cell_start` boundary flags) was added so tables in section bodies persist, sync, and converge natively in Automerge.
 
 ### UC-041: Add, edit, or open a link in a section body
 
