@@ -1,4 +1,4 @@
-# The commands under "Checks" in README.md, on every pull request and on main. Once a week too,
+# The commands under "Checks" in CONTRIBUTING.md, on every pull request and on main. Once a week too,
 # because a fault in a library can become known while nothing changes here.
 name: Checks
 

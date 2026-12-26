@@ -2,7 +2,7 @@
 title: Stage 6 Implementation Development Log
 status: Active
 created: 2026-12-10
-updated: 2026-12-25
+updated: 2026-12-26
 tags:
   - weft
   - stage-6
@@ -539,7 +539,7 @@ On `production-readiness`, cut from `main` at `8d1246f`; not pushed. The user as
 
 ### 8.17 Logo, Packages and Updates (`2026-12-25`)
 
-On `packaging`, cut from `production-readiness`; not pushed. The user chose the logo "One Thread" from three, and asked for every processor of each system, without paid certificates. How it works is in [[Packaging]] and [[Releasing]]; [[Installing-Weft]] is for the people who use it.
+On `packaging`, cut from `production-readiness`; merged into `main` (PR #16, `1c41bfc`) and tagged `v0.4.0` on `2026-12-26`. The user chose the logo "One Thread" from three, and asked for every processor of each system, without paid certificates. How it works is in [[Packaging]] and [[Releasing]]; [[Installing-Weft]] is for the people who use it.
 
 | Commit | Scope |
 |---|---|
@@ -577,7 +577,7 @@ On `packaging`, cut from `production-readiness`; not pushed. The user chose the 
 | Windows x64 | yes | yes, on Windows 11 | yes |
 | Windows x86 | yes | yes, on 64-bit Windows 11 | no |
 | Windows ARM64 | yes, on GitHub | yes, on GitHub: Windows 11 | no |
-| macOS, both processors | yes, on GitHub | the first try found the fault below | no |
+| macOS, both processors | yes, on GitHub | yes, on GitHub: Apple silicon and Intel, also from Finder | no |
 | Linux x64 | yes | yes: Debian 12, Ubuntu 24.04, Fedora | yes, the AppImage |
 | Linux x86 | yes | yes: Debian 12 | leads to the download page |
 | Linux ARMv7, RISC-V | yes | installed with all it needs, not started: this computer only imitates them | leads to the download page |
@@ -589,13 +589,21 @@ What says *no* is built and tried by `release.yml` on GitHub's own Macs and ARM 
 
 **The first runs on GitHub (`2026-12-26`)** built every package, tried all but those of macOS with success, and found five things that Windows on one computer could not show:
 
-- **Weft did not start on macOS:** it said that a window `main` already exists. `99e1d57` has Weft open its window itself, but `tauri.macos.conf.json` replaces the whole list of windows, and there Tauri still opened it too. The same settings in a Windows build give the same error, and none after the fix. Weft now also leaves a window alone that Tauri has opened, and `TEST-081` compares the files.
+- **Weft did not start on macOS:** it said that a window `main` already exists. `99e1d57` has Weft open its window itself, but `tauri.macos.conf.json` replaces the whole list of windows, and there Tauri still opened it too. The same settings in a Windows build give the same error, and none after the fix. Weft now also leaves a window alone that Tauri has opened, and `TEST-081` compares the files. With `1c1f305` every package passes on both kinds of Mac, the one for both processors included.
 - A bare `file:` address is the topmost folder on Linux and macOS, and Weft tried to open it (`d1978c2`).
 - PowerShell keeps a `--` for itself, so the Windows builds were refused an argument. It is quoted now.
 - `cargo-about` installs nothing without its feature `cli`, and calls that a success.
 - The 32-bit test has no network on GitHub's newest Ubuntu: its Docker 29.4.2 blocks the call that 32-bit programs make for it (`actions/runner-images#14790`). It runs on Ubuntu 24.04 until that is fixed. The script also went on without a list of packages and called them broken; it stops there now and says why. The same package passes on this computer.
 
 **Baseline:** unchanged, `55b2468`.
+
+### 8.18 The First Release and the Repository (`2026-12-26`)
+
+At the user's request: a release for every stable version from now on, a README for people who might use Weft, and rules for the repository. The app is unchanged.
+
+- `README.md` says what Weft is, with pictures of the app taken with `samples/campus-hackathon-plan.weft`, and where to get it. How to use Weft moved to [[Using-Weft]], how to build and check it to `CONTRIBUTING.md`. The course and the stages are in this vault only.
+- What GitHub enforces is in [[Releasing]] §5.
+- **Released without the full two-computer check of live editing,** which [[Production-Readiness]] §4 asked for before a release: the user decided to release (`2026-12-26`). The README says that live editing is new, and the check stays open (§9).
 
 ---
 

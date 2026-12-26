@@ -2,7 +2,7 @@
 title: Production Readiness Report
 status: Active
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-26
 tags:
   - weft
   - implementation
@@ -85,7 +85,7 @@ Finding 10 was measured on two different sets of documents: `6.6 s` before, on o
 | Installers not signed | As decided. [[Installing-Weft]] explains the warnings; updates have a signature of their own |
 | No format number in the workspace | Closed: a Weft that finds a newer format leaves the folder alone ([[Persistence-and-Transport]] §1.4) |
 | No check for new advisories | Closed: on every pull request and once a week |
-| Live collaboration between two real computers | Still open, and should be done before a release is published |
+| Live collaboration between two real computers | Still open. The user decided on `2026-12-26` to release `0.4.0` without it, and the README says that live editing is new |
 
 ## 5. Test Results
 
