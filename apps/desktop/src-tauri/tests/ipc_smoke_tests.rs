@@ -639,11 +639,12 @@ async fn all_weft_error_variants_json_contract_and_backup_roundtrip() {
         .expect("restored tree");
     assert_eq!(restored_tree.nodes[&n1].body, "v2 uncommitted");
 
-    // All 18 WeftError variants map to expected deterministic IpcError codes.
+    // All WeftError variants map to expected deterministic IpcError codes.
     let doc_uuid = DocumentId::new();
     let node_uuid = weft_core::NodeId::new();
     let all_variants = vec![
         (WeftError::WorkspaceInUse, "WorkspaceInUse", false),
+        (WeftError::WorkspaceTooNew, "WorkspaceTooNew", false),
         (
             WeftError::DocumentNotFound(doc_uuid),
             "DocumentNotFound",
@@ -724,7 +725,7 @@ async fn all_weft_error_variants_json_contract_and_backup_roundtrip() {
             true,
         ),
     ];
-    assert_eq!(all_variants.len(), 18);
+    assert_eq!(all_variants.len(), 19);
     for (weft_err, expected_code, expected_recoverable) in all_variants {
         let ipc = IpcError::from(&weft_err);
         assert_eq!(ipc.code, expected_code);

@@ -9,6 +9,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
+  ArrowDownToLine,
   ArrowLeft,
   ArrowRight,
   ChevronsDownUp,
@@ -82,6 +83,9 @@ interface WorkspaceSidebarProps {
   localProfile: LocalProfile | null;
   settingsOpen: boolean;
   onToggleSettings: () => void;
+  /** The newer version there is, if any. */
+  updateVersion: string | null;
+  onUpdate: () => void;
   /** Items for a right-click on the top row, which drags the window. */
   getWindowMenu: () => MenuEntry[];
   documents: DocumentSummary[];
@@ -185,6 +189,8 @@ export function WorkspaceSidebar({
   localProfile,
   settingsOpen,
   onToggleSettings,
+  updateVersion,
+  onUpdate,
   getWindowMenu,
   documents,
   pinnedDocIds,
@@ -967,6 +973,15 @@ export function WorkspaceSidebar({
       )}
 
       <footer className="sidebar-footer">
+        {updateVersion && (
+          <SidebarAction
+            icon={ArrowDownToLine}
+            label={`Update to ${updateVersion}`}
+            collapsed={collapsed}
+            aria-haspopup="dialog"
+            onClick={onUpdate}
+          />
+        )}
         <button
           type="button"
           className="sidebar-profile"

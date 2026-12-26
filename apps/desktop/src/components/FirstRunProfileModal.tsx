@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AlertCircle, UserCheck } from "lucide-react";
+import { WeftMark } from "./WeftMark";
 
 interface FirstRunProfileModalProps {
   onSaveProfile: (displayName: string) => Promise<void>;
@@ -46,6 +47,7 @@ export function FirstRunProfileModal({ onSaveProfile }: FirstRunProfileModalProp
         aria-modal="true"
         aria-labelledby="first-run-profile-title"
       >
+        <WeftMark size={48} />
         <h2 id="first-run-profile-title" className="modal-title">
           Set your collaborator display name
         </h2>

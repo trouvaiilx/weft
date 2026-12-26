@@ -22,10 +22,14 @@ import type {
   PeerPresence,
   PresenceUpdate,
   NodeId,
+  OpenedDocument,
+  OpenedFiles,
   PeerAddress,
   ProjectedTree,
   SharedDocSummary,
   StudyMode,
+  UpdateProgress,
+  UpdateWay,
   SyncSessionOutcome,
   WorkspaceSnapshot,
 } from "../types/ipc";
@@ -318,10 +322,15 @@ export const weftClient = {
     );
   },
 
-  importWeftArchive(path: string): Promise<DocumentId> {
+  importWeftArchive(path: string): Promise<OpenedDocument> {
     return callCommand("import_weft_archive", { path }, () =>
       previewMock.importWeftArchive()
     );
+  },
+
+  /** Opens the files that were opened with Weft from a file manager, each once. */
+  openWaitingFiles(): Promise<OpenedFiles> {
+    return callCommand("open_waiting_files", undefined, async () => ({ opened: [], failed: [] }));
   },
 
   setStudyMode(mode: StudyMode): Promise<StudyMode> {
@@ -403,6 +412,12 @@ export const weftClient = {
     );
   },
 
+  /** Someone opened a file with Weft (`weft://files-waiting`); see `openWaitingFiles`. */
+  async onFilesWaiting(callback: () => void): Promise<() => void> {
+    if (!isTauriRuntime()) return () => {};
+    return listen("weft://files-waiting", () => callback());
+  },
+
   /** How many documents `listDocuments` left out because they cannot be read. */
   countUnreadableDocuments(): Promise<number> {
     return callCommand("count_unreadable_documents", undefined, async () => 0);
@@ -411,6 +426,29 @@ export const weftClient = {
   /** The running app's version, from the workspace `Cargo.toml`; null in a browser. */
   async getAppVersion(): Promise<string | null> {
     return isTauriRuntime() ? getVersion() : null;
+  },
+
+  getUpdateWay(): Promise<UpdateWay> {
+    return callCommand<UpdateWay>("update_way", undefined, async () => "none");
+  },
+
+  /** Asks GitHub for a newer version (`FR-057`); null when this is the newest. */
+  checkForUpdate(): Promise<{ version: string } | null> {
+    return callCommand("check_for_update", undefined, async () => null);
+  },
+
+  /** Downloads and installs the update that was found; false when that was cancelled. */
+  installUpdate(): Promise<boolean> {
+    return callCommand("install_update", undefined, async () => false);
+  },
+
+  cancelUpdate(): Promise<void> {
+    return callCommand("cancel_update", undefined, async () => {});
+  },
+
+  async onUpdateProgress(callback: (progress: UpdateProgress) => void): Promise<() => void> {
+    if (!isTauriRuntime()) return () => {};
+    return listen<UpdateProgress>("weft://update-progress", (event) => callback(event.payload));
   },
 
   async pickExportPath(defaultFilename: string): Promise<string | null> {

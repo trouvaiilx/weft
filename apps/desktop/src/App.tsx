@@ -32,7 +32,10 @@ import {
   useUnreadableCount,
   useUnsavedDocuments,
 } from "./components/WorkspaceAlerts";
+import { useWaitingFiles } from "./openedFiles";
+import { useUpdates } from "./updates";
 import { TombstoneModal } from "./components/TombstoneModal";
+import { UpdateDialog } from "./components/UpdateDialog";
 import { TruncationTooltip } from "./components/TruncationTooltip";
 import { WindowControls, buildWindowMenu } from "./components/WindowControls";
 import { WorkspaceSidebar } from "./components/WorkspaceSidebar";
@@ -107,6 +110,7 @@ import type {
   DocumentView,
   IpcError,
   NodeId,
+  OpenedFiles,
   SemanticFacet,
   StudyMode,
   TombstoneRecord,
@@ -137,6 +141,12 @@ interface PaneChange {
   apply: (panes: PaneWorkspace, active: DocumentId | null) => PaneWorkspace;
 }
 
+/**
+ * What one pane's editor has saved of a section, and what it still has to save. It stays when
+ * everything is saved: the editor starts over from the saved body only when it is redrawn, and
+ * a key pressed before that must be merged against what was saved last, or the words saved just
+ * now would go in a second time.
+ */
 interface PendingNodeEdit {
   docId: DocumentId;
   latestSeq: number;
@@ -241,6 +251,8 @@ export function App() {
   /** The invite being shown for a live document (Stage 6f). */
   const [invite, setInvite] = useState<{ docId: DocumentId; code: string } | null>(null);
   const [joinOpen, setJoinOpen] = useState(false);
+  const updates = useUpdates(preferences.dailyUpdateCheck);
+  const [updateOpen, setUpdateOpen] = useState(false);
   /** A live document whose code its giver has replaced. */
   const [expiredCode, setExpiredCode] = useState<{
     docId: DocumentId;
@@ -264,6 +276,7 @@ export function App() {
   const [drawerWidth, setDrawerWidth] = usePanelWidth(DRAWER_PANEL);
   const { pinned: pinnedDocIds, togglePin, unpin } = usePinnedDocuments();
   const [errorBanner, setErrorBanner] = useState<IpcError | null>(null);
+  const [openedFiles, setOpenedFiles] = useState<OpenedFiles | null>(null);
   const [editorCommand, setEditorCommand] = useState<EditorCommand | null>(null);
   const editorCommandSeqRef = useRef(0);
 
@@ -552,6 +565,8 @@ export function App() {
   });
   const unreadableCount = useUnreadableCount(Boolean(snapshot?.local_profile));
 
+  useWaitingFiles(Boolean(snapshot?.local_profile), showOpenedFiles, reportError);
+
   const firstRunModalOpen = Boolean(snapshot && snapshot.local_profile === null);
   const otherModalOpen =
     firstRunModalOpen ||
@@ -559,7 +574,8 @@ export function App() {
     tombstoneInspect !== null ||
     deleteTarget !== null ||
     invite !== null ||
-    joinOpen;
+    joinOpen ||
+    updateOpen;
   const hasBlockingModal = otherModalOpen || expiredCode !== null;
   const settingsDialogOpen = settingsOpen && !hasBlockingModal;
   const workspaceInert = hasBlockingModal || settingsDialogOpen;
@@ -668,14 +684,18 @@ export function App() {
     paneCommands.goToPane(panesRef.current.focused);
   }
 
+  /** A title being edited is saved when its field is left, which removing it skips. */
+  function leaveTitleField() {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active.closest(".pane")) active.blur();
+  }
+
   /**
    * New document: the focused pane goes to the home page, with its title field
    * ready. Back returns to what the pane showed.
    */
   function handleNewDocument() {
-    const active = document.activeElement;
-    // A title being edited is saved when its field is left, which removing it skips.
-    if (active instanceof HTMLElement && active.closest(".pane")) active.blur();
+    leaveTitleField();
     setFollowing(null);
     updatePanes((ws) => goHome(ws, ws.focused));
     const paneId = panesRef.current.focused;
@@ -903,9 +923,7 @@ export function App() {
       }
     } finally {
       entry.inFlight = false;
-      if (entry.waiters.length === 0) {
-        pendingEditsRef.current.delete(key);
-      }
+      if (deletedDocIdsRef.current.has(docId)) pendingEditsRef.current.delete(key);
     }
   }
 
@@ -925,6 +943,10 @@ export function App() {
     const key = `${paneId}:${docId}:${nodeId}`;
     let entry = pendingEditsRef.current.get(key);
     if (!entry) {
+      // A pane has one editor, so what it had open before is done with once it is saved.
+      for (const [other, { inFlight }] of pendingEditsRef.current) {
+        if (other.startsWith(`${paneId}:`) && !inFlight) pendingEditsRef.current.delete(other);
+      }
       entry = {
         docId,
         latestSeq: 0,
@@ -1300,14 +1322,18 @@ export function App() {
     setLanSyncOpen(true);
   }, []);
 
-  const handleOpenLanSyncFromSettings = useCallback(() => {
-    // Settings unmounts on the way; hand focus back to its trigger afterwards.
+  /** Settings unmounts on the way to another dialog; focus goes back to its trigger afterwards. */
+  const leaveSettings = useCallback(() => {
     modalReturnFocusRef.current = document.querySelector<HTMLElement>(
       "[data-settings-trigger='true']"
     );
     setSettingsOpen(false);
-    setLanSyncOpen(true);
   }, []);
+
+  const handleOpenLanSyncFromSettings = useCallback(() => {
+    leaveSettings();
+    setLanSyncOpen(true);
+  }, [leaveSettings]);
 
   function handleSetBranchExpanded(paneId: PaneId, rootId: NodeId | null, expanded: boolean) {
     updatePanes((ws) => {
@@ -1381,7 +1407,20 @@ export function App() {
     try {
       const path = await weftClient.pickImportPath();
       if (!path) return;
-      await weftClient.importWeftArchive(path);
+      const document = await weftClient.importWeftArchive(path);
+      await showOpenedFiles({ opened: [document], failed: [] });
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  /** Shows the last document that was opened from a file, and says what is not as expected. */
+  async function showOpenedFiles(files: OpenedFiles) {
+    setOpenedFiles(files);
+    if (files.opened.length === 0) return;
+    leaveTitleField();
+    setSettingsOpen(false);
+    try {
       await refreshAndShowActive();
     } catch (err) {
       reportError(err);
@@ -1456,6 +1495,11 @@ export function App() {
             onUpdateDisplayName={handleSaveProfile}
             localListenAddr={snapshot?.local_listen_addr ?? null}
             onOpenLanSync={handleOpenLanSyncFromSettings}
+            updates={updates}
+            onUpdate={() => {
+              leaveSettings();
+              setUpdateOpen(true);
+            }}
           />
         )}
       </Presence>
@@ -1491,6 +1535,11 @@ export function App() {
           localProfile={snapshot?.local_profile ?? null}
           settingsOpen={settingsOpen}
           onToggleSettings={toggleSettings}
+          updateVersion={updates.version}
+          onUpdate={() => {
+            rememberReturnFocus();
+            setUpdateOpen(true);
+          }}
           getWindowMenu={getWindowMenu}
           documents={documents}
           pinnedDocIds={pinnedDocIds}
@@ -1608,6 +1657,8 @@ export function App() {
           unsaved={unsavedDocIds}
           documents={documents}
           unreadableCount={unreadableCount}
+          openedFiles={openedFiles}
+          onDismissOpenedFiles={() => setOpenedFiles(null)}
         />
       </div>
 
@@ -1653,6 +1704,17 @@ export function App() {
             onCodeChange={(code) => setInvite({ docId: shown.docId, code })}
             onStopLive={() => void handleStopLive(shown.docId)}
             onClose={() => setInvite(null)}
+            returnFocusTo={modalReturnFocusRef.current}
+          />
+        )}
+      </Presence>
+
+      <Presence value={updateOpen ? updates.version : null}>
+        {(version) => (
+          <UpdateDialog
+            version={version}
+            updates={updates}
+            onClose={() => setUpdateOpen(false)}
             returnFocusTo={modalReturnFocusRef.current}
           />
         )}

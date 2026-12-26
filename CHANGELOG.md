@@ -2,6 +2,27 @@
 
 What changed in Weft, for the people who use it. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/); [Versioning](docs/06-implementation/Versioning.md) says how they are chosen. How each change was built and checked is in the [Development Log](docs/06-implementation/Development-Log.md).
 
+## [Unreleased]
+
+## [0.4.0] - 2026-12-25
+
+The first Weft that can be installed. Documents, `.weft` files, LAN Sync and live sessions work with 0.3.0.
+
+### Added
+
+- Weft has a logo and an icon.
+- Weft can be installed, on Windows, macOS and Linux and on every processor it can be built for. Removing it keeps your documents unless you say otherwise.
+- Weft looks for a newer version once a day and installs it when you say so. It takes only files that its authors signed. **Settings → About** turns the daily look off.
+- Open a `.weft` file from your file manager and it opens in Weft. If you already have that document, your copy opens and stays as it is.
+
+### Fixed
+
+- Fast typing no longer doubles or loses letters, and no longer takes out what someone else wrote at the same moment. It happened between saving and drawing, so mostly on slow computers and in large documents.
+- Importing a document that you already have opens your copy. It used to end in an error with a long number.
+- When its window cannot be opened, Weft says so. It used to just not appear.
+- Error messages at the top of the window can be read in the dark theme.
+- An older Weft does not open documents that a newer one has changed in a way it could damage.
+
 ## [0.3.1] - 2026-12-25
 
 Documents, `.weft` files, LAN Sync and live sessions work with 0.3.0.

@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -245,7 +246,10 @@ function NodeEditorDetail({
   const findBodyCurrent = findHere?.field === "body" ? findHere.occurrence : null;
 
   const prevPropTitleRef = useRef(node.title);
-  /** The body the editor's content came from: what a save is merged against (`FR-044`). */
+  /**
+   * The body the editor's content came from: what a save is merged against (`FR-044`). A new
+   * array each time the editor starts over, by which the app tells that it did.
+   */
   const editorBaseRef = useRef(draftBlocks);
   /** Bumped when a save settles, so a body that arrived meanwhile is applied then. */
   const [bodySettled, setBodySettled] = useState(0);
@@ -273,11 +277,13 @@ function NodeEditorDetail({
   }, [node.title]);
 
   // A body from outside (a collaborator, a merge, a sync) is applied while
-  // nothing is being saved; during a save it waits for the save to settle.
-  useEffect(() => {
+  // nothing is being saved; during a save it waits for the save to settle. In
+  // one go with the text in the editor: a key pressed between the two would
+  // take what is new in the body out again.
+  useLayoutEffect(() => {
     if (bodyDirtyRef.current) return;
     const incoming = bodyBlocksOf(node);
-    editorBaseRef.current = incoming;
+    editorBaseRef.current = [...incoming];
     setDraftBlocks((current) => (blocksEqual(current, incoming) ? current : incoming));
   }, [node, bodySettled]);
 
