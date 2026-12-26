@@ -91,6 +91,8 @@ fn block(block_type: BlockType, parents: Vec<ParentKind>, spans: Vec<InlineSpan>
         block_type,
         level: None,
         parents,
+        row_start: false,
+        cell_start: false,
         spans,
     }
 }
@@ -104,6 +106,8 @@ fn heading(level: u8, t: &str) -> BodyBlock {
         block_type: BlockType::Heading,
         level: Some(level),
         parents: vec![],
+        row_start: false,
+        cell_start: false,
         spans: vec![text(t)],
     }
 }

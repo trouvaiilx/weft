@@ -1325,6 +1325,8 @@ fn rich_block(
         block_type,
         level,
         parents,
+        row_start: false,
+        cell_start: false,
         spans,
     }
 }

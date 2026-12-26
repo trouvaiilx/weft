@@ -3,6 +3,7 @@ import { useEditorState, type Editor } from "@tiptap/react";
 import {
   Bold,
   Code,
+  Columns3,
   Heading1,
   Heading2,
   Heading3,
@@ -13,8 +14,11 @@ import {
   ListIndentIncrease,
   ListOrdered,
   Pilcrow,
+  Rows3,
   Strikethrough,
+  Table,
   TextQuote,
+  Trash2,
   type LucideIcon,
 } from "lucide-react";
 import { usePaneDomId } from "../panes/paneDom";
@@ -33,7 +37,7 @@ interface ToolbarButton {
   id: string;
   label: string;
   /** Keys as the app's menus write them ("mod" is Ctrl, or ⌘ on macOS). */
-  keys: string;
+  keys?: string;
   icon: LucideIcon;
   pressed?: boolean;
   disabled?: boolean;
@@ -68,6 +72,7 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
       canQuote: e.can().toggleBlockquote(),
       canIndent: e.can().sinkListItem("listItem"),
       canOutdent: e.can().liftListItem("listItem"),
+      inTable: e.isActive("table"),
     }),
   });
 
@@ -165,6 +170,37 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
         run: () => chain().sinkListItem("listItem").run(),
       },
     ],
+    [
+      {
+        id: "table",
+        label: "Insert table",
+        icon: Table,
+        pressed: state.inTable,
+        run: () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
+      },
+      ...(state.inTable
+        ? [
+            {
+              id: "addRowAfter",
+              label: "Add row below",
+              icon: Rows3,
+              run: () => chain().addRowAfter().run(),
+            },
+            {
+              id: "addColumnAfter",
+              label: "Add column after",
+              icon: Columns3,
+              run: () => chain().addColumnAfter().run(),
+            },
+            {
+              id: "deleteTable",
+              label: "Delete table",
+              icon: Trash2,
+              run: () => chain().deleteTable().run(),
+            },
+          ]
+        : []),
+    ],
   ];
 
   const buttons = groups.flat();
@@ -201,7 +237,7 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
           <span className="editor-toolbar-divider" aria-hidden="true" />
           {group.map((button) => {
             const Icon = button.icon;
-            const shortcut = formatShortcut(button.keys);
+            const shortcut = button.keys ? formatShortcut(button.keys) : undefined;
             return (
               <button
                 key={button.id}
@@ -212,7 +248,7 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
                 type="button"
                 className="icon-btn icon-btn--square format-toolbar-button"
                 aria-label={button.label}
-                aria-keyshortcuts={ariaShortcut(button.keys)}
+                aria-keyshortcuts={button.keys ? ariaShortcut(button.keys) : undefined}
                 aria-pressed={button.pressed === undefined ? undefined : button.pressed}
                 data-tooltip={button.label}
                 data-tooltip-keys={shortcut}

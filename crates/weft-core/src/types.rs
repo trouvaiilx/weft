@@ -207,7 +207,7 @@ pub enum BlockType {
     OrderedListItem,
 }
 
-/// A container enclosing a block: a list item it continues or nests in, or a quote.
+/// A container enclosing a block: a list item it continues or nests in, a quote, or a table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ParentKind {
     /// Inside an item of a bulleted list.
@@ -219,6 +219,18 @@ pub enum ParentKind {
     /// Inside a quote.
     #[serde(rename = "blockquote")]
     Blockquote,
+    /// Inside a table (newly added).
+    #[serde(rename = "table")]
+    Table,
+    /// Inside a table row (newly added).
+    #[serde(rename = "table-row")]
+    TableRow,
+    /// Inside a table data cell (newly added).
+    #[serde(rename = "table-cell")]
+    TableCell,
+    /// Inside a table header cell (newly added).
+    #[serde(rename = "table-header")]
+    TableHeader,
 }
 
 /// Inline formats on a run of text in a rich body.
@@ -274,6 +286,12 @@ pub struct BodyBlock {
     /// Enclosing containers, outermost first (at most six).
     #[serde(default)]
     pub parents: Vec<ParentKind>,
+    /// True when this block starts a new table row (newly added).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub row_start: bool,
+    /// True when this block starts a new table cell (newly added).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub cell_start: bool,
     /// Inline content, in order.
     #[serde(default)]
     pub spans: Vec<InlineSpan>,

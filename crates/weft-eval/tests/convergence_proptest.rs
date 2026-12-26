@@ -485,6 +485,8 @@ fn apply_format_mode(
                 block_type: BlockType::UnorderedListItem,
                 level: None,
                 parents: block.parents.clone(),
+                row_start: false,
+                cell_start: false,
                 spans: vec![InlineSpan {
                     text: format!("Item-{step_idx}-{seed}"),
                     marks: InlineMarks {
