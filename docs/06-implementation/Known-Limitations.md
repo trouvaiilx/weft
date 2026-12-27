@@ -2,7 +2,7 @@
 title: Known Limitations and Implementation Nuances
 status: Active
 created: 2026-12-10
-updated: 2026-12-26
+updated: 2026-12-27
 tags:
   - weft
   - stage-6
@@ -182,6 +182,10 @@ related:
 - **Concurrent splits (confirmed in Task 3):** two people pressing Enter at the same place at the same time can leave an extra empty paragraph after the merge. It is a normal paragraph that either can delete. The same happens when two people format the same plain section for the first time at the same time: each turns its line breaks into block markers, so the merge can hold an empty paragraph where both did (`rich_text_tests::concurrent_first_formatting_on_two_peers_converges`).
 - **Typing at the edge of a run while someone formats it (found in Task 3):** text one person types right after a word at the same time as another person makes that word bold or a link may stay unformatted after the merge. Every replica shows the same result (`rich_text_tests::concurrent_typing_beside_formatted_runs_converges`). Typing after formatted text in your own editor continues the format as usual.
 - **Formatting stays in the body:** the title stays plain text and the rationale note stays plain text, by user decision.
+- **Tables need Weft `0.5.0` on every computer:** Weft `0.4.0` and older shows each cell as a paragraph, and an edit of that section there takes the table away for everyone. The words stay. The `.weft` format and the sync protocols are unchanged, so nothing warns about it.
+- **A row and a column added at the same moment** leave one row a cell short. It shows as an empty cell. If both people were already typing in their new cells, all the words are kept, but some can end up in the cell beside the one meant.
+- **Tables are plain:** no merged cells, column widths, alignment or formulas, and no table inside a list, a quote or another table. Merged cells are split when a table is pasted.
+- **The review names the cell's text, not its place:** a change in a table reads "Table cell" or "Table header" with the words, without the row or the column.
 
 ## 18. Live Collaboration (`Stage 6f — Built, Two-Computer Check Not Complete`)
 

@@ -2,7 +2,7 @@
 title: Acceptance Criteria
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-23
+updated: 2026-12-27
 tags:
   - weft
   - stage-2
@@ -429,7 +429,7 @@ related:
 - **Verifies:** `FR-035` (`UC-040`)
 - **Given:** Live node `N1` whose `body` is the plain text `"Intro\nFirst\nSecond"`.
 - **When:** `ACT-1` turns `Intro` into a level-2 heading, bolds `First`, makes `First` and `Second` a bulleted list, indents `Second` under `First`, and the document is saved, closed and reopened.
-- **Then:** `N1.body_blocks` reads back `heading(level 2) "Intro"`, `unordered-list-item "First"` with `bold` over `First`, and `unordered-list-item "Second"` with `parents = ["unordered-list-item"]`; `N1.body` (the plain projection) is still `"Intro\nFirst\nSecond"`; the formatting is held as Automerge block markers and marks in `N1`'s existing `Text` object, attributed to `ACT-1`; a block list with a heading level of `4`, more than `6` parents or an unknown mark is rejected with `InvalidOperation` and writes nothing.
+- **Then:** `N1.body_blocks` reads back `heading(level 2) "Intro"`, `unordered-list-item "First"` with `bold` over `First`, and `unordered-list-item "Second"` with `parents = ["unordered-list-item"]`; `N1.body` (the plain projection) is still `"Intro\nFirst\nSecond"`; the formatting is held as Automerge block markers and marks in `N1`'s existing `Text` object, attributed to `ACT-1`; a block list with a heading level of `4`, more than `6` parents or an unknown mark is rejected with `InvalidOperation` and writes nothing. A table with a header row reads back with the same rows and cells, two tables next to each other stay two, and a table inside a list, a quote or another table is rejected the same way (amended `2026-12-27`).
 - **Verification Mode:** `weft-core` integration tests (`TEST-055`) + `apps/desktop` Vitest (`TEST-058`).
 
 ### AC-049: Plain Until Formatted, and Concurrent Formatting Converges
@@ -437,7 +437,7 @@ related:
 - **Verifies:** `FR-035` (`UC-040`); `NFR-001`
 - **Given:** A document created before Stage 6e with plain bodies, open on Peers A and B.
 - **When:** Peer A opens every section and types in `N1` without formatting; then, offline, Peer A bolds a word in `N2` while Peer B inserts a sentence in the same paragraph of `N2` and turns another paragraph of `N2` into a quote; the peers sync in either order.
-- **Then:** Opening sections writes no operation, and Peer A's typing in `N1` writes only text operations (`N1.body_blocks` stays `None`); after sync both peers hold identical `N2.body` and `N2.body_blocks`, containing Peer A's bold word, Peer B's sentence and Peer B's quote; `edit_node_body` with a plain string on `N2` is rejected with `InvalidOperation`.
+- **Then:** Opening sections writes no operation, and Peer A's typing in `N1` writes only text operations (`N1.body_blocks` stays `None`); after sync both peers hold identical `N2.body` and `N2.body_blocks`, containing Peer A's bold word, Peer B's sentence and Peer B's quote; `edit_node_body` with a plain string on `N2` is rejected with `InvalidOperation`. When one peer adds a row to a table and the other a column or text in a cell, both peers end with the same table and no text is lost (amended `2026-12-27`).
 - **Verification Mode:** `weft-core` integration tests (`TEST-055`) + `weft-eval` convergence proptest with formatting actions (`TEST-056`).
 
 ### AC-050: Links Accept Only Web and Mail Addresses and Open Outside the App

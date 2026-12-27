@@ -2,7 +2,7 @@
 title: Weft System Design Specification
 status: approved
 created: 2026-12-09
-updated: 2026-12-23
+updated: 2026-12-27
 tags:
   - fyp
   - weft
@@ -140,6 +140,7 @@ Three architectural approaches were evaluated during brainstorming:
 - **Formatting:** a `body` may carry inline marks (bold, italic, strikethrough, inline code, links to `http`/`https`/`mailto` opened in the system browser) and block markers (paragraph, headings 1–3, bulleted and numbered list items with nesting, quotes), stored natively in the node's existing Automerge `Text`. A body nobody has formatted stays plain.
 - **Review:** a formatting change is part of `edit` ("Formatting changed"); the five operations and the five review categories are unchanged.
 - **Unchanged:** the single-type node tree, the LAN-only sync protocol, the `.weft` archive format, and every other non-goal in §2.2.
+- **Tables (`2026-12-27`):** a section may also hold tables of header and data cells, at the top level of its text. Merged cells, column widths and formulas stay out.
 - **Records:** [[Scope-and-Boundaries]] §3, [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]], [[2026-12-21-stage-6e-prosemirror-editor]].
 
 ### 5.2 Document Container, Discovery & Multi-Document Workspace (`[Agent call]`)
