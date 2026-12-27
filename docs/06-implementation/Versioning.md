@@ -17,7 +17,7 @@ related:
 
 # Versioning
 
-Weft has one version for the whole codebase. It is written once, as `version` under `[workspace.package]` in the root `Cargo.toml`. The current version is `0.5.0`.
+Weft has one version for the whole codebase. It is written once, as `version` under `[workspace.package]` in the root `Cargo.toml`. The current version is `0.6.0`.
 
 ## 1. Who Reads It
 
@@ -74,3 +74,4 @@ Stage 7 evidence names the frozen baseline commit ([[Development-Log]] §9), not
 | `0.3.1` | The production-readiness fixes ([[Production-Readiness]]): one Weft per workspace, saves that report failure, damaged data contained, a narrower network surface. File format and protocols are those of `0.1.0`. |
 | `0.4.0` | The first version that can be installed, and the first with a tag and a release: a logo, packages for each system and processor, opening `.weft` files from the file manager, updates. File format and protocols are those of `0.1.0`; the folder with the documents now says which format it has. |
 | `0.5.0` | Tables in the section text. File format and protocols are those of `0.1.0`, but an older Weft cannot show or keep a table. |
+| `0.6.0` | A graphite app icon, and on macOS one for light and one for dark mode; a fix for the display of live documents. File format and protocols are those of `0.5.0`. |

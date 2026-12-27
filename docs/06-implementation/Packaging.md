@@ -2,7 +2,7 @@
 title: Packaging
 status: Active
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-27
 tags:
   - weft
   - packaging
@@ -41,7 +41,7 @@ Not made:
 | File, in `apps/desktop/src-tauri/` | What it holds |
 |---|---|
 | `tauri.conf.json` | What is the same everywhere: name, identifier, icons, publisher, licence files |
-| `tauri.windows.conf.json`, `tauri.macos.conf.json`, `tauri.linux.conf.json` | What only that system has. Tauri adds the right one by itself. A list in it replaces the shared one: the window of macOS is described there in full |
+| `tauri.windows.conf.json`, `tauri.macos.conf.json`, `tauri.linux.conf.json` | What only that system has. Tauri adds the right one by itself. A list in it replaces the shared one: the window and the icons of macOS are described there in full |
 | `windows/hooks.nsh`, `windows/English.nsh` | What the Windows installer does beyond Tauri's, and its words |
 | `Info.plist` | The `.weft` type and why Weft asks for the local network on a Mac |
 | `linux/io.weft.desktop.xml` | The `.weft` type on Linux |
@@ -61,6 +61,8 @@ The installer is for the person who runs it and needs no administrator. It insta
 ## 4. macOS
 
 The app is signed *ad hoc*: without a certificate, only so that macOS runs it on Apple silicon. macOS therefore blocks the first start until the person allows it. `hardenedRuntime` is off, because it is of use only with a certificate.
+
+**The icon** for macOS 26 and later is `icons/Weft.icon`, with a look for light and one for dark mode. Tauri has Apple's `actool` turn it into `Assets.car`, which needs Xcode 26. With an older Xcode it leaves that out without failing, so `test-macos-app.sh` looks for it. macOS before 26 shows `icon.icns`.
 
 ## 5. Linux
 

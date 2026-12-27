@@ -555,6 +555,7 @@ Changed outline rows carry `4px` stacked facet pips in an `8px` slot; the matchi
 ### The mark
 - **What it is:** a w written with one thread that crosses over itself, its second half in the accent. The drawings, colours and sizes are in [design/brand](design/brand/README.md).
 - **Where it shows:** the app icon, `.weft` files, the installer, the first-run dialog and **Settings → About**. In the window it takes `--ink-primary` and `--accent`, so it follows the theme. It is not in the sidebar.
+- **App icon:** a flat graphite square (`#171717`) with corners of 15%, no gradient, shine or shadow. macOS 26 and later shows a white one in light mode.
 
 ## Do's and Don'ts
 
