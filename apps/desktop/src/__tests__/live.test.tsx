@@ -833,4 +833,39 @@ describe("typing between a change and the redraw that follows it", () => {
     expect(core.held()).toBe(`${theirs}Pizza for 40${LETTERS}`);
     await waitFor(() => expect(bodyText(element)).toBe(core.held()));
   });
+
+  it("shows the last keys also when each refresh is overtaken by a save", async () => {
+    const core = installCore(0);
+    render(<App />);
+    await openFromHome();
+    const element = await screen.findByRole("textbox", { name: "Node content" });
+    await waitFor(() => expect(listeners.has("weft://live")).toBe(true));
+    const { view } = bodyEditorOf(element);
+    const keys = "abcdef";
+    let typed = 0;
+    const others = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      // The refresh after a pause in typing would only hide it.
+      if (cmd === "get_document_view") return new Promise(() => {});
+      const answer = await others(cmd, args);
+      if (cmd === "get_projected_tree" && typed < keys.length) {
+        view.dispatch(view.state.tr.insertText(keys[typed++], view.state.doc.content.size - 1));
+        for (let i = 0; i < 10; i++) await turn();
+      }
+      return answer;
+    });
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      core.hold(`1${core.held()}`);
+      listeners.get("weft://live")!({
+        payload: { type: "doc_changed", doc_id: DOC, heads: ["h-1"] } satisfies LiveEvent,
+      });
+      for (let i = 0; i < 150; i++) await turn();
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    expect(core.held()).toBe(`1Pizza for 40${keys.slice(0, typed)}`);
+    await waitFor(() => expect(bodyText(element)).toBe(core.held()));
+  });
 });
