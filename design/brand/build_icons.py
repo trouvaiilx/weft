@@ -7,7 +7,9 @@ Weft needs neither. Run it after changing an SVG, and look at the results.
 """
 
 import io
+import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -102,6 +104,46 @@ def icns(images: list[Image.Image]) -> bytes:
     return b"icns" + struct.pack(">I", len(body) + 8) + body
 
 
+def mac_icon(folder: Path) -> None:
+    """The icon macOS 26 and later draws itself: white in light mode, graphite in dark. Apple's
+    `actool` turns it into Assets.car when Weft is built on a Mac; older systems use icon.icns.
+    It is flat: no glass, shine or shadow."""
+    first, second = re.findall(r' d="([^"]+)"', (HERE / "symbol.svg").read_text(encoding="utf-8"))
+    side, width = 1024, 706
+    scale = width / 224  # The mark is 224 wide and its middle is at (128, 128.5).
+    at = f"translate({side / 2 - 128 * scale:.2f} {side / 2 - 128.5 * scale:.2f}) scale({scale:.4f})"
+    marks = {
+        None: ("mark.svg", "#171717", "#0f766e"),
+        "dark": ("mark-dark.svg", "#f7f7f7", "#2dd4bf"),
+        "tinted": ("mark-mono.svg", "#ffffff", "#b3b3b3"),
+    }
+    (folder / "Assets").mkdir(parents=True, exist_ok=True)
+    for name, one, two in marks.values():
+        drawing = (
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {side} {side}" width="{side}" height="{side}">'
+            f'<g transform="{at}"><path fill="{one}" d="{first}"/><path fill="{two}" d="{second}"/></g></svg>\n'
+        )
+        (folder / "Assets" / name).write_text(drawing, encoding="utf-8", newline="\n")
+    solid = lambda grey: {"solid": f"srgb:{grey / 255:.5f},{grey / 255:.5f},{grey / 255:.5f},1.00000"}
+    look = lambda appearance, value: {**({"appearance": appearance} if appearance else {}), "value": value}
+    icon = {
+        "fill-specializations": [look(None, solid(0xFA)), look("dark", solid(0x17))],
+        "groups": [{
+            "layers": [{
+                "glass": False,
+                "image-name-specializations": [look(key, name) for key, (name, _, _) in marks.items()],
+                "name": "Mark",
+            }],
+            "name": "Mark",
+            "shadow": {"kind": "none", "opacity": 0.5},
+            "specular": False,
+            "translucency": {"enabled": False, "value": 0.5},
+        }],
+        "supported-platforms": {"squares": ["macOS"]},
+    }
+    (folder / "icon.json").write_text(json.dumps(icon, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
 def cut(name: str, size: int) -> str:
     """The drawing to use at a size: small ones have thicker strokes and wider gaps."""
     return f"{name}-16" if size <= 16 else f"{name}-small" if size < 48 else name
@@ -125,6 +167,7 @@ def main() -> None:
     (ICONS / "installer").mkdir(exist_ok=True)
     (ICONS / "icon.ico").write_bytes(ico(sets["app-windows"]))
     (ICONS / "document.ico").write_bytes(ico(sets["document-windows"]))
+    mac_icon(ICONS / "Weft.icon")
     (ICONS / "icon.icns").write_bytes(icns(sets["app-mac"]))
     (ICONS / "document.icns").write_bytes(icns(sets["document-mac"]))
     for size, app, document in zip(LINUX_SIZES, sets["app-linux"], sets["document-linux"]):
