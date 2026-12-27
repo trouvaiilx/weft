@@ -4,10 +4,10 @@ use automerge::sync::{State as SyncState, SyncDoc};
 use automerge::transaction::{CommitOptions, Transactable};
 use automerge::{ActorId, Author, AutoCommit, ChangeHash, ObjType, ReadDoc, ROOT};
 use proptest::prelude::*;
-use weft_core::rich_text::plain_blocks;
+use weft_core::rich_text::{normalize_blocks, plain_blocks};
 use weft_core::{
-    BlockType, BodyBlock, DocumentId, InMemoryStore, InlineMarks, InlineSpan, NodeId, ParentKind,
-    ProjectedTree, ProjectionAnomaly, RationaleStatus, ReviewState, SemanticFacet,
+    BlockType, BodyBlock, CellStart, DocumentId, InMemoryStore, InlineMarks, InlineSpan, NodeId,
+    ParentKind, ProjectedTree, ProjectionAnomaly, RationaleStatus, ReviewState, SemanticFacet,
     SyncRoundHandler, WeftDocument, WeftError, WeftService,
 };
 use weft_eval::{
@@ -411,7 +411,7 @@ fn apply_format_mode(
 ) -> Vec<BodyBlock> {
     let bi = seed as usize % blocks.len();
     let block = &mut blocks[bi];
-    match mode % 7 {
+    match mode % 10 {
         // Toggle bold (or italic) on the first run, splitting off its first half.
         0 | 1 => {
             if block.spans.is_empty() {
@@ -427,7 +427,7 @@ fn apply_format_mode(
                 .nth(first.text.chars().count() / 2)
                 .map_or(first.text.len(), |(i, _)| i);
             let mut toggled = first.marks.clone();
-            if mode.is_multiple_of(7) {
+            if mode.is_multiple_of(10) {
                 toggled.bold = !toggled.bold;
             } else {
                 toggled.italic = !toggled.italic;
@@ -485,8 +485,7 @@ fn apply_format_mode(
                 block_type: BlockType::UnorderedListItem,
                 level: None,
                 parents: block.parents.clone(),
-                row_start: false,
-                cell_start: false,
+                starts: None,
                 spans: vec![InlineSpan {
                     text: format!("Item-{step_idx}-{seed}"),
                     marks: InlineMarks {
@@ -498,6 +497,8 @@ fn apply_format_mode(
             };
             blocks.insert(bi + 1, new_block);
         }
+        // Tables: a new one after this block, or a row or column more or less in this one.
+        7..=9 => return apply_table_mode(blocks, bi, mode, step_idx, seed),
         // Join: merge this block's runs into the previous block.
         _ => {
             if bi > 0 {
@@ -512,6 +513,106 @@ fn apply_format_mode(
         }
     }
     blocks
+}
+
+/// One table step at block `bi`, as the editor's table commands write it.
+fn apply_table_mode(
+    mut blocks: Vec<BodyBlock>,
+    bi: usize,
+    mode: u8,
+    step_idx: usize,
+    seed: u8,
+) -> Vec<BodyBlock> {
+    let cell = |starts, text: String| BodyBlock {
+        block_type: BlockType::Paragraph,
+        level: None,
+        parents: vec![ParentKind::TableCell],
+        starts: Some(starts),
+        spans: vec![InlineSpan {
+            text,
+            marks: InlineMarks::default(),
+        }],
+    };
+    // The table around the block, as rows of cells of blocks.
+    let begins = |block: &BodyBlock| block.starts == Some(CellStart::Table);
+    let start = (0..=bi)
+        .rev()
+        .take_while(|&i| blocks[i].cell().is_some())
+        .find(|&i| begins(&blocks[i]));
+    let Some(start) = start else {
+        let new = [
+            CellStart::Table,
+            CellStart::Cell,
+            CellStart::Row,
+            CellStart::Cell,
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, starts)| cell(starts, format!("Cell-{step_idx}-{i}")));
+        blocks.splice(bi + 1..bi + 1, new);
+        return blocks;
+    };
+    let end = (start + 1..blocks.len())
+        .find(|&i| blocks[i].cell().is_none() || begins(&blocks[i]))
+        .unwrap_or(blocks.len());
+    let mut rows: Vec<Vec<Vec<BodyBlock>>> = Vec::new();
+    for block in blocks[start..end].iter().cloned() {
+        match block.starts {
+            Some(CellStart::Cell) => rows.last_mut().expect("a row").push(vec![block]),
+            Some(_) => rows.push(vec![vec![block]]),
+            None => rows
+                .last_mut()
+                .and_then(|row| row.last_mut())
+                .expect("a cell")
+                .push(block),
+        }
+    }
+    let (y, x) = (seed as usize % rows.len(), seed as usize / 16);
+    let width = rows[y].len();
+    match (mode % 10, seed % 2) {
+        (7, _) => {
+            let row = (0..width).map(|i| vec![cell(CellStart::Cell, format!("R{step_idx}-{i}"))]);
+            rows.insert(y + 1, row.collect());
+        }
+        (8, _) => {
+            for row in &mut rows {
+                let new = vec![cell(CellStart::Cell, format!("C{step_idx}"))];
+                row.insert((x % width + 1).min(row.len()), new);
+            }
+        }
+        (_, 0) => {
+            rows.remove(y);
+        }
+        _ => {
+            for row in &mut rows {
+                if x % width < row.len() {
+                    row.remove(x % width);
+                }
+            }
+            rows.retain(|row| !row.is_empty());
+        }
+    }
+    let mut table = Vec::new();
+    for (y, row) in rows.into_iter().enumerate() {
+        for (x, mut cell) in row.into_iter().enumerate() {
+            cell[0].starts = Some(match (y, x) {
+                (0, 0) => CellStart::Table,
+                (_, 0) => CellStart::Row,
+                _ => CellStart::Cell,
+            });
+            table.extend(cell);
+        }
+    }
+    blocks.splice(start..end, table);
+    blocks
+}
+
+/// Every formatted body reads in the form it is written in, so opening one and typing in it
+/// changes only what was typed.
+fn assert_bodies_normalized(tree: &ProjectedTree) {
+    for blocks in tree.nodes.values().filter_map(|n| n.body_blocks.as_ref()) {
+        assert_eq!(&normalize_blocks(blocks).expect("valid blocks"), blocks);
+    }
 }
 
 fn execute_schedule(k: usize, actions: &[SymbolicAction], jitter_seed: u64, sync_perm_seed: u64) {
@@ -925,6 +1026,7 @@ fn execute_schedule(k: usize, actions: &[SymbolicAction], jitter_seed: u64, sync
 
     let converged_tree = assert_forward_mirror_converged(&mut forward, &mut mirror);
     assert_valid_projected_tree(&converged_tree);
+    assert_bodies_normalized(&converged_tree);
 
     // Concurrent document renames converge to one title on every replica (`FR-033`, `NFR-001`).
     let converged_title = forward[0].title().expect("converged title");
@@ -974,6 +1076,39 @@ proptest! {
         sync_perm_seed in any::<u64>(),
     ) {
         execute_schedule(k, &actions, jitter_seed, sync_perm_seed);
+    }
+
+    /// Everyone changes the same table at the same time: rows, columns, formats and text.
+    #[test]
+    fn concurrent_table_edits_converge_on_a_table_that_can_be_written_back(
+        k in 2usize..=4,
+        rounds in prop::collection::vec(
+            prop::collection::vec((0u8..10, any::<u8>()), 4),
+            1..4,
+        ),
+        jitter_seed in any::<u64>(),
+    ) {
+        let mut cluster = init_k_replicas(k, jitter_seed);
+        let edges = permuted_pair_edges(k, jitter_seed);
+        let node = cluster.replicas[0].project_tree(None).expect("tree").roots[0];
+        let table = apply_format_mode(plain_blocks("before\nafter"), 7, 0, 0);
+        cluster.replicas[0].edit_node_body_blocks(node, &table).expect("table");
+        cluster.replicas[0].flush_commit().expect("flush");
+        full_mesh_sync_with_states(&mut cluster.replicas, &mut cluster.sync_states, &edges)
+            .expect("sync");
+        for (step, round) in rounds.iter().enumerate() {
+            for (replica, (mode, seed)) in cluster.replicas.iter_mut().zip(round) {
+                let tree = replica.project_tree(None).expect("tree");
+                let blocks = tree.nodes[&node].body_blocks.clone().expect("rich");
+                let next = apply_format_mode(blocks, *mode, step, *seed);
+                replica.edit_node_body_blocks(node, &next).expect("write");
+                replica.flush_commit().expect("flush");
+            }
+            full_mesh_sync_with_states(&mut cluster.replicas, &mut cluster.sync_states, &edges)
+                .expect("sync");
+            let tree = assert_replicas_converged(&mut cluster.replicas);
+            assert_bodies_normalized(&tree);
+        }
     }
 
     #[test]

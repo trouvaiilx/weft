@@ -4,8 +4,9 @@ use std::time::Duration;
 
 use uuid::Uuid;
 use weft_core::{
-    BlockType, BodyBlock, ClashChoice, DocumentId, FsLocalStore, InlineMarks, InlineSpan,
-    PeerAddress, RationaleStatus, ReviewState, SemanticFacet, WeftError, WeftService,
+    BlockType, BodyBlock, CellStart, ClashChoice, DocumentId, FsLocalStore, InlineMarks,
+    InlineSpan, ParentKind, PeerAddress, RationaleStatus, ReviewState, SemanticFacet, WeftError,
+    WeftService,
 };
 use weft_desktop::commands::{
     add_node_impl, add_rationale_checkpoint_impl, compute_digest_impl, create_document_impl,
@@ -889,6 +890,7 @@ async fn rich_body_blocks_round_trip_with_debounce_and_redacted_errors() {
             block_type: BlockType::Heading,
             level: Some(2),
             parents: vec![],
+            starts: None,
             spans: vec![InlineSpan {
                 text: "Plan".into(),
                 marks: InlineMarks::default(),
@@ -898,6 +900,7 @@ async fn rich_body_blocks_round_trip_with_debounce_and_redacted_errors() {
             block_type: BlockType::Paragraph,
             level: None,
             parents: vec![],
+            starts: None,
             spans: vec![
                 InlineSpan {
                     text: "see ".into(),
@@ -913,6 +916,16 @@ async fn rich_body_blocks_round_trip_with_debounce_and_redacted_errors() {
                 },
             ],
         },
+        BodyBlock {
+            block_type: BlockType::Paragraph,
+            level: None,
+            parents: vec![ParentKind::TableCell],
+            starts: Some(CellStart::Table),
+            spans: vec![InlineSpan {
+                text: "cell".into(),
+                marks: InlineMarks::default(),
+            }],
+        },
     ];
     edit_node_body_blocks_impl(&state, doc_id, n1, blocks.clone(), None).expect("blocks");
     let pending = get_workspace_snapshot_impl(&state)
@@ -920,7 +933,7 @@ async fn rich_body_blocks_round_trip_with_debounce_and_redacted_errors() {
         .projected_tree
         .expect("tree");
     assert!(pending.has_uncommitted_ops, "debounced like edit_node_body");
-    assert_eq!(pending.nodes[&n1].body, "Plan\nsee docs");
+    assert_eq!(pending.nodes[&n1].body, "Plan\nsee docs\ncell");
     assert_eq!(pending.nodes[&n1].body_blocks.as_ref(), Some(&blocks));
 
     tokio::time::sleep(Duration::from_millis(900)).await;
@@ -938,6 +951,9 @@ async fn rich_body_blocks_round_trip_with_debounce_and_redacted_errors() {
     let json = serde_json::to_value(&flushed.nodes[&n1]).expect("json");
     assert_eq!(json["body_blocks"][0]["type"], "heading");
     assert_eq!(json["body_blocks"][1]["spans"][1]["marks"]["bold"], true);
+    assert_eq!(json["body_blocks"][1].get("starts"), None);
+    assert_eq!(json["body_blocks"][2]["parents"][0], "table-cell");
+    assert_eq!(json["body_blocks"][2]["starts"], "table");
 
     // A plain write would drop the formatting, so it is refused.
     let err = edit_node_body_impl(&state, doc_id, n1, "Plan".into()).expect_err("refused");

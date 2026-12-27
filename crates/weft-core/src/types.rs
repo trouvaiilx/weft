@@ -219,18 +219,32 @@ pub enum ParentKind {
     /// Inside a quote.
     #[serde(rename = "blockquote")]
     Blockquote,
-    /// Inside a table (newly added).
-    #[serde(rename = "table")]
-    Table,
-    /// Inside a table row (newly added).
-    #[serde(rename = "table-row")]
-    TableRow,
-    /// Inside a table data cell (newly added).
+    /// Inside a cell of a table. Always outermost, as a table is in nothing else.
     #[serde(rename = "table-cell")]
     TableCell,
-    /// Inside a table header cell (newly added).
+    /// Inside a header cell of a table. Always outermost.
     #[serde(rename = "table-header")]
     TableHeader,
+}
+
+impl ParentKind {
+    /// True for a cell of a table, header cells included.
+    pub fn is_cell(self) -> bool {
+        matches!(self, Self::TableCell | Self::TableHeader)
+    }
+}
+
+/// What the first block of a table cell begins. A table is stored as its cells in reading order,
+/// so this is all that says where its rows are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CellStart {
+    /// A new table, with its first row and cell.
+    Table,
+    /// A new row, with its first cell.
+    Row,
+    /// The next cell of the row.
+    Cell,
 }
 
 /// Inline formats on a run of text in a rich body.
@@ -286,12 +300,10 @@ pub struct BodyBlock {
     /// Enclosing containers, outermost first (at most six).
     #[serde(default)]
     pub parents: Vec<ParentKind>,
-    /// True when this block starts a new table row (newly added).
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub row_start: bool,
-    /// True when this block starts a new table cell (newly added).
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub cell_start: bool,
+    /// What this block begins in a table; `None` for a block that goes on in the same cell, and
+    /// for every block outside a table.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts: Option<CellStart>,
     /// Inline content, in order.
     #[serde(default)]
     pub spans: Vec<InlineSpan>,
@@ -301,6 +313,11 @@ impl BodyBlock {
     /// The block's plain text: its runs, concatenated.
     pub fn text(&self) -> String {
         self.spans.iter().map(|span| span.text.as_str()).collect()
+    }
+
+    /// The table cell the block is in, if it is in one.
+    pub fn cell(&self) -> Option<ParentKind> {
+        self.parents.first().copied().filter(|kind| kind.is_cell())
     }
 }
 

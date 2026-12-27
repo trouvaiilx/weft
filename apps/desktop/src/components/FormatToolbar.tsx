@@ -3,7 +3,6 @@ import { useEditorState, type Editor } from "@tiptap/react";
 import {
   Bold,
   Code,
-  Columns3,
   Heading1,
   Heading2,
   Heading3,
@@ -14,21 +13,22 @@ import {
   ListIndentIncrease,
   ListOrdered,
   Pilcrow,
-  Rows3,
   Strikethrough,
   Table,
+  TableProperties,
   TextQuote,
-  Trash2,
   type LucideIcon,
 } from "lucide-react";
 import { usePaneDomId } from "../panes/paneDom";
 import { FORMAT_SHORTCUTS } from "../shortcuts";
-import { ariaShortcut, formatShortcut } from "./ContextMenu";
+import { insertTable } from "../tables";
+import { ariaShortcut, formatShortcut, useContextMenu, type MenuEntry } from "./ContextMenu";
+import { buildTableMenu } from "./tableMenu";
 
 /**
  * The section body's formatting toolbar (Stage 6e, `FR-035`, `UC-040`): block
- * style, inline formats, link, lists, quote and list nesting. One tab stop;
- * the arrow keys, Home and End move between buttons (WAI-ARIA toolbar).
+ * style, inline formats, link, lists, quote, list nesting and tables. One tab
+ * stop; the arrow keys, Home and End move between buttons (WAI-ARIA toolbar).
  * Buttons keep the editor's selection: they act on mouse down without taking
  * focus, and report their state with `aria-pressed`.
  */
@@ -41,7 +41,9 @@ interface ToolbarButton {
   icon: LucideIcon;
   pressed?: boolean;
   disabled?: boolean;
-  run: () => void;
+  /** What the button does; one with a `menu` opens that instead. */
+  run?: () => void;
+  menu?: () => MenuEntry[];
 }
 
 export interface FormatToolbarProps {
@@ -53,6 +55,7 @@ export interface FormatToolbarProps {
 
 export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatToolbarProps) {
   const domId = usePaneDomId();
+  const { openMenu, openOwner } = useContextMenu();
   const state = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -171,49 +174,14 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
       },
     ],
     [
-      {
-        id: "table",
-        label: "Insert table",
-        icon: Table,
-        pressed: state.inTable,
-        run: () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
-      },
-      ...(state.inTable
-        ? [
-            {
-              id: "addRowAfter",
-              label: "Add row below",
-              icon: Rows3,
-              run: () => chain().addRowAfter().run(),
-            },
-            {
-              id: "deleteRow",
-              label: "Delete row",
-              icon: Rows3,
-              disabled: !editor.can().deleteRow(),
-              run: () => chain().deleteRow().run(),
-            },
-            {
-              id: "addColumnAfter",
-              label: "Add column after",
-              icon: Columns3,
-              run: () => chain().addColumnAfter().run(),
-            },
-            {
-              id: "deleteColumn",
-              label: "Delete column",
-              icon: Columns3,
-              disabled: !editor.can().deleteColumn(),
-              run: () => chain().deleteColumn().run(),
-            },
-            {
-              id: "deleteTable",
-              label: "Delete table",
-              icon: Trash2,
-              run: () => chain().deleteTable().run(),
-            },
-          ]
-        : []),
+      state.inTable
+        ? {
+            id: "table",
+            label: "Table",
+            icon: TableProperties,
+            menu: () => buildTableMenu(editor),
+          }
+        : { id: "table", label: "Insert table", icon: Table, run: () => insertTable(editor) },
     ],
   ];
 
@@ -252,6 +220,7 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
           {group.map((button) => {
             const Icon = button.icon;
             const shortcut = button.keys ? formatShortcut(button.keys) : undefined;
+            const menuOwner = button.menu && `format:${domId(button.id)}`;
             return (
               <button
                 key={button.id}
@@ -264,6 +233,8 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
                 aria-label={button.label}
                 aria-keyshortcuts={button.keys ? ariaShortcut(button.keys) : undefined}
                 aria-pressed={button.pressed === undefined ? undefined : button.pressed}
+                aria-haspopup={button.menu ? "menu" : undefined}
+                aria-expanded={menuOwner ? openOwner === menuOwner : undefined}
                 data-tooltip={button.label}
                 data-tooltip-keys={shortcut}
                 disabled={button.disabled}
@@ -271,15 +242,27 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
                 // Act on mouse down so the editor keeps its selection and focus.
                 onMouseDown={(event) => {
                   event.preventDefault();
-                  if (event.button !== 0 || button.disabled) return;
+                  if (event.button !== 0 || button.disabled || !button.run) return;
                   setFocusId(button.id);
                   button.run();
                 }}
                 onClick={(event) => {
+                  if (button.menu) {
+                    setFocusId(button.id);
+                    openMenu({
+                      label: button.label,
+                      items: button.menu(),
+                      anchor: event.currentTarget,
+                      owner: menuOwner,
+                      // After a click the text goes on; after a key press the toolbar does.
+                      returnFocus: event.detail === 0 ? event.currentTarget : () => editor.view.focus(),
+                    });
+                    return;
+                  }
                   // Keyboard activation (Enter or Space); mouse clicks ran on mouse down.
                   if (event.detail !== 0) return;
                   setFocusId(button.id);
-                  button.run();
+                  button.run?.();
                 }}
                 onFocus={() => setFocusId(button.id)}
               >

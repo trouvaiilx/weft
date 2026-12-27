@@ -28,7 +28,19 @@ import type {
   WorkspaceSnapshot,
 } from "../types/ipc";
 
-/** A formatted sample section (Stage 6e): a heading, marks, a nested list, a quote and a link. */
+/** A table of plain cells under a header row. */
+function sampleTable(rows: string[][]): BodyBlock[] {
+  return rows.flatMap((row, y) =>
+    row.map((text, x) => ({
+      type: "paragraph" as const,
+      parents: [y === 0 ? ("table-header" as const) : ("table-cell" as const)],
+      starts: x > 0 ? ("cell" as const) : y > 0 ? ("row" as const) : ("table" as const),
+      spans: [{ text, marks: {} }],
+    }))
+  );
+}
+
+/** A formatted sample section (Stage 6e): a heading, marks, a nested list, a quote, a link and a table. */
 const SAMPLE_RICH_BODY: BodyBlock[] = [
   {
     type: "paragraph",
@@ -63,6 +75,11 @@ const SAMPLE_RICH_BODY: BodyBlock[] = [
       { text: ".", marks: { italic: true } },
     ],
   },
+  ...sampleTable([
+    ["What happens", "What Weft does"],
+    ["Two people move sections into each other", "Keeps both, and says so"],
+    ["Someone deletes a section you are editing", "Keeps your text"],
+  ]),
 ];
 
 /** A sample section a collaborator reworded and formatted, for the review digest. */
@@ -109,6 +126,9 @@ function checkBlocks(blocks: BodyBlock[]): void {
     }
     if (block.type !== "heading" && block.level !== undefined) refuse("Only a heading has a level.");
     if (block.parents.length > MAX_PARENTS) refuse("A block can be nested at most 6 levels deep.");
+    if (block.parents.slice(1).some((parent) => parent.startsWith("table-"))) {
+      refuse("A table cannot be inside a list, a quote or another table.");
+    }
     for (const span of block.spans) {
       if (span.marks.link !== undefined && !isAllowedLink(span.marks.link)) {
         refuse("A link must be a web (http, https) or email (mailto) address of at most 2,048 characters.");

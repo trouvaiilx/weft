@@ -118,18 +118,15 @@ function markWords(marks: InlineMarks): string {
 }
 
 function blockWords(block: BlockFormat): string {
-  const inHeader = block.parents.includes("table-header");
-  const inCell = block.parents.includes("table-cell");
+  const [outermost] = block.parents;
+  const cell =
+    outermost === "table-header" ? "table header" : outermost === "table-cell" ? "table cell" : null;
   const quoted = block.parents.includes("blockquote");
-  const inList = block.parents.some(
-    (parent) => parent === "unordered-list-item" || parent === "ordered-list-item"
-  );
-  if (block.type === "paragraph" && !inList && !quoted) {
-    if (inHeader) return "Table header";
-    if (inCell) return "Table cell";
-    return "Paragraph";
+  const inList = block.parents.some((parent) => parent.endsWith("list-item"));
+  if (block.type === "paragraph" && !inList) {
+    if (!cell) return quoted ? "Quote" : "Paragraph";
+    return quoted ? `Quote in a ${cell}` : `${cell[0].toUpperCase()}${cell.slice(1)}`;
   }
-  if (block.type === "paragraph" && !inList) return quoted ? "Quote" : "Paragraph";
   const name =
     block.type === "heading"
       ? `Heading ${block.level ?? 1}`
@@ -138,8 +135,7 @@ function blockWords(block: BlockFormat): string {
         : block.type === "ordered-list-item"
           ? "Numbered list"
           : "Paragraph in a list";
-  const withQuote = quoted ? `${name} in a quote` : name;
-  return inHeader ? `${withQuote} in a table header` : inCell ? `${withQuote} in a table cell` : withQuote;
+  return `${name}${quoted ? " in a quote" : ""}${cell ? ` in a ${cell}` : ""}`;
 }
 
 /** A formatting change in words: what happened, or what the block was and is now. */

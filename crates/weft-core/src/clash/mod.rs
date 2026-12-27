@@ -249,8 +249,7 @@ fn write_instead(
             block_type: BlockType::Paragraph,
             level: None,
             parents: Vec::new(),
-            row_start: false,
-            cell_start: false,
+            starts: None,
         });
     }
     body.extend(units(&text.body, 0..range.start));
@@ -554,8 +553,7 @@ pub(crate) fn units(body: &BodyElements, range: Range<usize>) -> Vec<Unit> {
                 block_type: block.block_type,
                 level: block.level,
                 parents: block.parents.clone(),
-                row_start: element.row_start,
-                cell_start: element.cell_start,
+                starts: element.starts,
             });
         }
         if let Some(run) = &element.text {
@@ -566,8 +564,7 @@ pub(crate) fn units(body: &BodyElements, range: Range<usize>) -> Vec<Unit> {
                         block_type: BlockType::Paragraph,
                         level: None,
                         parents: Vec::new(),
-                        row_start: false,
-                        cell_start: false,
+                        starts: None,
                     }
                 } else {
                     Unit::Char(c, format.marks.clone())

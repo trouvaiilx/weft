@@ -54,10 +54,11 @@ export type ParentKind =
   | "unordered-list-item"
   | "ordered-list-item"
   | "blockquote"
-  | "table"
-  | "table-row"
   | "table-cell"
   | "table-header";
+
+/** What the first block of a table cell begins. */
+export type CellStart = "table" | "row" | "cell";
 
 /** Inline formats of a run; absent keys are off. */
 export interface InlineMarks {
@@ -79,10 +80,8 @@ export interface BodyBlock {
   /** 1..=3 for a heading; absent otherwise. */
   level?: number;
   parents: ParentKind[];
-  /** True when this block starts a new table row (newly added). */
-  row_start?: boolean;
-  /** True when this block starts a new table cell (newly added). */
-  cell_start?: boolean;
+  /** What this block begins in a table; absent for one that goes on in the same cell. */
+  starts?: CellStart;
   spans: InlineSpan[];
 }
 

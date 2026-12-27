@@ -1,7 +1,7 @@
 import type { Extensions } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
-import { TableKit } from "@tiptap/extension-table";
 import { isAllowedLink } from "./links";
+import { tableExtensions } from "./tables";
 
 /**
  * The section body's ProseMirror schema (Stage 6e, ADR-0010 §1): paragraphs,
@@ -14,7 +14,8 @@ export function bodyExtensions(): Extensions {
   return [
     StarterKit.configure({
       codeBlock: false,
-      gapcursor: false,
+      // `tableExtensions` has one that holds tables.
+      document: false,
       horizontalRule: false,
       trailingNode: false,
       underline: false,
@@ -29,8 +30,6 @@ export function bodyExtensions(): Extensions {
         isAllowedUri: (url) => isAllowedLink(url),
       },
     }),
-    TableKit.configure({
-      table: { resizable: false },
-    }),
+    ...tableExtensions(),
   ];
 }

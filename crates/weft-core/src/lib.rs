@@ -34,11 +34,11 @@ pub use traits::{
     BoxFuture, DefaultRngJitter, JitterSource, LocalStore, SyncRoundHandler, SyncTransport,
 };
 pub use types::{
-    BlockFormat, BlockFormatChange, BlockType, BodyBlock, ChangeKind, ChangedRange, CheckpointId,
-    CheckpointRecord, ClashChoice, ClashKind, ClashVersion, ContributorInfo, DiffDigest, DiffEntry,
-    DocumentId, DocumentRenameEntry, DocumentSummary, ExcerptCut, FormatChange, InlineMarks,
-    InlineSpan, LocalProfile, LocalUserId, NodeId, ParentKind, PeerAddress, ProjectedNode,
-    ProjectedTree, ProjectionAnomaly, RationaleStatus, ReviewState, SemanticFacet,
-    SharedDocSummary, SyncSessionOutcome, TextClash, TombstoneRecord,
+    BlockFormat, BlockFormatChange, BlockType, BodyBlock, CellStart, ChangeKind, ChangedRange,
+    CheckpointId, CheckpointRecord, ClashChoice, ClashKind, ClashVersion, ContributorInfo,
+    DiffDigest, DiffEntry, DocumentId, DocumentRenameEntry, DocumentSummary, ExcerptCut,
+    FormatChange, InlineMarks, InlineSpan, LocalProfile, LocalUserId, NodeId, ParentKind,
+    PeerAddress, ProjectedNode, ProjectedTree, ProjectionAnomaly, RationaleStatus, ReviewState,
+    SemanticFacet, SharedDocSummary, SyncSessionOutcome, TextClash, TombstoneRecord,
 };
 pub use workspace_lock::WorkspaceLock;

@@ -1663,32 +1663,66 @@ kbd {
   color: var(--ink-secondary);
 }
 
+/* A table wider than the editor scrolls on its own; the text beside it stays put. */
+.editor-body-prose .tableWrapper {
+  margin: 0.6em 0;
+  overflow-x: auto;
+}
+
 .editor-body-prose table {
-  border-collapse: collapse;
   width: 100%;
-  margin: 0.5em 0;
+  border-collapse: collapse;
   table-layout: fixed;
-  overflow: hidden;
 }
 
 .editor-body-prose th,
 .editor-body-prose td {
-  border: 1px solid var(--border-strong);
   padding: 0.35em 0.6em;
+  border: 1px solid var(--border-strong);
+  overflow-wrap: anywhere;
+  text-align: left;
   vertical-align: top;
-  min-width: 2.5em;
-  position: relative;
 }
 
 .editor-body-prose th {
-  background: var(--surface-sunken);
+  background: var(--surface-hover);
   font-weight: 600;
-  text-align: left;
 }
 
-.editor-body-prose td.selectedCell,
-.editor-body-prose th.selectedCell {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+.editor-body-prose :is(th, td) > :first-child {
+  margin-top: 0;
+}
+
+/* Whole cells selected by dragging or with Shift and the arrow keys. */
+.editor-body-prose .selectedCell {
+  background: var(--selection-bg);
+}
+
+/* The caret above, below or between tables, where there is no line of text yet. */
+.editor-body-prose .ProseMirror-gapcursor {
+  position: relative;
+  display: none;
+  height: 0;
+  pointer-events: none;
+}
+
+.editor-body-prose.ProseMirror-focused .ProseMirror-gapcursor {
+  display: block;
+}
+
+.editor-body-prose .ProseMirror-gapcursor::after {
+  position: absolute;
+  top: -0.35em;
+  width: 24px;
+  border-top: 1px solid var(--ink-primary);
+  content: "";
+  animation: gap-caret 1.1s steps(2, start) infinite;
+}
+
+@keyframes gap-caret {
+  to {
+    visibility: hidden;
+  }
 }
 
 .editor-body-prose code {

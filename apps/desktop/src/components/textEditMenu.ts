@@ -2,6 +2,7 @@ import type { Editor } from "@tiptap/core";
 import { ClipboardPaste, Copy, Redo2, Scissors, TextSelect, Undo2 } from "lucide-react";
 import { leafText, plainSlice } from "../plainBody";
 import type { MenuEntry } from "./ContextMenu";
+import { buildTableMenu } from "./tableMenu";
 
 type TextField = HTMLInputElement | HTMLTextAreaElement;
 
@@ -158,14 +159,22 @@ export function buildTextEditMenu(field: TextField): MenuEntry[] {
 /**
  * The same Edit menu for the section body editor, through its own commands:
  * Undo and Redo use its history, and pasted text goes in as plain text, one
- * paragraph per line, as a keyboard paste does.
+ * paragraph per line, as a keyboard paste does. In a table, what can be done to
+ * it follows.
  */
 export function buildBodyEditMenu(editor: Editor): MenuEntry[] {
-  const { from, to, empty } = editor.state.selection;
-  const selected = editor.state.doc.textBetween(from, to, "\n", leafText);
+  // Cells of a table can be selected too, not only a stretch of text.
+  const { selection } = editor.state;
+  const { empty } = selection;
+  const bookmark = selection.getBookmark();
+  const { content } = selection.content();
+  const selected = content.textBetween(0, content.size, "\n", leafText);
   const editable = editor.isEditable;
-  const restore = () =>
-    editor.chain().focus(undefined, { scrollIntoView: false }).setTextSelection({ from, to }).run();
+  const restore = () => {
+    editor.commands.focus(undefined, { scrollIntoView: false });
+    const { state, view } = editor;
+    view.dispatch(state.tr.setSelection(bookmark.resolve(state.doc)));
+  };
 
   return [
     {
@@ -249,6 +258,9 @@ export function buildBodyEditMenu(editor: Editor): MenuEntry[] {
         editor.chain().focus().selectAll().run();
       },
     },
+    ...(editor.isActive("table")
+      ? [{ kind: "separator" as const, id: "sep-table" }, ...buildTableMenu(editor)]
+      : []),
   ];
 }
 

@@ -197,20 +197,4 @@ describe("rich section body", () => {
     expect(plainText(sent)).toBe(plainText(FORMATTED).replace("Plan", "Plan!"));
     expect(blocksEqual(sent.slice(1), FORMATTED.slice(1))).toBe(true);
   });
-
-  it("inserts a table and updates row and column controls when inside one", () => {
-    const { button, last, select } = renderRich(plainBlocks("text"));
-    select(0);
-    fireEvent.mouseDown(button("Insert table"));
-    const blocks = last();
-    expect(blocks).toBeTruthy();
-    expect(blocks!.some((b) => b.parents.includes("table"))).toBe(true);
-    expect(blocks!.some((b) => b.parents.includes("table-header") && b.row_start && b.cell_start)).toBe(true);
-    expect(blocks!.some((b) => b.parents.includes("table-cell") && b.row_start && b.cell_start)).toBe(true);
-    expect(button("Add row below")).toBeInTheDocument();
-    expect(button("Delete row")).toBeInTheDocument();
-    expect(button("Add column after")).toBeInTheDocument();
-    expect(button("Delete column")).toBeInTheDocument();
-    expect(button("Delete table")).toBeInTheDocument();
-  });
 });

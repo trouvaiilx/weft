@@ -1,6 +1,7 @@
 import type { JSONContent } from "@tiptap/core";
 import { Slice, type Node as PMNode, type Schema } from "@tiptap/pm/model";
 import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { storedCells } from "./tables";
 
 /**
  * The section body as plain text and as a ProseMirror document.
@@ -43,6 +44,17 @@ export function plainSlice(schema: Schema, text: string): Slice {
   return new Slice(plainToDoc(schema, text).content, 1, 1);
 }
 
+/**
+ * Calls `visit` for every text block of the body, in order. The empty cells the editor adds to
+ * even out a table are not part of it.
+ */
+function eachTextblock(doc: PMNode, visit: (block: PMNode, pos: number) => void): void {
+  doc.descendants((node, pos, parent, index) => {
+    if (node.isTextblock) visit(node, pos);
+    return !node.isTextblock && !(node.attrs.filler && index >= storedCells(parent!));
+  });
+}
+
 function blockText(block: PMNode): string {
   let text = "";
   block.forEach((child) => {
@@ -54,11 +66,7 @@ function blockText(block: PMNode): string {
 /** The plain body of an editor document: its text blocks, in order, joined with `\n`. */
 export function docToPlain(doc: PMNode): string {
   const blocks: string[] = [];
-  doc.descendants((node) => {
-    if (!node.isTextblock) return true;
-    blocks.push(blockText(node));
-    return false;
-  });
+  eachTextblock(doc, (block) => blocks.push(blockText(block)));
   return blocks.join("\n");
 }
 
@@ -75,17 +83,15 @@ function segmentsOf(doc: PMNode): Segment[] {
   const segments: Segment[] = [];
   let plain = 0;
   let first = true;
-  doc.descendants((node, pos) => {
-    if (!node.isTextblock) return true;
+  eachTextblock(doc, (block, pos) => {
     if (!first) plain += 1; // the "\n" between blocks
     first = false;
     segments.push({ plain, pos: pos + 1, len: 0 });
-    node.forEach((child, offset) => {
+    block.forEach((child, offset) => {
       const len = child.isText ? (child.text?.length ?? 0) : leafText(child).length;
       if (len > 0) segments.push({ plain, pos: pos + 1 + offset, len });
       plain += len;
     });
-    return false;
   });
   return segments;
 }
@@ -126,6 +132,25 @@ export function posToPlainOffset(doc: PMNode, pos: number): number {
   return result;
 }
 
+/** Turns the editor's document into `next` by replacing the whole blocks that differ. */
+function replaceBlocks(state: EditorState, next: PMNode): Transaction {
+  const { doc } = state;
+  const shared = Math.min(doc.childCount, next.childCount);
+  let start = 0;
+  let from = 0;
+  while (start < shared && doc.child(start).eq(next.child(start))) from += doc.child(start++).nodeSize;
+  let end = 0;
+  let after = 0;
+  while (
+    end < shared - start &&
+    doc.child(doc.childCount - 1 - end).eq(next.child(next.childCount - 1 - end))
+  ) {
+    after += doc.child(doc.childCount - 1 - end++).nodeSize;
+  }
+  const blocks = next.content.cut(from, next.content.size - after);
+  return state.tr.replaceWith(from, doc.content.size - after, blocks);
+}
+
 /**
  * A transaction that turns the editor's document into `next` with one
  * replace step over the part that differs, so the caret and the undo history
@@ -149,6 +174,9 @@ export function minimalReplace(state: EditorState, next: PMNode): Transaction | 
     endB += overlap;
   }
   const tr = state.tr.replace(start, endA, next.slice(start, endB));
+  // ProseMirror fits a cut that starts and ends at different depths where it thinks best, which
+  // can be another place than it came from: two tables in a row become one, for example.
+  if (!tr.doc.eq(next)) return replaceBlocks(state, next);
   const sameShape =
     endA - start === endB - start &&
     state.doc.textBetween(start, endA, "\n", leafText) === next.textBetween(start, endB, "\n", leafText);
