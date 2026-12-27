@@ -4,6 +4,18 @@ What changed in Weft, for the people who use it. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-27
+
+Documents, `.weft` files, LAN Sync and live sessions work with 0.5.0.
+
+### Changed
+
+- The app icon is flat and graphite instead of teal. On macOS 26 and later it is white in light mode and graphite in dark mode.
+
+### Fixed
+
+- While several people write in a live document, the last letters you typed no longer disappear for a moment. They were always saved.
+
 ## [0.5.0] - 2026-12-27
 
 Documents, `.weft` files, LAN Sync and live sessions work with 0.3.0. For tables, everyone who shares the document needs 0.5.0: an older Weft shows the cells as lines, and editing that section there takes the table away.

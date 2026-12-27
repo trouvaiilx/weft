@@ -25,6 +25,9 @@ hdiutil detach -quiet "$volume"
 check "its signature is whole" codesign --verify --deep --strict "$app"
 check "the licences came with it" test -f "$app/Contents/Resources/THIRD-PARTY-LIBRARIES.txt"
 check "the icon for .weft files came with it" test -f "$app/Contents/Resources/document.icns"
+# Without these, macOS 26 shows icon.icns and the icon does not follow light and dark mode.
+check "the icon for light and dark mode came with it" test -f "$app/Contents/Resources/Assets.car"
+check "and macOS is told its name" /usr/libexec/PlistBuddy -c "Print CFBundleIconName" "$app/Contents/Info.plist"
 echo "        for $(lipo -archs "$app/Contents/MacOS/weft-desktop")"
 
 echo "Open a document"

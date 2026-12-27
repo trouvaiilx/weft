@@ -140,10 +140,12 @@ export function useLiveSync(
             const epoch = handlersRef.current.refreshEpoch();
             const next = await weftClient.getProjectedTree(docId);
             if (!isOpen(docId) || !next) return;
-            if (epoch !== handlersRef.current.refreshEpoch() && attempts < 3) {
-              // A full refresh landed meanwhile; fetch again rather than step back.
-              sync.again = true;
-            } else {
+            // A full refresh or a save landed meanwhile, so this is a step back: fetch again.
+            // While someone types steadily that can go on, so after three it is shown all the
+            // same, for what collaborators wrote. It is never the last one shown.
+            const overtaken = epoch !== handlersRef.current.refreshEpoch();
+            if (overtaken) sync.again = true;
+            if (!overtaken || attempts >= 3) {
               handlersRef.current.applyTree(docId, next);
               scheduleDigest(docId, next.heads);
             }

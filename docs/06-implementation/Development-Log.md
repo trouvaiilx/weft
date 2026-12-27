@@ -631,6 +631,19 @@ A teammate added tables on their fork (PR #18, `ac68984`, `d6ae814`). At the use
 
 **Baseline:** unchanged, `55b2468`.
 
+### 8.20 Graphite App Icon (`2026-12-27`)
+
+The user liked the mark but found its teal tile too rounded and shiny, and asked whether the icon should have a background at all and whether it can follow light and dark mode. Four options were drawn on light and dark taskbars and docks; the user chose graphite.
+
+- **Why it has a background:** macOS 26 puts an icon without one into a grey box, and on Windows and Linux one file has to show on light and on dark, which leaves only dull colours for a bare mark.
+- **Light and dark mode:** macOS 26 draws the icon itself from `Weft.icon`, which Tauri has Apple's `actool` compile. Windows has icons for each theme only in packages of the kind its store uses, and no common standard for it was found on Linux. Changing the icon of the open window alone was left out, because it would no longer match the one in Start and on the taskbar.
+- **Checked:** every size was looked at on light and on dark. On GitHub's Mac (macOS 26, Xcode 26.6) `actool` compiled the icon without a warning, and Icon Composer's own tool drew the light, dark, tinted and clear looks. `test-macos-app.sh` now checks that an installed Weft has them. On Windows the built program and its installer carry the new icon.
+- **Not checked:** the icon in the dock of a Mac that a person uses.
+
+**Also fixed: letters that vanished for a moment.** `TEST-080` failed now and then on a busy computer, in `0.4.0` as well. While someone types in a live document, each save makes a refresh that is under way out of date. After three of those, `useLiveSync.ts` showed an old one and stopped, so the last letters were gone from the screen until the refresh 0.7 seconds after the last save. They were in the document all the time. Now it never stops at an old one. A test that brings the moment about failed before the change and passes after it. The random test for tables opens one editor instead of 300, because it ran out of time on a busy computer.
+
+**Baseline:** unchanged, `55b2468`.
+
 ---
 
 ## 9. Pending Work Beyond Stage 6d (Stage 7)
