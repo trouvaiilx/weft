@@ -101,7 +101,7 @@ Neither an update nor removing Weft touches it. To make a backup, close Weft and
 Every release has a list of checksums, `SHA256SUMS`. This prints the checksum of a file, which must be the same as in the list:
 
 ```powershell
-Get-FileHash .\Weft_0.4.0_x64-setup.exe
+Get-FileHash .\Weft_0.5.0_x64-setup.exe
 ```
 
 On Linux, with the list next to the file:
@@ -113,7 +113,7 @@ sha256sum --check --ignore-missing SHA256SUMS
 GitHub also keeps a proof that a file was built from Weft's code by Weft's own workflow. With the [GitHub CLI](https://cli.github.com):
 
 ```sh
-gh attestation verify Weft_0.4.0_x64-setup.exe --repo trouvaiilx/weft
+gh attestation verify Weft_0.5.0_x64-setup.exe --repo trouvaiilx/weft
 ```
 
 ## Something Went Wrong?

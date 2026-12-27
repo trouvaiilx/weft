@@ -2,7 +2,7 @@
 title: Using Weft
 status: Active
 created: 2026-12-26
-updated: 2026-12-26
+updated: 2026-12-27
 tags:
   - weft
   - guide
@@ -45,6 +45,12 @@ Live editing works on the same network and over the internet. It is off until yo
 4. **Stop live** takes only you out, and the document stays on your computer. **Go live** again brings you back with the same code.
 
 If two computers cannot reach each other directly, the connection goes through a public relay run by n0, the makers of [iroh](https://www.iroh.computer). It passes on encrypted data and cannot read your documents, but it sees your IP address. If that matters, do not take the document live.
+
+## Format Text
+
+The buttons above a section's text make headings, lists, quotes, links and tables. Typing `# `, `- ` or `1. ` at the start of a line works too.
+
+**Insert table** adds a table below the line you are in. `Tab` goes to the next cell, and from the last one to a new row. While you are in a table the same button opens a menu for rows, columns and the header row, and so does a right-click. Everyone you share the document with needs Weft 0.5.0 or newer: an older one shows the cells as lines, and editing the section there takes the table away.
 
 ## Work in Several Panes
 

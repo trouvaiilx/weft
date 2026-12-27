@@ -124,5 +124,34 @@
       },
       { "type": "heading", "level": 1, "parents": [], "spans": [{ "text": "日本語", "marks": {} }] }
     ]
+  },
+  {
+    "name": "tables: header cells, cells with several blocks, one table right after another",
+    "plain": "Name\nRole\nAlice\nLead\nNote\n\nItem 1\nItem 2\nquoted\nonly\nafter table",
+    "blocks": [
+      { "type": "paragraph", "parents": ["table-header"], "starts": "table", "spans": [{ "text": "Name", "marks": { "bold": true } }] },
+      { "type": "paragraph", "parents": ["table-header"], "starts": "cell", "spans": [{ "text": "Role", "marks": {} }] },
+      { "type": "heading", "level": 2, "parents": ["table-header"], "starts": "row", "spans": [{ "text": "Alice", "marks": {} }] },
+      { "type": "paragraph", "parents": ["table-cell"], "starts": "cell", "spans": [{ "text": "Lead", "marks": {} }] },
+      { "type": "paragraph", "parents": ["table-cell"], "spans": [{ "text": "Note", "marks": { "italic": true } }] },
+      { "type": "paragraph", "parents": ["table-cell"], "starts": "row", "spans": [] },
+      { "type": "unordered-list-item", "parents": ["table-cell"], "starts": "cell", "spans": [{ "text": "Item 1", "marks": {} }] },
+      { "type": "ordered-list-item", "parents": ["table-cell", "unordered-list-item"], "spans": [{ "text": "Item 2", "marks": {} }] },
+      { "type": "paragraph", "parents": ["table-cell", "blockquote"], "spans": [{ "text": "quoted", "marks": {} }] },
+      { "type": "paragraph", "parents": ["table-cell"], "starts": "table", "spans": [{ "text": "only", "marks": {} }] },
+      { "type": "paragraph", "parents": [], "spans": [{ "text": "after table", "marks": {} }] }
+    ]
+  },
+  {
+    "name": "a table with fewer cells in one row, as after two people changed it at once",
+    "plain": "a\nb\nc\nd\n\ne",
+    "blocks": [
+      { "type": "paragraph", "parents": ["table-cell"], "starts": "table", "spans": [{ "text": "a", "marks": {} }] },
+      { "type": "paragraph", "parents": ["table-cell"], "starts": "cell", "spans": [{ "text": "b", "marks": {} }] },
+      { "type": "paragraph", "parents": ["table-cell"], "starts": "cell", "spans": [{ "text": "c", "marks": {} }] },
+      { "type": "paragraph", "parents": ["table-cell"], "starts": "row", "spans": [{ "text": "d", "marks": {} }] },
+      { "type": "paragraph", "parents": ["table-cell"], "starts": "row", "spans": [] },
+      { "type": "paragraph", "parents": ["table-cell"], "starts": "cell", "spans": [{ "text": "e", "marks": {} }] }
+    ]
   }
 ]

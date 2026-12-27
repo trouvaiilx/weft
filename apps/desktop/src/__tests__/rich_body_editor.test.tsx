@@ -134,11 +134,11 @@ describe("rich section body", () => {
     expect(button("Indent")).toBeDisabled();
     act(() => focusable[0].focus());
     fireEvent.keyDown(toolbar, { key: "End" });
-    expect(button("Quote")).toHaveFocus();
+    expect(button("Insert table")).toHaveFocus();
     fireEvent.keyDown(toolbar, { key: "ArrowRight" });
     expect(button("Paragraph")).toHaveFocus();
     fireEvent.keyDown(toolbar, { key: "ArrowLeft" });
-    expect(button("Quote")).toHaveFocus();
+    expect(button("Insert table")).toHaveFocus();
     expect(button("Bold")).toHaveAttribute("data-tooltip", "Bold");
     expect(button("Bold")).toHaveAttribute("data-tooltip-keys", "Ctrl+B");
     expect(button("Bold")).toHaveAttribute("aria-keyshortcuts", "Control+B");

@@ -7,7 +7,7 @@
 //! from (`base`), and this module combines the editor's edit (`base` → `new`) with whatever
 //! reached the document meanwhile (`base` → `current`).
 //!
-//! A body is compared as a sequence of units: one block-header unit (type, level, parents) at
+//! A body is compared as a sequence of units: one block-header unit (type, level, parents, table cell) at
 //! the start of every block, then one unit per character with its inline marks. Each side's
 //! edit is the single range left after trimming the common prefix and suffix, which is what one
 //! keystroke, paste or format command produces. The merge keeps everything the peer added,
@@ -21,7 +21,8 @@
 
 use std::ops::Range;
 
-use crate::types::{BlockType, BodyBlock, InlineMarks, InlineSpan, ParentKind};
+use crate::rich_text::settle_cells;
+use crate::types::{BlockType, BodyBlock, CellStart, InlineMarks, InlineSpan, ParentKind};
 use crate::words::{numbers, word_ranges};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +31,7 @@ pub(crate) enum Unit {
         block_type: BlockType,
         level: Option<u8>,
         parents: Vec<ParentKind>,
+        starts: Option<CellStart>,
     },
     Char(char, InlineMarks),
 }
@@ -48,6 +50,7 @@ fn to_units(blocks: &[BodyBlock]) -> Vec<Unit> {
             block_type: block.block_type,
             level: block.level,
             parents: block.parents.clone(),
+            starts: block.starts,
         });
         for span in &block.spans {
             units.extend(span.text.chars().map(|c| Unit::Char(c, span.marks.clone())));
@@ -64,10 +67,12 @@ pub(crate) fn from_units(units: Vec<Unit>) -> Vec<BodyBlock> {
                 block_type,
                 level,
                 parents,
+                starts,
             } => blocks.push(BodyBlock {
                 block_type,
                 level,
                 parents,
+                starts,
                 spans: Vec::new(),
             }),
             Unit::Char(c, marks) => {
@@ -96,6 +101,7 @@ fn empty_paragraph() -> BodyBlock {
         block_type: BlockType::Paragraph,
         level: None,
         parents: Vec::new(),
+        starts: None,
         spans: Vec::new(),
     }
 }
@@ -281,10 +287,13 @@ pub fn merge_body_blocks(
                 block_type: BlockType::Paragraph,
                 level: None,
                 parents: Vec::new(),
+                starts: None,
             },
         );
     }
-    from_units(out)
+    let mut merged = from_units(out);
+    settle_cells(&mut merged);
+    merged
 }
 
 #[cfg(test)]
@@ -296,6 +305,7 @@ mod tests {
             block_type: BlockType::Paragraph,
             level: None,
             parents: Vec::new(),
+            starts: None,
             spans: if text.is_empty() {
                 Vec::new()
             } else {

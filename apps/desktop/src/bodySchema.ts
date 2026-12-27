@@ -1,18 +1,21 @@
 import type { Extensions } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { isAllowedLink } from "./links";
+import { tableExtensions } from "./tables";
 
 /**
  * The section body's ProseMirror schema (Stage 6e, ADR-0010 §1): paragraphs,
- * headings 1–3, bulleted and numbered lists that nest, quotes and hard line
- * breaks; bold, italic, strikethrough, inline code and links. Nothing else:
- * no code blocks, rules or underline, which `weft-core` cannot store.
+ * headings 1–3, bulleted and numbered lists that nest, quotes, tables and
+ * hard line breaks; bold, italic, strikethrough, inline code and links.
+ * Nothing else: no code blocks, rules or underline, which `weft-core` cannot
+ * store.
  */
 export function bodyExtensions(): Extensions {
   return [
     StarterKit.configure({
       codeBlock: false,
-      gapcursor: false,
+      // `tableExtensions` has one that holds tables.
+      document: false,
       horizontalRule: false,
       trailingNode: false,
       underline: false,
@@ -27,5 +30,6 @@ export function bodyExtensions(): Extensions {
         isAllowedUri: (url) => isAllowedLink(url),
       },
     }),
+    ...tableExtensions(),
   ];
 }

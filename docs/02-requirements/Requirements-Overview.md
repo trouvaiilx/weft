@@ -2,7 +2,7 @@
 title: Requirements Overview
 status: Proposed
 created: 2026-12-09
-updated: 2026-12-23
+updated: 2026-12-27
 tags:
   - weft
   - stage-2
@@ -76,7 +76,7 @@ flowchart LR
 | **6. Review Layer, `last_seen` & Semantic Diff** | `FR-024`..`FR-030` | External `last_seen_heads` & first-join initialization, solo edit exclusion, optional rationale checkpointing, hybrid semantic diff (`add`/`delete`/`rename`/`edit`/`move`), honest actor/conflict attribution, jump-to-node/tombstone inspection, snapshot-locked "Mark reviewed" | `OBJ-4`, `OBJ-7` |
 | **7. Evaluation & Portability Support** | `FR-031`..`FR-032` | `.weft` local backup export/import + Silent-Merge Study Mode toggle; headless evaluation & scenario runner API in `weft-core`/`weft-eval` | `OBJ-2`, `OBJ-5`, `OBJ-6` |
 | **8. Document Lifecycle Maintenance (Stage 6d)** | `FR-033`..`FR-034` | Attributed, synced document rename with a document-level review digest entry; local-only document delete with crash-safe removal ([[ADR-0009-Document-Lifecycle-Rename-and-Local-Delete]]) | `OBJ-3`, `OBJ-4` |
-| **9. Rich Section Text (Stage 6e)** | `FR-035`..`FR-036` | Native Automerge marks and block markers in the section body (bold, italic, strikethrough, code, links; headings, nested lists, quotes), plain until formatted; formatting changes reported as part of `edit` ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]) | `OBJ-3`, `OBJ-4` |
+| **9. Rich Section Text (Stage 6e)** | `FR-035`..`FR-036` | Native Automerge marks and block markers in the section body (bold, italic, strikethrough, code, links; headings, nested lists, quotes, tables), plain until formatted; formatting changes reported as part of `edit` ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]]) | `OBJ-3`, `OBJ-4` |
 | **10. Live Collaboration (Stage 6f)** | `FR-037`..`FR-046` | Opt-in live documents over iroh on the LAN and internet, invite codes, automatic catch-up of outline and digest, carets with first names and idle fade, outline presence and follow, people counts and connection details, activity notices and live checkpoint notes, base-aware body writes, inbound on-demand sync refresh, stop/persist/resume ([[ADR-0011-Live-Collaboration-over-iroh]]) | `OBJ-3`, `OBJ-4` |
 | **11. Workspace** | `FR-047`..`FR-052` | One to four independent panes, each with its own document, section and digest; dragging, menus and shortcuts to split, move, resize and close; kept for the next start ([[ADR-0012-Split-View-Panes]]); a home page to start from; changes marked in the section; full screen, finding again, shortcuts that can be looked up, and none of the browser's own | `OBJ-2`, `OBJ-4` |
 | **12. Clashing Edits** | `FR-053`..`FR-054` | Finding words that several people changed at once, showing every version in the review digest, and letting a person choose ([[ADR-0013-Clashing-Edits]]) | `OBJ-4`, `OBJ-7` |

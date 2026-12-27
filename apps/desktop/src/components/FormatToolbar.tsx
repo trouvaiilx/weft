@@ -14,17 +14,21 @@ import {
   ListOrdered,
   Pilcrow,
   Strikethrough,
+  Table,
+  TableProperties,
   TextQuote,
   type LucideIcon,
 } from "lucide-react";
 import { usePaneDomId } from "../panes/paneDom";
 import { FORMAT_SHORTCUTS } from "../shortcuts";
-import { ariaShortcut, formatShortcut } from "./ContextMenu";
+import { insertTable } from "../tables";
+import { ariaShortcut, formatShortcut, useContextMenu, type MenuEntry } from "./ContextMenu";
+import { buildTableMenu } from "./tableMenu";
 
 /**
  * The section body's formatting toolbar (Stage 6e, `FR-035`, `UC-040`): block
- * style, inline formats, link, lists, quote and list nesting. One tab stop;
- * the arrow keys, Home and End move between buttons (WAI-ARIA toolbar).
+ * style, inline formats, link, lists, quote, list nesting and tables. One tab
+ * stop; the arrow keys, Home and End move between buttons (WAI-ARIA toolbar).
  * Buttons keep the editor's selection: they act on mouse down without taking
  * focus, and report their state with `aria-pressed`.
  */
@@ -33,11 +37,13 @@ interface ToolbarButton {
   id: string;
   label: string;
   /** Keys as the app's menus write them ("mod" is Ctrl, or ⌘ on macOS). */
-  keys: string;
+  keys?: string;
   icon: LucideIcon;
   pressed?: boolean;
   disabled?: boolean;
-  run: () => void;
+  /** What the button does; one with a `menu` opens that instead. */
+  run?: () => void;
+  menu?: () => MenuEntry[];
 }
 
 export interface FormatToolbarProps {
@@ -49,6 +55,7 @@ export interface FormatToolbarProps {
 
 export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatToolbarProps) {
   const domId = usePaneDomId();
+  const { openMenu, openOwner } = useContextMenu();
   const state = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -68,6 +75,7 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
       canQuote: e.can().toggleBlockquote(),
       canIndent: e.can().sinkListItem("listItem"),
       canOutdent: e.can().liftListItem("listItem"),
+      inTable: e.isActive("table"),
     }),
   });
 
@@ -165,6 +173,16 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
         run: () => chain().sinkListItem("listItem").run(),
       },
     ],
+    [
+      state.inTable
+        ? {
+            id: "table",
+            label: "Table",
+            icon: TableProperties,
+            menu: () => buildTableMenu(editor),
+          }
+        : { id: "table", label: "Insert table", icon: Table, run: () => insertTable(editor) },
+    ],
   ];
 
   const buttons = groups.flat();
@@ -201,7 +219,8 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
           <span className="editor-toolbar-divider" aria-hidden="true" />
           {group.map((button) => {
             const Icon = button.icon;
-            const shortcut = formatShortcut(button.keys);
+            const shortcut = button.keys ? formatShortcut(button.keys) : undefined;
+            const menuOwner = button.menu && `format:${domId(button.id)}`;
             return (
               <button
                 key={button.id}
@@ -212,8 +231,10 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
                 type="button"
                 className="icon-btn icon-btn--square format-toolbar-button"
                 aria-label={button.label}
-                aria-keyshortcuts={ariaShortcut(button.keys)}
+                aria-keyshortcuts={button.keys ? ariaShortcut(button.keys) : undefined}
                 aria-pressed={button.pressed === undefined ? undefined : button.pressed}
+                aria-haspopup={button.menu ? "menu" : undefined}
+                aria-expanded={menuOwner ? openOwner === menuOwner : undefined}
                 data-tooltip={button.label}
                 data-tooltip-keys={shortcut}
                 disabled={button.disabled}
@@ -221,15 +242,27 @@ export function FormatToolbar({ editor, onEditLink, linkEditorOpen }: FormatTool
                 // Act on mouse down so the editor keeps its selection and focus.
                 onMouseDown={(event) => {
                   event.preventDefault();
-                  if (event.button !== 0 || button.disabled) return;
+                  if (event.button !== 0 || button.disabled || !button.run) return;
                   setFocusId(button.id);
                   button.run();
                 }}
                 onClick={(event) => {
+                  if (button.menu) {
+                    setFocusId(button.id);
+                    openMenu({
+                      label: button.label,
+                      items: button.menu(),
+                      anchor: event.currentTarget,
+                      owner: menuOwner,
+                      // After a click the text goes on; after a key press the toolbar does.
+                      returnFocus: event.detail === 0 ? event.currentTarget : () => editor.view.focus(),
+                    });
+                    return;
+                  }
                   // Keyboard activation (Enter or Space); mouse clicks ran on mouse down.
                   if (event.detail !== 0) return;
                   setFocusId(button.id);
-                  button.run();
+                  button.run?.();
                 }}
                 onFocus={() => setFocusId(button.id)}
               >

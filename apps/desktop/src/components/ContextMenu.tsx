@@ -63,8 +63,11 @@ export interface OpenMenuOptions {
   /** Element to align to for button and keyboard-invoked menus. */
   anchor?: HTMLElement | null;
   align?: "start" | "end";
-  /** Where focus goes when the menu closes without an action moving it. */
-  returnFocus?: HTMLElement | null;
+  /**
+   * Where focus goes when the menu closes without an action moving it. The body editor takes it
+   * by its own `focus`, since the browser's would put the caret at the start of the text.
+   */
+  returnFocus?: HTMLElement | (() => void) | null;
   /** Stable key of the trigger, so it can show aria-expanded and a held row. */
   owner?: string;
 }
@@ -457,9 +460,10 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
     const current = menuRef.current;
     if (!current) return;
     setMenu(null);
-    if (opts.restoreFocus && current.returnFocus?.isConnected) {
-      current.returnFocus.focus({ preventScroll: true });
-    }
+    const { returnFocus } = current;
+    if (!opts.restoreFocus || !returnFocus) return;
+    if (typeof returnFocus === "function") returnFocus();
+    else if (returnFocus.isConnected) returnFocus.focus({ preventScroll: true });
   }, []);
 
   const closeMenu = useCallback(() => close({ restoreFocus: false }), [close]);
@@ -483,7 +487,7 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
             ? { anchor: dom, align: "start" as const }
             : { at: { x: event.clientX, y: event.clientY } }),
           items: buildBodyEditMenu(bodyEditor),
-          returnFocus: dom,
+          returnFocus: () => bodyEditor.view.focus(),
         });
         return;
       }

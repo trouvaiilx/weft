@@ -4,6 +4,14 @@ What changed in Weft, for the people who use it. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-27
+
+Documents, `.weft` files, LAN Sync and live sessions work with 0.3.0. For tables, everyone who shares the document needs 0.5.0: an older Weft shows the cells as lines, and editing that section there takes the table away.
+
+### Added
+
+- Tables in a section's text. **Insert table** is the last button above the text; in a table it opens a menu for rows, columns and the header row, and so does a right-click. Tables pasted from other programs stay tables.
+
 ## [0.4.0] - 2026-12-25
 
 The first Weft that can be installed. Documents, `.weft` files, LAN Sync and live sessions work with 0.3.0.

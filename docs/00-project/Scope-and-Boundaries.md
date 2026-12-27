@@ -2,7 +2,7 @@
 title: Scope and Boundaries
 status: Confirmed
 created: 2026-12-09
-updated: 2026-12-23
+updated: 2026-12-27
 tags:
   - weft
   - stage-0
@@ -42,7 +42,7 @@ This note defines what Weft delivers, which user-approved design decisions shape
 | **Approved User Decision** | **Direct LAN P2P + optional mDNS:** WebSocket/TCP direct peer sync with always-available manual `IP:port` entry and optional mDNS local discovery | `Proposed` | Approved user decision in [[2026-12-09-weft-design]] §5.7 |
 | **Approved User Decision** | **On-demand sync cadence:** Explicit user-triggered connect-and-sync sessions producing discrete catch-up digests (and cleanly isolating Review vs. Silent-Merge study modes). *Unchanged by the Stage 6f amendment (§3.2): it stays the default and the study condition; live documents are opt-in.* | `Proposed` | Approved user decision in [[2026-12-09-weft-design]] §5.7 |
 | **Approved User Decision** | **Optional author rationale notes:** Continuous debounced auto-commit plus optional "Checkpoint / Add rationale note" action; review UI shows author notes when provided and states explicitly when absent | `Proposed` | Approved user decision in [[2026-12-09-weft-design]] §5.4 |
-| **Approved User Decision** | **Rich section text (Stage 6e, `2026-12-21`):** Section bodies are edited in TipTap on ProseMirror and may be formatted (bold, italic, strikethrough, inline code, links to `http`/`https`/`mailto`; headings 1–3, nested bulleted and numbered lists, quotes) with native Automerge marks and block markers; unformatted bodies stay plain; formatting changes are reviewed as part of `edit` | `Proposed` | User decision of `2026-12-21`; [[2026-12-09-weft-design]] §5.1a; [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] |
+| **Approved User Decision** | **Rich section text (Stage 6e, `2026-12-21`):** Section bodies are edited in TipTap on ProseMirror and may be formatted (bold, italic, strikethrough, inline code, links to `http`/`https`/`mailto`; headings 1–3, nested bulleted and numbered lists, quotes; tables since `2026-12-27`, §3.4) with native Automerge marks and block markers; unformatted bodies stay plain; formatting changes are reviewed as part of `edit` | `Proposed` | User decision of `2026-12-21`; [[2026-12-09-weft-design]] §5.1a; [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] |
 | **Approved User Decision** | **Opt-in live collaboration (Stage 6f, `2026-12-21`):** A user may put a document live; members connected through an invite code exchange changes as they are made over iroh QUIC on the LAN, a direct internet path or an encrypted relay, and see each other's carets (first names, fading when idle), people counts, outline presence, follow, connection details and activity notices; on-demand LAN sync is unchanged | `Proposed` | User decision of `2026-12-21`; [[2026-12-09-weft-design]] §5.7a; [[ADR-0011-Live-Collaboration-over-iroh]] |
 | **Approved User Decision** | **Subtree delete + concurrent child rescue:** `delete` tombstones a node and hides its subtree while preserving metadata for review; concurrent child adds/moves under a tombstoned parent are rescued to the nearest surviving ancestor or root and surfaced as a conflict | `Proposed` | Approved user decision in [[2026-12-09-weft-design]] §5.6 |
 | **Approved User Decision** | **Clashing edits (`2026-12-23`):** Words that several people changed without seeing each other's change are found after the merge by rules on words, numbers and marks, and shown in the review digest with every version; a person chooses which to keep, and nothing is repaired automatically | `Proposed` | User decision of `2026-12-23`; [[ADR-0013-Clashing-Edits]] |
@@ -89,3 +89,9 @@ The following outcomes violate [[Project-Charter]] and must be prevented through
 - **What changed:** the review digest shows the versions of words that several people changed at once and lets the user keep one of them, or both. This comes close to the selective revert that §1 rules out, so that row now names the difference: a choice concerns only words that clash, and writes the chosen version as an ordinary edit by the person who chose.
 - **What did not change:** incoming changes still merge at once, without a gate before the merge; nothing is repaired or decided automatically; no other change can be taken back from the digest; the five operations and five review categories, the `.weft` format and both sync protocols are as they were; and `Review` and `SilentMerge` still differ only in the digest.
 - **Superseded wording** (kept for traceability): *"Automated selective per-change revert via compensating CRDT operations (deferred as future work due to structural dependency cascades)"* (Out of Scope).
+
+### 3.4 Tables in section text (`2026-12-27`)
+
+- **Decision:** A teammate added tables to the section text (`2026-12-26`), and the user asked on `2026-12-27` to have that work checked, corrected and improved for a release ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §8).
+- **What changed:** the formats of §3.1 now include tables of header and data cells, at the top level of a section's text.
+- **What did not change:** merged cells, column widths, formulas, images and attachments stay out; a change in a table is an ordinary `edit`; the node tree, the `.weft` format and the sync protocols are as they were.

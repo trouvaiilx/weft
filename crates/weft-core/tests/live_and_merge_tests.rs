@@ -12,6 +12,7 @@ fn para(text: &str) -> BodyBlock {
         block_type: BlockType::Paragraph,
         level: None,
         parents: Vec::new(),
+        starts: None,
         spans: if text.is_empty() {
             Vec::new()
         } else {

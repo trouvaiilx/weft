@@ -1,6 +1,6 @@
 Libraries built into Weft
 
-576 libraries of other people are part of Weft, on one system or another. Each stays under
+577 libraries of other people are part of Weft, on one system or another. Each stays under
 its own licence, printed below after the libraries that use it. The address behind a library
 is where its source code is. Weft uses all of them unchanged.
 
@@ -2273,6 +2273,7 @@ MIT
   @tiptap/extension-ordered-list 3.35.3 (https://tiptap.dev)
   @tiptap/extension-paragraph 3.35.3 (https://tiptap.dev)
   @tiptap/extension-strike 3.35.3 (https://tiptap.dev)
+  @tiptap/extension-table 3.35.3 (https://tiptap.dev)
   @tiptap/extension-text 3.35.3 (https://tiptap.dev)
   @tiptap/extension-underline 3.35.3 (https://tiptap.dev)
   @tiptap/extensions 3.35.3 (https://tiptap.dev)

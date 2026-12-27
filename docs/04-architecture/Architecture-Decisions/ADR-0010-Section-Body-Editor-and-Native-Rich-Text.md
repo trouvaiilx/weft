@@ -2,7 +2,7 @@
 title: "ADR-0010: Section Body Editor (TipTap on ProseMirror) and Native Automerge Rich Text"
 status: Proposed
 created: 2026-12-21
-updated: 2026-12-21
+updated: 2026-12-27
 tags:
   - weft
   - stage-6
@@ -94,7 +94,7 @@ The user decided on `2026-12-21` to move the body to TipTap (a ProseMirror toolk
 ### 1. Editor (Phase A, `FR-006`, `UC-005`)
 
 - Only the section body uses TipTap. The section title stays an `<input>` and the rationale note a `<textarea>`.
-- Packages: `@tiptap/core`, `@tiptap/react`, `@tiptap/pm`, `@tiptap/starter-kit`, `@tiptap/extensions`, all `3.35.3`.
+- Packages: `@tiptap/core`, `@tiptap/react`, `@tiptap/pm`, `@tiptap/starter-kit`, `@tiptap/extensions`, all `3.35.3`; since `2026-12-26` also `@tiptap/extension-table` `3.35.3` (§8).
 - Phase A uses a plain schema (`doc > paragraph+`, no marks): a body string splits on `\n` into paragraphs and joins back with `\n`, which is lossless for every string. The `edit_node_body` IPC, the per-node serialized edit queue and the `700` ms auto-commit reconciliation are unchanged.
 - **Remote edits:** when the projected body changes and no local edit is pending, the editor computes the changed range with `Fragment.findDiffStart` / `findDiffEnd` and applies one replace step marked `addToHistory: false`. The caret maps through it and the user's undo history is kept.
 - **Find:** matches are ProseMirror decorations over the same plain-text offsets `find.ts` computes; a plain offset maps to a document position by walking the text in projection order (§4).
@@ -110,8 +110,8 @@ The `body` field stays one `ObjType::Text` per node. A body is in one of two for
 | Key | Values |
 |---|---|
 | `type` | `paragraph`, `heading`, `unordered-list-item`, `ordered-list-item` |
-| `parents` | list of `unordered-list-item`, `ordered-list-item`, `blockquote`, outermost first; at most `6` entries |
-| `attrs` | `{ "level": 1..3 }` for `heading`; empty otherwise |
+| `parents` | list of `unordered-list-item`, `ordered-list-item`, `blockquote`, `table-cell`, `table-header`, outermost first; at most `6` entries |
+| `attrs` | `{ "level": 1..3 }` for `heading`; `{ "starts": "table" \| "row" \| "cell" }` for the first block of a table cell (§8); empty otherwise |
 
   - A list item is a block of type `*-list-item`; its continuation paragraphs and nested items carry that type in `parents`. A quote is a `blockquote` entry in `parents`. Adjacent blocks with equal `parents` prefixes share one container, so two separate adjacent lists or quotes merge.
   - Inline marks: `bold`, `italic`, `strike`, `code` (value `true`) and `link` (value: the target URL). `bold`, `italic`, `strike` and `code` expand after (text typed at the end of the span takes the mark); `link` does not expand, following Peritext (`[SRC-32]`) and matching the editor's mark settings.
@@ -154,6 +154,20 @@ The `body` field stays one `ObjType::Text` per node. A body is in one of two for
 
 - Sync, the `/weft/v1` protocol and the `.weft` archive format are unchanged: rich bodies are ordinary Automerge operations.
 - A build older than Stage 6e shows block markers as `U+FFFC` and, on its next edit of that body, would replace the text through `update_text` and remove the markers. Every collaborator on a document must run Stage 6e or later once anyone formats it ([[Known-Limitations]]).
+- The same holds for tables and Weft `0.4.0` or older: it reads each cell as paragraphs, and an edit of that section there takes the table away for everyone (§8).
+
+### 8. Tables (`2026-12-26`, reworked `2026-12-27`, `FR-035`, `UC-040`)
+
+Tables were contributed by a teammate and reworked before the first release that has them.
+
+- **Storage:** a block in a table has `table-cell` or `table-header` as its outermost parent, and nothing else says that it is in a table. The first block of each cell also says what starts there, in `attrs.starts`: a `table` (its first cell), a `row` (the first cell of a further row) or a `cell`. Further blocks of the same cell have no `starts`. A cell can hold everything a section can, except another table.
+- **Why this form:** every cell is ordinary blocks in the one `Text`, so typing, formatting, attribution, review and merging work in a cell as they do elsewhere. Rows and cells carry no numbers, which two people adding rows at once would both use. The first design kept four nested parents (`table`, `table-row`, `table-cell` or `table-header`) and two flags; it used three of the six levels for each cell, joined two tables that stand next to each other, and could store tables that the editor cannot show.
+- **Where a table can stand:** only at the top level of a section, never in a list, a quote or another table. `weft-core` refuses a cell inside another container (`InvalidOperation`) and writes nothing.
+- **Settling:** after a merge a table may lack its first cell, or a cell its first block. `weft-core` reads such a body by one rule (`settle_cells`): a cell after other text starts a table, and a block that continues a cell takes that cell's kind. Every replica applies it to the same text, so all of them see the same table.
+- **Uneven rows:** one person adding a row while another adds a column leaves a row with fewer cells. They are stored as they are; the editor shows the missing ones as empty cells and writes them only when someone types in them or after them.
+- **Not stored:** merged cells, column widths and alignment. Pasted merged cells are split, so that every value stays under its own column.
+- **Editor:** `tables.ts` puts tables on TipTap's table extension (`prosemirror-tables`). `Tab` and `Shift+Tab` go from cell to cell and indent in a list, and `Tab` in the last cell adds a row. A gap cursor makes the places before, after and between tables reachable by keyboard and mouse.
+- **Plain projection and review** are unchanged: each block in a cell is a line. Making text a table cell, or a cell a header, is a formatting change (§5).
 
 ---
 
@@ -176,7 +190,7 @@ The `body` field stays one `ObjType::Text` per node. A body is in one of two for
 ## Verification Plan
 
 - Phase A editor behaviour in Vitest: typing, paste, remote updates keeping the caret, find decorations, context menu (`TEST-054`).
-- `crates/weft-core/tests/rich_text_tests.rs`: round trips, plain-until-formatted, validation, projection, refusal of plain writes on rich bodies, reload, convergence (`TEST-055`).
+- `crates/weft-core/tests/rich_text_tests.rs`, and `table_tests.rs` for §8: round trips, plain-until-formatted, validation, projection, refusal of plain writes on rich bodies, reload, convergence (`TEST-055`).
 - Convergence proptest with formatting actions; invariants compare `body_blocks` (`TEST-056`).
 - `semantic_diff_tests.rs` and corpus Category H (`TEST-057`).
 - `richText.ts` round-trip tests, rich editor and toolbar Vitest, IPC smoke for `edit_node_body_blocks` (`TEST-058`).

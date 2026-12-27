@@ -2,7 +2,7 @@
 title: Stage 6 Implementation Development Log
 status: Active
 created: 2026-12-10
-updated: 2026-12-26
+updated: 2026-12-27
 tags:
   - weft
   - stage-6
@@ -604,6 +604,32 @@ At the user's request: a release for every stable version from now on, a README 
 - `README.md` says what Weft is, with pictures of the app taken with `samples/campus-hackathon-plan.weft`, and where to get it. How to use Weft moved to [[Using-Weft]], how to build and check it to `CONTRIBUTING.md`. The course and the stages are in this vault only.
 - What GitHub enforces is in [[Releasing]] §5.
 - **Released without the full two-computer check of live editing,** which [[Production-Readiness]] §4 asked for before a release: the user decided to release (`2026-12-26`). The README says that live editing is new, and the check stays open (§9).
+
+### 8.19 Tables in Section Text (`2026-12-27`)
+
+A teammate added tables on their fork (PR #18, `ac68984`, `d6ae814`). At the user's request the work was checked, corrected and improved on the same pull request. [[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §8 says how it works now.
+
+**What the check found:**
+
+| Found | Now |
+|---|---|
+| A table inserted in a nested list was stored in a form the editor cannot open: the section failed when it was opened again. | A table goes after the whole list, and `weft-core` refuses one in a list, a quote or another table. |
+| Two tables next to each other became one. A table pasted into a cell was taken apart. | Each table says where it starts. A cell cannot take a table. |
+| When two people added a row and a column at once, the rows had different lengths, and the editor and the stored text no longer agreed on positions. | Short rows are shown with empty cells, which are stored only once used. |
+| Pasted tables with merged cells put values under the wrong column. | Merged cells are split. |
+| A table at the end of a section left no place to write after it. | A new table there gets a line after it, and the caret can stand before, after and between tables. |
+| The toolbar grew five buttons in a table, two pairs of them with the same picture. | One button with a menu, which a right-click shows too. |
+| The list of libraries did not have the new package. | It does. |
+
+**Checked:**
+
+- `table_tests.rs` and `tables.test.tsx` are new; `convergence_proptest.rs` changes tables at random on several copies, and every copy must end with the same table and be able to write it back. It found one more fault: a change from outside could go into the wrong one of two neighbouring tables.
+- Gates pass: `267` Rust tests, `279` Vitest tests, lints, formatting, types, build and the list of libraries.
+- A document with a table was opened and edited with the code of `v0.4.0` and read back. An edit in another section leaves the table whole; an edit in its section turns the cells into lines, with every word kept ([[Known-Limitations]] §17).
+- In the real app window on Windows, in a test copy: insert, type, delete a row through the menu, undo, leave the section and come back, in both themes.
+- Not tried: tables in a live session between two computers, and on macOS and Linux beyond the automated tests.
+
+**Baseline:** unchanged, `55b2468`.
 
 ---
 

@@ -50,7 +50,15 @@ export interface DocumentSummary {
 export type BlockType = "paragraph" | "heading" | "unordered-list-item" | "ordered-list-item";
 
 /** A container a block sits in, outermost first. */
-export type ParentKind = "unordered-list-item" | "ordered-list-item" | "blockquote";
+export type ParentKind =
+  | "unordered-list-item"
+  | "ordered-list-item"
+  | "blockquote"
+  | "table-cell"
+  | "table-header";
+
+/** What the first block of a table cell begins. */
+export type CellStart = "table" | "row" | "cell";
 
 /** Inline formats of a run; absent keys are off. */
 export interface InlineMarks {
@@ -72,6 +80,8 @@ export interface BodyBlock {
   /** 1..=3 for a heading; absent otherwise. */
   level?: number;
   parents: ParentKind[];
+  /** What this block begins in a table; absent for one that goes on in the same cell. */
+  starts?: CellStart;
   spans: InlineSpan[];
 }
 

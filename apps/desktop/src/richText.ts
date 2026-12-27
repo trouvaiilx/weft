@@ -1,5 +1,6 @@
 import type { JSONContent } from "@tiptap/core";
 import type { Mark as PMMark, Node as PMNode } from "@tiptap/pm/model";
+import { storedCells } from "./tables";
 import type { BlockType, BodyBlock, InlineMarks, InlineSpan, ParentKind } from "./types/ipc";
 
 /**
@@ -7,8 +8,9 @@ import type { BlockType, BodyBlock, InlineMarks, InlineSpan, ParentKind } from "
  *
  * `weft-core` stores a body as a list of blocks: each has its own type
  * (paragraph, heading, bulleted or numbered list item), the containers it
- * sits in (`parents`, outermost first: list items and quotes) and runs of
- * text with marks. This module mirrors `weft_core::rich_text` exactly: the
+ * sits in (`parents`, outermost first: a table cell, list items and quotes)
+ * and runs of text with marks. A table is its cells in reading order, the
+ * first block of each saying what it `starts`. This module mirrors `weft_core::rich_text` exactly: the
  * same normalisation, the same plain projection (block texts joined with
  * "\n") and the same "plain content" rule, and maps blocks to and from the
  * ProseMirror document, where lists and quotes nest.
@@ -16,6 +18,9 @@ import type { BlockType, BodyBlock, InlineMarks, InlineSpan, ParentKind } from "
 
 export const BLOCK_PLACEHOLDER = "\uFFFC";
 export const MAX_PARENTS = 6;
+
+/** An empty cell for each place without one may not add up to more than this, or than there are cells. */
+const MAX_FILLERS = 1000;
 
 const MARK_ORDER = ["bold", "italic", "strike", "code"] as const;
 
@@ -80,14 +85,22 @@ export function bodyBlocksOf(node: { body: string; body_blocks?: BodyBlock[] | n
   return node.body_blocks ?? plainBlocks(node.body);
 }
 
+/** The table cell a block is in, if it is in one: always its outermost container. */
+function cellOf(block: BodyBlock | undefined): "table-cell" | "table-header" | null {
+  const kind = block?.parents[0];
+  return kind === "table-cell" || kind === "table-header" ? kind : null;
+}
+
 /**
  * Blocks in the form `weft-core` stores and reads them back: "\r\n" as "\n",
  * no placeholder characters, no empty runs, equal neighbouring runs merged,
- * a level only on headings, and at least one block. It does not validate:
- * `weft-core` refuses invalid blocks, and the editor cannot make them.
+ * a level only on headings, blocks that agree about the table they are in, and
+ * at least one block. It does not validate: `weft-core` refuses invalid blocks,
+ * and the editor cannot make them.
  */
 export function normalizeBlocks(blocks: BodyBlock[]): BodyBlock[] {
-  const normalized = blocks.map((block) => {
+  const normalized: BodyBlock[] = [];
+  for (const block of blocks) {
     const spans: InlineSpan[] = [];
     for (const span of block.spans) {
       const text = span.text.replace(/\r\n?/g, "\n").split(BLOCK_PLACEHOLDER).join("");
@@ -95,8 +108,14 @@ export function normalizeBlocks(blocks: BodyBlock[]): BodyBlock[] {
     }
     const out: BodyBlock = { type: block.type, parents: [...block.parents], spans };
     if (block.type === "heading") out.level = block.level ?? 1;
-    return out;
-  });
+    if (cellOf(block)) {
+      const previous = cellOf(normalized[normalized.length - 1]);
+      if (!previous) out.starts = "table";
+      else if (block.starts) out.starts = block.starts;
+      else out.parents[0] = previous;
+    }
+    normalized.push(out);
+  }
   return normalized.length > 0 ? normalized : [emptyParagraph()];
 }
 
@@ -135,6 +154,7 @@ export function blocksEqual(a: BodyBlock[], b: BodyBlock[]): boolean {
       (x.type === "heading" ? (x.level ?? 1) : null) === (y.type === "heading" ? (y.level ?? 1) : null) &&
       x.parents.length === y.parents.length &&
       x.parents.every((p, j) => p === y.parents[j]) &&
+      x.starts === y.starts &&
       x.spans.length === y.spans.length &&
       x.spans.every((s, j) => s.text === y.spans[j].text && sameMarks(s.marks, y.spans[j].marks))
     );
@@ -181,7 +201,7 @@ function textblock(block: BodyBlock, asListItemText: boolean): JSONContent {
   return node;
 }
 
-/** An open container while building the document: a list item or a quote, and its content array. */
+/** An open list item or quote while building the document, and its content array. */
 interface Open {
   kind: ParentKind;
   /** The list or quote node's content (list items for a list; blocks for a quote). */
@@ -195,13 +215,36 @@ interface Open {
  * containers it sits in: matching containers already open are continued,
  * others are opened. A list item block always starts a new list item, whose
  * first paragraph holds the block's text; neighbouring lists of the same
- * kind, and neighbouring quotes, therefore become one (ADR-0010 §2).
+ * kind, and neighbouring quotes, therefore become one (ADR-0010 §2). Tables
+ * do not: the first block of each says so.
  */
 export function blocksToJSON(blocks: BodyBlock[]): JSONContent {
   const root: JSONContent[] = [];
+  /** Where blocks outside any list or quote go: the section, or the open table cell. */
+  let base = root;
+  /** The open lists and quotes. */
   const stack: Open[] = [];
 
-  const containerFor = (depth: number): JSONContent[] => (depth === 0 ? root : stack[depth - 1].inner);
+  const containerFor = (depth: number): JSONContent[] => (depth === 0 ? base : stack[depth - 1].inner);
+
+  /** Makes `base` the place for this block, opening the table, row and cell it starts. */
+  const place = (block: BodyBlock): void => {
+    const kind = cellOf(block);
+    const inTable = base !== root;
+    if (!kind && !inTable) return;
+    if (kind && inTable && !block.starts) return;
+    stack.length = 0;
+    base = root;
+    if (!kind) return;
+    if (!inTable || block.starts === "table") root.push({ type: "table", content: [] });
+    const rows = root[root.length - 1].content!;
+    if (rows.length === 0 || block.starts !== "cell") rows.push({ type: "tableRow", content: [] });
+    base = [];
+    rows[rows.length - 1].content!.push({
+      type: kind === "table-header" ? "tableHeader" : "tableCell",
+      content: base,
+    });
+  };
 
   /** Opens a container of `kind` at `depth`, joining the previous sibling list or quote when it matches. */
   const open = (depth: number, kind: ParentKind): Open => {
@@ -227,12 +270,11 @@ export function blocksToJSON(blocks: BodyBlock[]): JSONContent {
   };
 
   for (const block of blocks) {
-    const parents = block.parents.slice(0, MAX_PARENTS);
+    place(block);
+    const parents = block.parents.slice(cellOf(block) ? 1 : 0, MAX_PARENTS);
     // Keep the open containers that match this block's parents.
     let keep = 0;
-    while (keep < stack.length && keep < parents.length && stack[keep].kind === parents[keep]) {
-      keep += 1;
-    }
+    while (keep < stack.length && keep < parents.length && stack[keep].kind === parents[keep]) keep += 1;
     stack.length = keep;
     // Open the rest. A new list item must start with a paragraph, and only this block's own
     // text can be it: a missing list item parent with something deeper to follow is left out,
@@ -267,7 +309,27 @@ export function blocksToJSON(blocks: BodyBlock[]): JSONContent {
     }
   };
   fix(root);
-  return { type: "doc", content: root };
+  return { type: "doc", content: root.flatMap(evenRows) };
+}
+
+/**
+ * A table with every row as long as its longest, by filler cells (`tables.ts`). One whose rows
+ * differ so much that this would make it many times larger, which no one's edits do, is shown
+ * as the text in it.
+ */
+function evenRows(node: JSONContent): JSONContent[] {
+  if (node.type !== "table") return [node];
+  const rows = node.content!.map((row) => row.content!);
+  const width = rows.reduce((longest, row) => Math.max(longest, row.length), 0);
+  const cells = rows.reduce((sum, row) => sum + row.length, 0);
+  if (width * rows.length - cells > Math.max(cells, MAX_FILLERS)) {
+    return rows.flat().flatMap((cell) => cell.content!);
+  }
+  for (const row of rows) {
+    const type = row[row.length - 1].type;
+    while (row.length < width) row.push({ type, attrs: { filler: true }, content: [{ type: "paragraph" }] });
+  }
+  return [node];
 }
 
 function marksOf(marks: readonly PMMark[]): InlineMarks {
@@ -316,6 +378,15 @@ export function docToBlocks(doc: PMNode): BodyBlock[] {
         child.forEach((item) => walk(item, [...parents, kind], kind));
       } else if (name === "blockquote") {
         walk(child, [...parents, "blockquote"], null);
+      } else if (name === "table") {
+        child.forEach((row, _at, y) => {
+          for (let x = 0; x < storedCells(row); x += 1) {
+            const cell = row.child(x);
+            const first = blocks.length;
+            walk(cell, [cell.type.name === "tableHeader" ? "table-header" : "table-cell"], null);
+            blocks[first].starts = x > 0 ? "cell" : y > 0 ? "row" : "table";
+          }
+        });
       } else if (name === "listItem") {
         walk(child, parents, listKind);
       }
