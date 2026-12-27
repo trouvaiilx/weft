@@ -1,5 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { Editor } from "@tiptap/core";
+import { EditorState } from "@tiptap/pm/state";
 import { CellSelection } from "@tiptap/pm/tables";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -145,11 +146,14 @@ describe("tables between the stored blocks and the editor", () => {
           return pick(3) ? table(...rows) : [...table(...rows), more];
         }).flat()
       );
+    // One editor for its schema and plugins: opening one for each round takes seconds.
+    const { schema, state } = open([para("")]);
+    const read = () => schema.nodeFromJSON(blocksToJSON(random()));
     for (let round = 0; round < 300; round += 1) {
-      const editor = open(random());
-      const next = editor.schema.nodeFromJSON(blocksToJSON(random()));
-      const tr = minimalReplace(editor.state, next);
-      const after = tr ? editor.state.apply(tr).doc : editor.state.doc;
+      const before = EditorState.create({ doc: read(), plugins: state.plugins });
+      const next = read();
+      const tr = minimalReplace(before, next);
+      const after = tr ? before.apply(tr).doc : before.doc;
       expect(after.toJSON()).toEqual(next.toJSON());
     }
   });
