@@ -147,6 +147,19 @@ fn a_malformed_sync_message_changes_nothing() {
             assert_eq!(body(&noor), "Hall A");
             noor.live_receive(doc_id, &mut n, &message)
                 .expect("the message as it was sent");
+            // About once in a hundred, Automerge's Bloom filter takes the edit for one Noor has
+            // and leaves it out of the first message. The next ones bring it.
+            for _ in 0..8 {
+                if body(&noor) == new_edit {
+                    break;
+                }
+                if let Some(ask) = noor.live_generate(doc_id, &mut n).expect("generate") {
+                    avery.live_receive(doc_id, &mut a, &ask).expect("receive");
+                }
+                if let Some(more) = avery.live_generate(doc_id, &mut a).expect("generate") {
+                    noor.live_receive(doc_id, &mut n, &more).expect("receive");
+                }
+            }
             assert_eq!(body(&noor), new_edit);
             recovered += 1;
         } else {
