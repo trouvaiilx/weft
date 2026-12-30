@@ -2,7 +2,7 @@
 title: Stage 6 Implementation Development Log
 status: Active
 created: 2026-12-10
-updated: 2026-12-27
+updated: 2026-12-30
 tags:
   - weft
   - stage-6
@@ -641,6 +641,19 @@ The user liked the mark but found its teal tile too rounded and shiny, and asked
 - **Not checked:** the icon in the dock of a Mac that a person uses.
 
 **Also fixed: letters that vanished for a moment.** `TEST-080` failed now and then on a busy computer, in `0.4.0` as well. While someone types in a live document, each save makes a refresh that is under way out of date. After three of those, `useLiveSync.ts` showed an old one and stopped, so the last letters were gone from the screen until the refresh 0.7 seconds after the last save. They were in the document all the time. Now it never stops at an old one. A test that brings the moment about failed before the change and passes after it. The random test for tables opens one editor instead of 300, because it ran out of time on a busy computer.
+
+**Baseline:** unchanged, `55b2468`.
+
+### 8.21 Security Update and Co-authors (`2026-12-30`)
+
+**`zbus` (`411bce1`).** The weekly check found `RUSTSEC-2026-0724`: `zbus` before `5.19.1` stops reading from D-Bus at a message with a header field it does not know. Another program on the same Linux computer could so cut Weft off from the desktop, where it opens links and notices that it is already running. Documents were not at risk, and Windows and macOS do not have the library. `5.19.2` fits what the Tauri plugins ask for, so `cargo audit` needs no exception.
+
+**Two tests that failed now and then (`852189d`).** Weft was right in both.
+
+- `a_malformed_sync_message_changes_nothing` delivered one good message after a refused one and expected the edit. Automerge chooses what to send with a Bloom filter, which about once in a hundred takes a change for one the other side has; the next messages bring it. The test now goes on with the exchange. Before, it failed in 14 of 1,200 runs; after, it passed 1,400, and in 14 of them the edit had been left out at first.
+- `a_join_fetches_the_document_and_edits_flow_both_ways_into_the_digest` expected the report of a join at once. It is sent just after `join` is let go, so the test now waits for it.
+
+**Co-authors.** The planning, the design and the rules of Weft are the work of the whole group. At the user's request, 50 commits on `main` now name the teammates who took part as co-authors. Files, authors and dates are as before, but the commits have new ids. The ids in these notes up to `fc30bdd` are the earlier ones; the tags `v0.4.0` to `v0.6.0` keep them.
 
 **Baseline:** unchanged, `55b2468`.
 
