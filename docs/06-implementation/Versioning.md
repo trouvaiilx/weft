@@ -2,7 +2,7 @@
 title: Versioning
 status: Active
 created: 2026-12-23
-updated: 2026-12-27
+updated: 2026-12-30
 tags:
   - weft
   - versioning
@@ -17,7 +17,7 @@ related:
 
 # Versioning
 
-Weft has one version for the whole codebase. It is written once, as `version` under `[workspace.package]` in the root `Cargo.toml`. The current version is `0.6.0`.
+Weft has one version for the whole codebase. It is written once, as `version` under `[workspace.package]` in the root `Cargo.toml`. The current version is `0.6.1`.
 
 ## 1. Who Reads It
 
@@ -75,3 +75,4 @@ Stage 7 evidence names the frozen baseline commit ([[Development-Log]] §9), not
 | `0.4.0` | The first version that can be installed, and the first with a tag and a release: a logo, packages for each system and processor, opening `.weft` files from the file manager, updates. File format and protocols are those of `0.1.0`; the folder with the documents now says which format it has. |
 | `0.5.0` | Tables in the section text. File format and protocols are those of `0.1.0`, but an older Weft cannot show or keep a table. |
 | `0.6.0` | A graphite app icon, and on macOS one for light and one for dark mode; a fix for the display of live documents. File format and protocols are those of `0.5.0`. |
+| `0.6.1` | A security update of `zbus`, a library that only the Linux app has. File format and protocols are those of `0.5.0`. |

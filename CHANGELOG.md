@@ -4,6 +4,14 @@ What changed in Weft, for the people who use it. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-30
+
+Documents, `.weft` files, LAN Sync and live sessions work with 0.6.0. On Windows and macOS nothing changes.
+
+### Security
+
+- On Linux, another program on the same computer could stop the part of Weft that opens links and keeps a second Weft from starting, with a single message ([RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724)). The library behind it, `zbus`, is updated.
+
 ## [0.6.0] - 2026-12-27
 
 Documents, `.weft` files, LAN Sync and live sessions work with 0.5.0.

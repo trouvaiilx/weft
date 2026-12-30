@@ -2,7 +2,7 @@
 title: Weft Vault Home
 status: Confirmed
 created: 2026-12-09
-updated: 2026-12-27
+updated: 2026-12-30
 tags:
   - weft
   - home
@@ -200,7 +200,7 @@ related:
 |---|---|---|
 | [[Development-Log]] | Stage 6a (`weft-core` & `weft-eval`), Stage 6b (`weft-sync`), Stage 6c (`apps/desktop`), Stage 6d (document rename & local delete) and Stage 6e (rich section text, built on its branch) implementation history, commit mapping, and verified Rust/frontend/Impeccable gate outputs (`Cargo.lock` & `apps/desktop/pnpm-lock.yaml` pins) | `Active` |
 | [[Production-Readiness]] | The audit of `2026-12-25`: what was found and fixed, open risks, test results | `Active` |
-| [[Versioning]] | One version for the codebase (`0.6.0`): where it is written, who reads it, when it changes, and the format numbers that are separate from it | `Active` |
+| [[Versioning]] | One version for the codebase (`0.6.1`): where it is written, who reads it, when it changes, and the format numbers that are separate from it | `Active` |
 | [[Packaging]] | The packages for each system and processor, what Weft changes in Tauri's installers and why, and how to test one | `Active` |
 | [[Releasing]] | How a tag becomes a release that people can install and Weft can update to, the key for updates, what the workflow may do, and what GitHub enforces | `Active` |
 | [[Known-Limitations]] | Confirmed Stage 6a–6c implementation boundaries (`automerge 0.12.0` timestamps, `W_2000_*` snapshot lookup, `ASM-02` `ws://`, `ASM-05` mDNS fallback, `inbound:{ip}` keying, Windows-only desktop verification, and `window.__TAURI_INTERNALS__` preview fallback) and pending Stage 7 scope | `Active` |
@@ -253,6 +253,7 @@ related:
 - **Packaging and Updates (`2026-12-25`, merged into `main` by PR #16, `1c41bfc`; tagged `v0.4.0` on `2026-12-26`):** the logo "One Thread", which the user chose from three; packages for Windows, macOS and Linux on every processor Weft can be built for; opening `.weft` files from the file manager; signed updates; and a workflow that turns a tag into a draft release (`FR-055`..`FR-057`, `UC-056`..`UC-058`). Version `0.4.0`. [[Packaging]] and [[Releasing]] say how it works, [[Development-Log]] §8.17 what was tried and what was not, [[Installing-Weft]] is for the people who use it. The frozen baseline is unchanged.
 - **Tables (`2026-12-27`):** tables in the section text, added by a teammate and reworked before release: how they are stored, how they merge and how they are edited ([[ADR-0010-Section-Body-Editor-and-Native-Rich-Text]] §8, `FR-035`, `UC-040`). Version `0.5.0`. Recorded in [[Development-Log]] §8.19. The frozen baseline is unchanged.
 - **Graphite Icon (`2026-12-27`):** a flat graphite app icon, which the user chose from four, and on macOS 26 one for light and one for dark mode. Version `0.6.0`. Recorded in [[Development-Log]] §8.20. The frozen baseline is unchanged.
+- **Security Update (`2026-12-30`):** a repaired `zbus` for the Linux app, two steadier tests, and co-authors named in the history of `main`. Version `0.6.1`. Recorded in [[Development-Log]] §8.21. The frozen baseline is unchanged.
 - **Next Up:** The manual two-computer check of Stage 6f, on one LAN and across networks, is to be run and recorded. Further polish as the user directs. Stage 7 starts only after the user says everything is polished, with [[Evaluation-Results]] strictly `Pending Stage 7 Execution`.
 
 ### Stage 0 Exit-Criteria Checklist

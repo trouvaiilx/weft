@@ -146,7 +146,11 @@ async fn a_join_fetches_the_document_and_edits_flow_both_ways_into_the_digest() 
         body(&noor.svc, doc_id, node).as_deref(),
         Some("Pizza for 40")
     );
-    assert!(noor.events.any(|e| matches!(e, LiveEvent::Joined { .. })));
+    // Sent just after `join` is let go, so it can come a moment later.
+    eventually("Noor's UI is told about the join", || async {
+        noor.events.any(|e| matches!(e, LiveEvent::Joined { .. }))
+    })
+    .await;
     // A joiner starts with nothing to review: the whole document is not "changes".
     let digest = noor
         .svc
